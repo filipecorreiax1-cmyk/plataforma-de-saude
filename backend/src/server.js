@@ -196,18 +196,27 @@ app.post("/api/admin/closures",auth(),roles("ADMIN"),async(req,res)=>{
   if(d.healthUnitId&&d.municipality)return res.status(400).json({error:"Escolha uma unidade específica, um município ou todas as unidades."});
   if(d.healthUnitId&&!await prisma.healthUnit.findUnique({where:{id:d.healthUnitId}}))return res.status(404).json({error:"Unidade não encontrada."});
   if(d.municipality&&!await prisma.healthUnit.findFirst({where:{municipality:d.municipality}}))return res.status(404).json({error:"Não há unidades cadastradas neste município."});
-  const scope=d.healthUnitId?{healthUnitId:d.healthUnitId}:d.municipality?{healthUnit:{is:{municipality:d.municipality}}}:{};
   const scheduleWhere={date:parsed,...(d.healthUnitId?{healthUnitId:d.healthUnitId}:d.municipality?{healthUnit:{is:{municipality:d.municipality}}}:{})};
-  const schedules=await prisma.doctorPeriodSchedule.findMany({where:scheduleWhere,select:{id:true}});
-  const ids=schedules.map(x=>x.id);
-  const start=new Date(d.date+"T00:00:00-03:00"),end=new Date(new Date(d.date+"T00:00:00-03:00").getTime()+86400000);
-  const periodAppointments=ids.length?await prisma.appointment.count({where:{status:"SCHEDULED",periodScheduleId:{in:ids}}}):0;
-  const legacyAppointments=await prisma.appointment.count({where:{status:"SCHEDULED",slotId:{not:null},startsAt:{gte:start,lt:end},...(d.healthUnitId?{slot:{is:{healthUnitId:d.healthUnitId}}}:d.municipality?{slot:{is:{healthUnit:{is:{municipality:d.municipality}}}}}:{})}});
-  if(periodAppointments+legacyAppointments>0)return res.status(409).json({error:"Existem "+(periodAppointments+legacyAppointments)+" agendamento(s) nesta data. Reagende ou cancele esses atendimentos antes de registrar o fechamento; nenhum histórico será apagado."});
+  const slotWhere={isOpen:true,startsAt:{gte:new Date(d.date+"T00:00:00-03:00"),lt:new Date(new Date(d.date+"T00:00:00-03:00").getTime()+86400000)},...(d.healthUnitId?{healthUnitId:d.healthUnitId}:d.municipality?{healthUnit:{is:{municipality:d.municipality}}}:{})};
   const closure=await prisma.$transaction(async tx=>{
+   // Lock the same schedule/slot rows used by booking before checking appointments.
+   const lockedSchedules=d.healthUnitId
+    ?await tx.$queryRaw`SELECT "id" FROM "DoctorPeriodSchedule" WHERE "date"=${parsed} AND "healthUnitId"=${d.healthUnitId} FOR UPDATE`
+    :d.municipality
+     ?await tx.$queryRaw`SELECT p."id" FROM "DoctorPeriodSchedule" p JOIN "HealthUnit" u ON u."id"=p."healthUnitId" WHERE p."date"=${parsed} AND u."municipality"=${d.municipality} FOR UPDATE OF p`
+     :await tx.$queryRaw`SELECT "id" FROM "DoctorPeriodSchedule" WHERE "date"=${parsed} FOR UPDATE`;
+   const lockedSlots=d.healthUnitId
+    ?await tx.$queryRaw`SELECT "id" FROM "ScheduleSlot" WHERE "startsAt">=${new Date(d.date+"T00:00:00-03:00")} AND "startsAt"<${new Date(new Date(d.date+"T00:00:00-03:00").getTime()+86400000)} AND "healthUnitId"=${d.healthUnitId} FOR UPDATE`
+    :d.municipality
+     ?await tx.$queryRaw`SELECT s."id" FROM "ScheduleSlot" s JOIN "HealthUnit" u ON u."id"=s."healthUnitId" WHERE s."startsAt">=${new Date(d.date+"T00:00:00-03:00")} AND s."startsAt"<${new Date(new Date(d.date+"T00:00:00-03:00").getTime()+86400000)} AND u."municipality"=${d.municipality} FOR UPDATE OF s`
+     :await tx.$queryRaw`SELECT "id" FROM "ScheduleSlot" WHERE "startsAt">=${new Date(d.date+"T00:00:00-03:00")} AND "startsAt"<${new Date(new Date(d.date+"T00:00:00-03:00").getTime()+86400000)} FOR UPDATE`;
+   const ids=lockedSchedules.map(x=>x.id);
+   const periodAppointments=ids.length?await tx.appointment.count({where:{status:"SCHEDULED",periodScheduleId:{in:ids}}}):0;
+   const legacyAppointments=await tx.appointment.count({where:{status:"SCHEDULED",slotId:{not:null},startsAt:slotWhere.startsAt,...(d.healthUnitId?{slot:{is:{healthUnitId:d.healthUnitId}}}:d.municipality?{slot:{is:{healthUnit:{is:{municipality:d.municipality}}}}}:{})}});
+   if(periodAppointments+legacyAppointments>0)throw Object.assign(new Error("Existem "+(periodAppointments+legacyAppointments)+" agendamento(s) nesta data. Reagende ou cancele esses atendimentos antes de registrar o fechamento; nenhum histórico será apagado."),{status:409});
    const item=await tx.healthUnitClosure.create({data:{date:parsed,healthUnitId:d.healthUnitId||null,municipality:d.municipality||null,reason:d.reason}});
    await tx.doctorPeriodSchedule.updateMany({where:scheduleWhere,data:{active:false}});
-   await tx.scheduleSlot.updateMany({where:{isOpen:true,startsAt:{gte:start,lt:end},...(d.healthUnitId?{healthUnitId:d.healthUnitId}:d.municipality?{healthUnit:{is:{municipality:d.municipality}}}:{})},data:{isOpen:false}});
+   await tx.scheduleSlot.updateMany({where:slotWhere,data:{isOpen:false}});
    return item;
   });
   await log(req.user.id,"UNIT_CLOSURE_CREATED","HealthUnitClosure",closure.id);
@@ -236,7 +245,10 @@ app.put("/api/admin/units/:id/operating-hours",auth(),roles("ADMIN"),async(req,r
   if(new Set(keys).size!==keys.length)return res.status(400).json({error:"Há períodos duplicados no mesmo dia."});
   for(const h of d.hours)if(!isWithinPeriodTimes(h.period,h.startsAtTime,h.endsAtTime))return res.status(400).json({error:"Manhã deve ficar entre 06h e 12h; tarde, entre 12h e 18h."});
   if(unit.active&&!d.hours.some(x=>x.active))return res.status(400).json({error:"Uma unidade ativa precisa ter pelo menos um período de funcionamento."});
-  const futureSchedules=await prisma.doctorPeriodSchedule.findMany({where:{healthUnitId:unit.id,active:true,date:{gte:new Date(saoPauloDate()+"T00:00:00.000Z")}},include:{appointments:{where:{status:"SCHEDULED"},select:{id:true}}}});
+  const [futureSchedules,futureSlots]=await Promise.all([
+   prisma.doctorPeriodSchedule.findMany({where:{healthUnitId:unit.id,active:true,date:{gte:new Date(saoPauloDate()+"T00:00:00.000Z")}},include:{appointments:{where:{status:"SCHEDULED"},select:{id:true}}}}),
+   prisma.scheduleSlot.findMany({where:{healthUnitId:unit.id,isOpen:true,startsAt:{gt:new Date()}},include:{appointment:{select:{id:true,status:true}}}})
+  ]);
   const hoursByKey=new Map(d.hours.filter(x=>x.active).map(x=>[x.weekday+"-"+x.period,x]));
   const invalid=[];
   for(const schedule of futureSchedules){
@@ -244,11 +256,19 @@ app.put("/api/admin/units/:id/operating-hours",auth(),roles("ADMIN"),async(req,r
    const start=localTime(schedule.startsAt),end=localTime(schedule.endsAt);
    if(!h||start<h.startsAtTime||end>h.endsAtTime)invalid.push(schedule);
   }
-  if(invalid.some(x=>x.appointments.length))return res.status(409).json({error:"Há períodos fora do novo expediente com pacientes agendados. Reagende esses atendimentos antes de alterar o funcionamento."});
+  const invalidSlots=[];
+  for(const slot of futureSlots){
+   const date=saoPauloDate(slot.startsAt),weekday=new Date(date+"T00:00:00.000Z").getUTCDay();
+   const period=localTime(slot.startsAt)<"12:00"?"MORNING":"AFTERNOON",h=hoursByKey.get(weekday+"-"+period);
+   const end=new Date(slot.startsAt.getTime()+30*60000);
+   if(!h||localTime(slot.startsAt)<h.startsAtTime||localTime(end)>h.endsAtTime)invalidSlots.push(slot);
+  }
+  if(invalid.some(x=>x.appointments.length)||invalidSlots.some(x=>x.appointment?.status==="SCHEDULED"))return res.status(409).json({error:"Há atendimentos agendados fora do novo expediente. Reagende esses pacientes antes de alterar o funcionamento."});
   await prisma.$transaction(async tx=>{
    await tx.healthUnitOperatingHour.deleteMany({where:{healthUnitId:unit.id}});
    if(d.hours.length)await tx.healthUnitOperatingHour.createMany({data:d.hours.map(x=>({...x,healthUnitId:unit.id}))});
    if(invalid.length)await tx.doctorPeriodSchedule.updateMany({where:{id:{in:invalid.map(x=>x.id)}},data:{active:false}});
+   if(invalidSlots.length)await tx.scheduleSlot.updateMany({where:{id:{in:invalidSlots.map(x=>x.id)},isOpen:true},data:{isOpen:false}});
   });
   await log(req.user.id,"UNIT_OPERATING_HOURS_UPDATED","HealthUnit",unit.id);
   res.json({message:"Funcionamento da unidade atualizado. Períodos futuros incompatíveis e sem pacientes foram desativados.",hours:d.hours});
