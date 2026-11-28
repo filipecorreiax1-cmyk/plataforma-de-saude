@@ -392,9 +392,32 @@ async function updateDoctors(){
  await loadPeriodOptions();
 }
 async function loadPeriodOptions(){
- const doctorId=$("#doctor").value,specialty=$("#schedule-specialty").value,period=$("#schedule-period").value;
- const rows=availablePeriods.filter(x=>x.doctor.id===doctorId&&x.specialty===specialty&&x.period===period);
- $("#period-schedule").innerHTML=rows.length?'<option value="">Selecione o período</option>'+rows.map(x=>'<option value="'+x.id+'">'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' às '+new Date(x.endsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+x.remaining+' vaga(s)</option>').join(""):'<option value="">Sem disponibilidade neste período</option>';
+ const doctorId=$("#doctor").value,specialty=$("#schedule-specialty").value;
+ const rows=availablePeriods.filter(x=>x.doctor.id===doctorId&&x.specialty===specialty);
+ const container=$("#period-options");
+ const selected=$("#period-schedule");
+ selected.value="";
+ if(!rows.length){
+  container.innerHTML='<p class="muted">Este profissional não possui horários disponíveis nesta data.</p>';
+  return;
+ }
+ const periodLabels={MORNING:"Manhã",AFTERNOON:"Tarde",EVENING:"Noite"};
+ container.innerHTML=rows.map(x=>{
+  const start=new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+  const end=new Date(x.endsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+  return '<button type="button" class="period-option" data-period-schedule-id="'+x.id+'" aria-pressed="false"><span class="period-option-main"><b>'+escapeHtml(periodLabels[x.period]||x.period)+'</b><strong>'+start+' às '+end+'</strong></span><span class="period-option-vacancies">'+x.remaining+' vaga(s)</span></button>';
+ }).join("");
+ container.querySelectorAll("[data-period-schedule-id]").forEach(button=>{
+  button.addEventListener("click",()=>{
+   selected.value=button.dataset.periodScheduleId;
+   container.querySelectorAll(".period-option").forEach(item=>{
+    const active=item===button;
+    item.classList.toggle("is-selected",active);
+    item.setAttribute("aria-pressed",String(active));
+   });
+   $("#schedule-error").textContent="";
+  });
+ });
 }
 $("#schedule-unit").addEventListener("change",() => {
   if ($("#schedule-unit").value) saveSelectedUnit($("#schedule-unit").value);
@@ -402,7 +425,6 @@ $("#schedule-unit").addEventListener("change",() => {
 });
 $("#schedule-specialty").addEventListener("change",updateDoctors);
 $("#doctor").addEventListener("change",loadPeriodOptions);
-$("#schedule-period").addEventListener("change",loadPeriodOptions);
 $("#schedule-date").addEventListener("change",async()=>{await updateSpecialties();});
 $("#unit-open").addEventListener("click",async()=>{
   try { await loadScheduleData(); openDialog("#unit-dialog"); }
@@ -434,6 +456,7 @@ $("#schedule-form").addEventListener("submit", async (event) => {
     "Agendando..."
   );
   try {
+    if (!$("#period-schedule").value) throw new Error("Selecione um dos horários disponíveis para continuar.");
     await api("/api/appointments", {
       method: "POST",
       body: JSON.stringify({ periodScheduleId: $("#period-schedule").value })
