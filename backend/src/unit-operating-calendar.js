@@ -12,10 +12,19 @@ function weekdayOf(date) {
 }
 
 async function unitClosure(db, unitId, date) {
+  const unit = await db.healthUnit.findUnique({
+    where: { id: unitId },
+    select: { municipality: true }
+  });
+  if (!unit) return { reason: "Unidade não encontrada." };
   return db.healthUnitClosure.findFirst({
     where: {
       date: new Date(date + "T00:00:00.000Z"),
-      OR: [{ healthUnitId: unitId }, { healthUnitId: null }]
+      OR: [
+        { healthUnitId: unitId },
+        { municipality: unit.municipality },
+        { healthUnitId: null, municipality: null }
+      ]
     },
     select: { id: true, reason: true }
   });
