@@ -350,7 +350,8 @@ async function loadScheduleData() {
     $("#doctor").innerHTML='<option value="">Selecione primeiro a especialidade</option>';
     $("#schedule-specialty").disabled=true;
     $("#doctor").disabled=true;
-    $("#period-schedule").innerHTML='<option value="">Selecione os dados acima</option>';
+    $("#period-schedule").value="";
+    $("#period-options").innerHTML='<p class="muted">Selecione a especialidade e o médico para ver os horários.</p>';
   }
 }
 let availablePeriods=[];
@@ -378,7 +379,8 @@ async function updateSpecialties(){
   $("#schedule-specialty").innerHTML=values.length?'<option value="">Selecione uma especialidade</option>'+values.map(v=>'<option value="'+escapeHtml(v)+'">'+escapeHtml(v)+'</option>').join(""):'<option value="">Nenhuma especialidade nesta data</option>';
   $("#schedule-specialty").disabled=!values.length;
   $("#doctor").disabled=true;$("#doctor").innerHTML='<option value="">Selecione primeiro a especialidade</option>';
-  $("#period-schedule").innerHTML='<option value="">Selecione primeiro o profissional</option>';
+  $("#period-schedule").value="";
+  $("#period-options").innerHTML='<p class="muted">Selecione o médico para ver os horários.</p>';
   if(!availablePeriods.length){
    setScheduleAvailabilityMessage("Não há atendimento programado para esta data. Consulte a unidade para verificar os próximos dias disponíveis.");
   }
