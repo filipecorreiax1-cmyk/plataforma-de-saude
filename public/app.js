@@ -360,8 +360,15 @@ async function fetchPeriods(){
  const result=await api("/api/period-schedules?"+query.toString());
  return result.schedules;
 }
+function setScheduleAvailabilityMessage(message){
+ const note=$("#schedule-availability-note");
+ if(!note)return;
+ note.textContent=message||"";
+ note.hidden=!message;
+}
 async function updateSpecialties(){
  const unitId=$("#schedule-unit").value;
+ setScheduleAvailabilityMessage("");
  if(!unitId){$("#schedule-specialty").disabled=true;return;}
  try{
   availablePeriods=await fetchPeriods();
@@ -370,6 +377,9 @@ async function updateSpecialties(){
   $("#schedule-specialty").disabled=!values.length;
   $("#doctor").disabled=true;$("#doctor").innerHTML='<option value="">Selecione primeiro a especialidade</option>';
   $("#period-schedule").innerHTML='<option value="">Selecione primeiro o profissional</option>';
+  if(!availablePeriods.length){
+   setScheduleAvailabilityMessage("Não há atendimento programado para esta data. Consulte a unidade para verificar os próximos dias disponíveis.");
+  }
  }catch(e){$("#schedule-error").textContent=e.message;}
 }
 async function updateDoctors(){
