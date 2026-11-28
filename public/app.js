@@ -321,16 +321,24 @@ $("#reg-cpf").addEventListener("input", (event) => {
   event.target.value = value;
 });
 
+function nextCitizenServiceDates(){
+  const localToday=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  const cursor=new Date(localToday+"T00:00:00.000Z"),dates=[];
+  for(let offset=0;dates.length<2&&offset<10;offset++){
+    const day=new Date(cursor);day.setUTCDate(cursor.getUTCDate()+offset);
+    const weekday=day.getUTCDay();
+    if(weekday>=1&&weekday<=5)dates.push(day.toISOString().slice(0,10));
+  }
+  return dates;
+}
+
 async function loadScheduleData() {
   $("#schedule-error").textContent="";
   const dateInput=$("#schedule-date");
-  const localToday=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-  const nextDate=new Date(localToday+"T00:00:00.000Z");
-  const weekday=nextDate.getUTCDay();
-  nextDate.setUTCDate(nextDate.getUTCDate()+(weekday===6?2:weekday===0?1:1));
-  dateInput.min=localToday;
-  dateInput.max=nextDate.toISOString().slice(0,10);
-  if(!dateInput.value||dateInput.value<dateInput.min||dateInput.value>dateInput.max)dateInput.value=localToday;
+  const serviceDates=nextCitizenServiceDates();
+  dateInput.min=serviceDates[0];
+  dateInput.max=serviceDates[1];
+  if(!serviceDates.includes(dateInput.value))dateInput.value=serviceDates[0];
 
   $("#schedule-unit").innerHTML='<option value="">Carregando unidades...</option>';
   $("#unit-select").innerHTML='<option value="">Carregando unidades...</option>';
@@ -427,7 +435,7 @@ $("#schedule-unit").addEventListener("change",() => {
 });
 $("#schedule-specialty").addEventListener("change",updateDoctors);
 $("#doctor").addEventListener("change",loadPeriodOptions);
-$("#schedule-date").addEventListener("change",async()=>{await updateSpecialties();});
+$("#schedule-date").addEventListener("change",async()=>{const dates=nextCitizenServiceDates();if(!dates.includes($("#schedule-date").value)){$("#schedule-date").value=dates[0];$("#schedule-error").textContent="Selecione um dos próximos dias úteis disponíveis.";return;}await updateSpecialties();});
 $("#unit-open").addEventListener("click",async()=>{
   try { await loadScheduleData(); openDialog("#unit-dialog"); }
   catch(error) { toast(error.message); }
