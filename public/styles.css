@@ -1053,3 +1053,20 @@ input:focus, select:focus, .staff-form textarea:focus {
 
 #doctor-hours-section[hidden] { display: none !important; }
 .period-auto-note { display: block; margin-top: 6px; color: var(--muted, #64748b); font-size: .78rem; }
+
+
+/* Configuração de expediente e calendário de fechamentos por unidade */
+.unit-calendar-admin{margin-top:22px}
+.unit-hours-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:16px 0}
+.unit-hours-day{min-width:0;border:1px solid #dce8e5;border-radius:12px;padding:12px;background:#fbfdfd}
+.unit-hours-day legend{padding:0 6px;font-weight:800;color:#31545c;font-size:13px}
+.unit-hour-row{display:grid;grid-template-columns:minmax(72px,.8fr) minmax(78px,1fr) minmax(78px,1fr);align-items:end;gap:8px;padding:9px 0;border-top:1px solid #edf2f1}
+.unit-hour-row label{display:grid;gap:5px;font-size:11px;font-weight:700;color:#526970}
+.unit-hour-row .unit-hour-enabled{display:flex;align-items:center;gap:6px;align-self:center;font-size:12px}
+.unit-hour-row input[type=time]{width:100%;min-width:0;min-height:38px;padding:6px;border:1px solid #d4e1df;border-radius:8px;background:#fff}
+.unit-hour-row input[type=checkbox]{width:16px;height:16px;min-height:0}
+.unit-closure-divider{height:1px;background:#e7efed;margin:22px 0}
+.unit-calendar-admin h4{margin:8px 0 12px;color:#244850}
+.unit-closure-card{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.unit-closure-card p{margin:5px 0 0;color:#6b7e83;font-size:12px}
+@media(max-width:520px){.unit-hour-row{grid-template-columns:1fr 1fr}.unit-hour-row .unit-hour-enabled{grid-column:1/-1}.unit-closure-card .button{width:100%}}
