@@ -1008,3 +1008,44 @@ input:focus, select:focus, .staff-form textarea:focus {
 .period-option-main strong{font-size:17px}
 .period-option-vacancies{flex:none;font-size:12px;font-weight:700;color:var(--green);background:#e8f5ed;padding:6px 9px;border-radius:20px}
 @media(max-width:480px){.period-option{align-items:flex-start;flex-direction:column}.period-option-vacancies{align-self:flex-start}}
+
+
+/* Ajuste definitivo do menu mobile: separar dimensões do ícone e do texto. */
+.admin-sidebar-nav a {
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  gap: 11px;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+  text-align: left;
+}
+.admin-sidebar-nav a > span:first-child {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  margin: 0;
+}
+.admin-sidebar-nav a > .admin-nav-label {
+  display: block;
+  width: auto;
+  min-width: 0;
+  height: auto;
+  flex: 1 1 auto;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+@media (max-width: 900px) {
+  .admin-sidebar-nav { width: 100%; min-width: 0; }
+  .admin-sidebar-nav a { min-height: 48px; padding: 12px 13px; }
+  .admin-sidebar-nav .admin-nav-group { flex: 0 0 auto; }
+}
