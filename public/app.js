@@ -395,7 +395,7 @@ async function updateDoctors(){
 }
 async function loadPeriodOptions(){
  const doctorId=$("#doctor").value,specialty=$("#schedule-specialty").value;
- const rows=availablePeriods.filter(x=>x.doctor.id===doctorId&&x.specialty===specialty);
+ const rows=availablePeriods.filter(x=>x.doctor.id===doctorId&&x.specialty===specialty&&["MORNING","AFTERNOON"].includes(x.period));
  const container=$("#period-options");
  const selected=$("#period-schedule");
  selected.value="";
@@ -403,7 +403,7 @@ async function loadPeriodOptions(){
   container.innerHTML='<p class="muted">Este profissional não possui horários disponíveis nesta data.</p>';
   return;
  }
- const periodLabels={MORNING:"Manhã",AFTERNOON:"Tarde",EVENING:"Noite"};
+ const periodLabels={MORNING:"Manhã",AFTERNOON:"Tarde"};
  container.innerHTML=rows.map(x=>{
   const start=new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
   const end=new Date(x.endsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
