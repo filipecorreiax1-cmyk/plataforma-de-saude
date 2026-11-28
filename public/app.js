@@ -323,29 +323,33 @@ $("#reg-cpf").addEventListener("input", (event) => {
 
 async function loadScheduleData() {
   $("#schedule-error").textContent="";
+  const dateInput=$("#schedule-date");
+  const localToday=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  const nextDate=new Date(localToday+"T00:00:00.000Z");nextDate.setUTCDate(nextDate.getUTCDate()+1);
+  dateInput.min=localToday;
+  dateInput.max=nextDate.toISOString().slice(0,10);
+  if(!dateInput.value||dateInput.value<dateInput.min||dateInput.value>dateInput.max)dateInput.value=localToday;
+
   $("#schedule-unit").innerHTML='<option value="">Carregando unidades...</option>';
   $("#unit-select").innerHTML='<option value="">Carregando unidades...</option>';
   const {units}=await api("/api/units");
   window.healthUnits=units;
-  const options=units.length?'<option value="">Selecione uma unidade</option>'+units.map(u=>'<option value="'+u.id+'">'+escapeHtml(u.name+" — "+u.municipality)+'</option>').join(""):'<option value="">Nenhuma unidade com agenda disponível</option>';
+  const options=units.length?'<option value="">Selecione uma unidade</option>'+units.map(u=>'<option value="'+u.id+'">'+escapeHtml(u.name+" — "+u.municipality)+'</option>').join(""):'<option value="">Nenhuma unidade ativa cadastrada</option>';
   $("#schedule-unit").innerHTML=options;
   $("#unit-select").innerHTML=options;
   if(selectedUnit&&units.some(u=>u.id===selectedUnit)){
-    $("#schedule-unit").value=selectedUnit;$("#unit-select").value=selectedUnit;
+    $("#schedule-unit").value=selectedUnit;
+    $("#unit-select").value=selectedUnit;
     $("#unit-label").textContent=$("#unit-select").selectedOptions[0]?.textContent||"Unidade selecionada";
     await updateSpecialties();
   }else{
     saveSelectedUnit("");
     $("#schedule-specialty").innerHTML='<option value="">Selecione primeiro a unidade</option>';
     $("#doctor").innerHTML='<option value="">Selecione primeiro a especialidade</option>';
-    $("#schedule-specialty").disabled=true;$("#doctor").disabled=true;
+    $("#schedule-specialty").disabled=true;
+    $("#doctor").disabled=true;
     $("#period-schedule").innerHTML='<option value="">Selecione os dados acima</option>';
   }
-  const dateInput=$("#schedule-date");
-  const localToday=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-  const nextDate=new Date(localToday+"T00:00:00.000Z");nextDate.setUTCDate(nextDate.getUTCDate()+1);
-  dateInput.min=localToday;dateInput.max=nextDate.toISOString().slice(0,10);
-  if(!dateInput.value||dateInput.value<dateInput.min||dateInput.value>dateInput.max)dateInput.value=localToday;
 }
 let availablePeriods=[];
 async function fetchPeriods(){
