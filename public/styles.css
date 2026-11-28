@@ -991,3 +991,8 @@ input:focus, select:focus, .staff-form textarea:focus {
     white-space: nowrap;
   }
 }
+
+
+/* Mensagem de ausência de atendimento na data escolhida */
+#schedule-availability-note[hidden]{display:none!important}
+#schedule-availability-note:not([hidden]){display:block;margin:8px 0 12px;padding:12px 14px;border:1px solid #f0dfb8;border-radius:10px;background:#fff9eb;color:#76551c;font-size:13px;line-height:1.5}
