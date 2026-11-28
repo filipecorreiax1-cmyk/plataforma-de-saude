@@ -359,7 +359,8 @@ async function loadScheduleData() {
     $("#schedule-specialty").disabled=true;
     $("#doctor").disabled=true;
     $("#period-schedule").value="";
-    $("#period-options").innerHTML='<p class="muted">Selecione a especialidade e o médico para ver os horários.</p>';
+    $("#doctor-hours-section").hidden=true;
+    $("#period-options").innerHTML="";
   }
 }
 let availablePeriods=[];
@@ -388,7 +389,8 @@ async function updateSpecialties(){
   $("#schedule-specialty").disabled=!values.length;
   $("#doctor").disabled=true;$("#doctor").innerHTML='<option value="">Selecione primeiro a especialidade</option>';
   $("#period-schedule").value="";
-  $("#period-options").innerHTML='<p class="muted">Selecione o médico para ver os horários.</p>';
+  $("#doctor-hours-section").hidden=true;
+  $("#period-options").innerHTML="";
   if(!availablePeriods.length){
    setScheduleAvailabilityMessage("Não há atendimento programado para esta data. Consulte a unidade para verificar os próximos dias disponíveis.");
   }
@@ -403,27 +405,38 @@ async function updateDoctors(){
 }
 async function loadPeriodOptions(){
  const doctorId=$("#doctor").value,specialty=$("#schedule-specialty").value;
- const rows=availablePeriods.filter(x=>x.doctor.id===doctorId&&x.specialty===specialty&&["MORNING","AFTERNOON"].includes(x.period));
- const container=$("#period-options");
- const selected=$("#period-schedule");
+ const section=$("#doctor-hours-section"),container=$("#period-options"),selected=$("#period-schedule");
  selected.value="";
+ container.innerHTML="";
+ if(!doctorId){section.hidden=true;return;}
+ section.hidden=false;
+ const rows=availablePeriods
+  .filter(x=>x.doctor.id===doctorId&&x.specialty===specialty&&["MORNING","AFTERNOON"].includes(x.period))
+  .sort((a,b)=>new Date(a.startsAt)-new Date(b.startsAt));
  if(!rows.length){
   container.innerHTML='<p class="muted">Este profissional não possui horários disponíveis nesta data.</p>';
   return;
  }
  const periodLabels={MORNING:"Manhã",AFTERNOON:"Tarde"};
- container.innerHTML=rows.map(x=>{
+ const renderPeriod=x=>{
   const start=new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
   const end=new Date(x.endsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
-  return '<button type="button" class="period-option" data-period-schedule-id="'+x.id+'" aria-pressed="false"><span class="period-option-main"><b>'+escapeHtml(periodLabels[x.period]||x.period)+'</b><strong>'+start+' às '+end+'</strong></span><span class="period-option-vacancies">'+x.remaining+' vaga(s)</span></button>';
- }).join("");
+  return '<span class="period-option-main"><b>'+escapeHtml(periodLabels[x.period]||x.period)+'</b><strong>'+start+' às '+end+'</strong></span><span class="period-option-vacancies">'+x.remaining+' vaga(s)</span>';
+ };
+ if(rows.length===1){
+  const only=rows[0];
+  selected.value=only.id;
+  container.innerHTML='<div class="period-option is-selected" aria-label="Período selecionado automaticamente">'+renderPeriod(only)+'<small class="period-auto-note">Selecionado automaticamente</small></div>';
+  return;
+ }
+ container.innerHTML=rows.map(x=>'<button type="button" class="period-option" data-period-schedule-id="'+x.id+'" aria-pressed="false">'+renderPeriod(x)+'</button>').join("");
  container.querySelectorAll("[data-period-schedule-id]").forEach(button=>{
   button.addEventListener("click",()=>{
    selected.value=button.dataset.periodScheduleId;
    container.querySelectorAll(".period-option").forEach(item=>{
     const active=item===button;
     item.classList.toggle("is-selected",active);
-    item.setAttribute("aria-pressed",String(active));
+    if(item.tagName==="BUTTON")item.setAttribute("aria-pressed",String(active));
    });
    $("#schedule-error").textContent="";
   });
@@ -466,7 +479,7 @@ $("#schedule-form").addEventListener("submit", async (event) => {
     "Agendando..."
   );
   try {
-    if (!$("#period-schedule").value) throw new Error("Selecione um dos horários disponíveis para continuar.");
+    if (!$("#period-schedule").value) throw new Error("Escolha manhã ou tarde para continuar.");
     await api("/api/appointments", {
       method: "POST",
       body: JSON.stringify({ periodScheduleId: $("#period-schedule").value })
