@@ -80,12 +80,15 @@ app.get("/api/period-schedules",async(req,res)=>{
   const date=String(req.query.date||"");
   if(!unitId)return res.status(400).json({error:"Selecione a unidade."});
   const localToday=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-  const tomorrowDate=new Date(localToday+"T00:00:00.000Z");tomorrowDate.setUTCDate(tomorrowDate.getUTCDate()+1);
-  const tomorrow=tomorrowDate.toISOString().slice(0,10);
-  await materializeRecurringPeriods(unitId,1);
-  const where={healthUnitId:unitId,active:true,date:{gte:new Date(localToday+"T00:00:00.000Z"),lte:new Date(tomorrow+"T00:00:00.000Z")},startsAt:{gt:new Date()},doctor:{is:{active:true,twoFactorOn:true,twoFactorSecret:{not:null}}},healthUnit:{is:{active:true}},...(specialty?{specialty}:{})};
+  const nextDate=new Date(localToday+"T00:00:00.000Z");
+  const weekday=nextDate.getUTCDay();
+  nextDate.setUTCDate(nextDate.getUTCDate()+(weekday===6?2:1));
+  const nextServiceDate=nextDate.toISOString().slice(0,10);
+  const horizonDays=Math.round((nextDate.getTime()-new Date(localToday+"T00:00:00.000Z").getTime())/86400000);
+  await materializeRecurringPeriods(unitId,horizonDays);
+  const where={healthUnitId:unitId,active:true,date:{gte:new Date(localToday+"T00:00:00.000Z"),lte:new Date(nextServiceDate+"T00:00:00.000Z")},startsAt:{gt:new Date()},doctor:{is:{active:true,twoFactorOn:true,twoFactorSecret:{not:null}}},healthUnit:{is:{active:true}},...(specialty?{specialty}:{})};
   if(date){
-   if(date!==localToday&&date!==tomorrow)return res.json({schedules:[]});
+   if(date!==localToday&&date!==nextServiceDate)return res.json({schedules:[]});
    where.date=new Date(date+"T00:00:00.000Z");
   }
   const schedules=await prisma.doctorPeriodSchedule.findMany({where,include:{doctor:{select:{id:true,name:true}},appointments:{where:{status:"SCHEDULED"},select:{id:true}}},orderBy:[{date:"asc"},{startsAt:"asc"},{doctor:{name:"asc"}}]});
@@ -102,10 +105,11 @@ app.patch("/api/admin/recurring-periods/:id",auth(),roles("ADMIN"),async(req,res
 app.get("/api/admin/period-schedules",auth(),roles("ADMIN"),async(req,res)=>{
  const localToday=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
  const today=new Date(localToday+"T00:00:00.000Z");
- const tomorrow=new Date(today);tomorrow.setUTCDate(tomorrow.getUTCDate()+1);
- const schedules=await prisma.doctorPeriodSchedule.findMany({where:{date:{gte:today,lte:tomorrow}},include:{doctor:{select:{id:true,name:true}},healthUnit:{select:{id:true,name:true}},_count:{select:{appointments:true}}},orderBy:[{date:"asc"},{startsAt:"asc"}]});
+ const nextDate=new Date(today);const weekday=nextDate.getUTCDay();nextDate.setUTCDate(nextDate.getUTCDate()+(weekday===6?2:1));
+ const nextServiceDate=nextDate.toISOString().slice(0,10);
+ const schedules=await prisma.doctorPeriodSchedule.findMany({where:{OR:[{date:today},{date:nextDate}]},include:{doctor:{select:{id:true,name:true}},healthUnit:{select:{id:true,name:true}},_count:{select:{appointments:true}}},orderBy:[{date:"asc"},{startsAt:"asc"}]});
  const rows=await Promise.all(schedules.map(async x=>({...x,booked:await prisma.appointment.count({where:{periodScheduleId:x.id,status:"SCHEDULED"}})})));
- res.json({schedules:rows,visibleDates:[localToday,tomorrow.toISOString().slice(0,10)]});
+ res.json({schedules:rows,visibleDates:[localToday,nextServiceDate]});
 });
 app.patch("/api/admin/period-schedules/:id",auth(),roles("ADMIN"),async(req,res)=>{
  try{const {active}=z.object({active:z.boolean()}).parse(req.body);const item=await prisma.doctorPeriodSchedule.update({where:{id:req.params.id},data:{active}});await log(req.user.id,active?"DOCTOR_PERIOD_ACTIVATED":"DOCTOR_PERIOD_DEACTIVATED","DoctorPeriodSchedule",item.id);res.json({schedule:item,message:active?"Período reativado.":"Período desativado para novas reservas."})}catch(e){res.status(e.code==="P2025"?404:400).json({error:"Não foi possível alterar o período."})}
