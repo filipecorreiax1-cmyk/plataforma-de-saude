@@ -201,9 +201,11 @@
             <label for="doctor">Profissional</label><select id="doctor" required disabled><option value="">Selecione primeiro a especialidade</option></select>
             <label for="schedule-date">Dia do atendimento</label><input id="schedule-date" type="date" required>
             <p id="schedule-availability-note" class="location-note" role="status" hidden></p>
-            <label>Horários disponíveis do médico</label>
-            <input id="period-schedule" type="hidden" value="">
-            <div id="period-options" class="period-options" aria-live="polite"><p class="muted">Selecione a especialidade e o médico para ver os horários.</p></div>
+            <div id="doctor-hours-section" hidden>
+                <label>Horários disponíveis do médico</label>
+                <input id="period-schedule" type="hidden" value="">
+                <div id="period-options" class="period-options" aria-live="polite"></div>
+            </div>
             <p class="location-note">A reserva é para o período de atendimento, não para um horário exato. O posto organiza o atendimento presencial conforme sua rotina e capacidade.</p>
             <p id="schedule-error" class="form-error" role="alert"></p><button class="button button-primary full" type="submit">Confirmar solicitação</button>
         </form>
