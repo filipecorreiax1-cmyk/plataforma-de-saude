@@ -325,7 +325,9 @@ async function loadScheduleData() {
   $("#schedule-error").textContent="";
   const dateInput=$("#schedule-date");
   const localToday=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-  const nextDate=new Date(localToday+"T00:00:00.000Z");nextDate.setUTCDate(nextDate.getUTCDate()+1);
+  const nextDate=new Date(localToday+"T00:00:00.000Z");
+  const weekday=nextDate.getUTCDay();
+  nextDate.setUTCDate(nextDate.getUTCDate()+(weekday===6?2:weekday===0?1:1));
   dateInput.min=localToday;
   dateInput.max=nextDate.toISOString().slice(0,10);
   if(!dateInput.value||dateInput.value<dateInput.min||dateInput.value>dateInput.max)dateInput.value=localToday;
