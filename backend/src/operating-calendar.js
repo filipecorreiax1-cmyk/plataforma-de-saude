@@ -28,6 +28,29 @@ function isAllowedOperatingSchedule(date, period) {
   return isOperatingDate(date) && isAllowedPeriod(period);
 }
 
+function isWithinPeriodTimes(period, startsAt, endsAt) {
+  if (!isAllowedPeriod(period) || typeof startsAt !== "string" || typeof endsAt !== "string") return false;
+  if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(startsAt) || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(endsAt)) return false;
+  if (endsAt <= startsAt) return false;
+  if (period === "MORNING") return startsAt >= "06:00" && endsAt <= "12:00";
+  if (period === "AFTERNOON") return startsAt >= "12:00" && endsAt <= "18:00";
+  return false;
+}
+
+function localTime(value) {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: TIME_ZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).format(value);
+}
+
+function isWithinAllowedHours(value) {
+  const time = localTime(value);
+  return time >= "06:00" && time < "18:00";
+}
+
 function nextOperatingDates(value = new Date(), count = 2) {
   if (!Number.isInteger(count) || count < 1 || count > 10) {
     throw new RangeError("A quantidade de dias úteis deve estar entre 1 e 10.");
@@ -51,5 +74,8 @@ module.exports = {
   isOperatingDate,
   isAllowedPeriod,
   isAllowedOperatingSchedule,
+  isWithinPeriodTimes,
+  localTime,
+  isWithinAllowedHours,
   nextOperatingDates
 };
