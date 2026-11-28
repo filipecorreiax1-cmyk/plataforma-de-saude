@@ -53,7 +53,7 @@ CREATE TABLE "HealthUnitClosure" (
 CREATE INDEX "HealthUnitClosure_date_healthUnitId_idx"
   ON "HealthUnitClosure"("date","healthUnitId");
 CREATE UNIQUE INDEX "HealthUnitClosure_global_date_key"
-  ON "HealthUnitClosure"("date") WHERE "healthUnitId" IS NULL;
+  ON "HealthUnitClosure"("date") WHERE "healthUnitId" IS NULL AND "municipality" IS NULL;
 CREATE UNIQUE INDEX "HealthUnitClosure_municipality_date_key" ON "HealthUnitClosure"("municipality","date") WHERE "municipality" IS NOT NULL;
 CREATE UNIQUE INDEX "HealthUnitClosure_unit_date_key"
   ON "HealthUnitClosure"("healthUnitId","date") WHERE "healthUnitId" IS NOT NULL;
