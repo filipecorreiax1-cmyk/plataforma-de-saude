@@ -234,6 +234,7 @@ model HealthUnitOperatingHour {
 model HealthUnitClosure {
   id           String   @id @default(uuid())
   healthUnitId String?
+  municipality String?
   date         DateTime @db.Date
   reason       String
   createdAt    DateTime @default(now())
