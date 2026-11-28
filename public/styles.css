@@ -875,3 +875,70 @@ input:focus, select:focus, .staff-form textarea:focus {
 
 /* Segurança visual por perfil: não permitir que layouts com display sobrescrevam o atributo hidden. */
 #admin-area[hidden], #doctor-area[hidden], #vaccine-area[hidden] { display: none !important; }
+
+
+/* Correção de sobreposição dos itens do menu administrativo */
+.admin-sidebar {
+  min-width: 0;
+}
+.admin-sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+  gap: 6px;
+}
+.admin-sidebar-nav .admin-nav-group {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.admin-sidebar-nav a {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: center;
+  justify-content: start;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  gap: 10px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.admin-sidebar-nav a span {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  margin: 0;
+  flex: none;
+}
+@media (max-width: 900px) {
+  .admin-sidebar {
+    box-sizing: border-box;
+    padding: 20px 16px;
+  }
+  .admin-sidebar-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 16px 0;
+  }
+  .admin-sidebar-nav a {
+    min-height: 48px;
+    padding: 12px 13px;
+    font-size: 14px;
+  }
+  .admin-sidebar-nav .admin-nav-group {
+    padding: 15px 10px 5px;
+    font-size: 10px;
+    letter-spacing: .08em;
+  }
+}
