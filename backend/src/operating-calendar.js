@@ -30,7 +30,7 @@ function isAllowedOperatingSchedule(date, period) {
 
 function isWithinPeriodTimes(period, startsAt, endsAt) {
   if (!isAllowedPeriod(period) || typeof startsAt !== "string" || typeof endsAt !== "string") return false;
-  if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(startsAt) || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(endsAt)) return false;
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(startsAt) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(endsAt)) return false;
   if (endsAt <= startsAt) return false;
   if (period === "MORNING") return startsAt >= "06:00" && endsAt <= "12:00";
   if (period === "AFTERNOON") return startsAt >= "12:00" && endsAt <= "18:00";
