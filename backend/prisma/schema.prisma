@@ -42,8 +42,6 @@ model User {
   healthUnitAssignments HealthUnitDoctor[]
   doctorPeriodSchedules DoctorPeriodSchedule[]
   recurringPeriodSchedules DoctorRecurringPeriod[]
-  operatingHours HealthUnitOperatingHour[]
-  closures HealthUnitClosure[]
   doctorSpecialties DoctorSpecialty[]
 }
 
@@ -142,6 +140,8 @@ model HealthUnit {
   scheduleSlots ScheduleSlot[]
   periodSchedules DoctorPeriodSchedule[]
   recurringPeriodSchedules DoctorRecurringPeriod[]
+  operatingHours HealthUnitOperatingHour[]
+  closures HealthUnitClosure[]
   @@unique([name, municipality])
   @@index([municipality, active])
 }
