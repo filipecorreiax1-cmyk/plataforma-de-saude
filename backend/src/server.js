@@ -139,7 +139,14 @@ app.post("/api/admin/period-schedules",auth(),roles("ADMIN"),async(req,res)=>{
   if(!doctor||!unit||!assignment)return res.status(409).json({error:"Confira se o médico está ativo, com 2FA e vinculado à unidade ativa."});
   if(!specialtyAssignment)return res.status(409).json({error:"Esta especialidade não está cadastrada no perfil do médico. Atualize as especialidades antes de publicar o período."});
   if(!await isUnitOpenForSchedule(prisma,d.healthUnitId,d.date,d.period,start,end))return res.status(409).json({error:"O horário informado não está dentro do funcionamento configurado para esta unidade ou existe um fechamento cadastrado."});
-  const unique={doctorId_healthUnitId_date_period:{doctorId:d.doctorId,healthUnitId:d.healthUnitId,date:day,period:d.period}};const existing=await prisma.doctorPeriodSchedule.findUnique({where:unique,include:{appointments:{where:{status:"SCHEDULED"},select:{id:true}}}});if(existing&&existing.appointments.length>d.capacity)return res.status(409).json({error:"A capacidade não pode ficar abaixo dos pacientes já agendados ("+existing.appointments.length+")."});const schedule=await prisma.doctorPeriodSchedule.upsert({where:unique,create:{...d,date:day,startsAt:start,endsAt:end},update:{startsAt:start,endsAt:end,specialty:d.specialty,capacity:d.capacity,active:true}});
+  const unique={doctorId_healthUnitId_date_period:{doctorId:d.doctorId,healthUnitId:d.healthUnitId,date:day,period:d.period}};
+  const existing=await prisma.doctorPeriodSchedule.findUnique({where:unique,include:{appointments:{where:{status:"SCHEDULED"},select:{id:true}}}});
+  if(existing&&existing.appointments.length){
+   if(!existing.active)return res.status(409).json({error:"Este período está desativado e possui pacientes agendados. Não o reative por uma nova publicação; regularize os atendimentos primeiro."});
+   if(existing.startsAt.getTime()!==start.getTime()||existing.endsAt.getTime()!==end.getTime()||existing.specialty!==d.specialty)return res.status(409).json({error:"Este período já possui pacientes. Para preservar os comprovantes e horários, não altere início, fim ou especialidade; publique outro período ou ajuste apenas a capacidade."});
+   if(existing.appointments.length>d.capacity)return res.status(409).json({error:"A capacidade não pode ficar abaixo dos pacientes já agendados ("+existing.appointments.length+")."});
+  }
+  const schedule=await prisma.doctorPeriodSchedule.upsert({where:unique,create:{...d,date:day,startsAt:start,endsAt:end},update:{startsAt:start,endsAt:end,specialty:d.specialty,capacity:d.capacity,active:true}});
   await log(req.user.id,"DOCTOR_PERIOD_SCHEDULE_SAVED","DoctorPeriodSchedule",schedule.id);
   res.status(201).json({schedule,message:"Período de atendimento publicado."});
  }catch(e){res.status(e.code==="P2002"?409:400).json({error:e.code==="P2002"?"Já existe um período para este médico, unidade e dia.":e.errors?.[0]?.message||"Não foi possível publicar o período."})}
@@ -151,12 +158,23 @@ app.patch("/api/appointments/:id/period",auth(),roles("PATIENT"),async(req,res)=
    const appointment=await tx.appointment.findUnique({where:{id:req.params.id}});
    if(!appointment||appointment.patientId!==req.user.id)throw Object.assign(new Error("Agendamento não encontrado."),{status:404});
    if(appointment.status!=="SCHEDULED")throw Object.assign(new Error("Este agendamento não está ativo."),{status:409});
+   if(!appointment.periodScheduleId)throw Object.assign(new Error("Este agendamento antigo não utiliza períodos flexíveis e não pode ser alterado por esta opção."),{status:409});
+   const source=await tx.doctorPeriodSchedule.findUnique({where:{id:appointment.periodScheduleId}});
+   if(!source)throw Object.assign(new Error("O período original não foi encontrado. Procure a unidade para regularizar o atendimento."),{status:409});
+   if(source.id===periodScheduleId)throw Object.assign(new Error("Selecione um período diferente do atual."),{status:400});
    await tx.$queryRaw`SELECT "id" FROM "DoctorPeriodSchedule" WHERE "id" = ${periodScheduleId} FOR UPDATE`;
    const target=await tx.doctorPeriodSchedule.findUnique({where:{id:periodScheduleId},include:{appointments:{where:{status:"SCHEDULED"},select:{id:true}}}});
-   if(!target||!target.active||!isAllowedOperatingSchedule(target.date.toISOString().slice(0,10),target.period)||saoPauloDate(target.startsAt)!==target.date.toISOString().slice(0,10)||!isWithinPeriodTimes(target.period,localTime(target.startsAt),localTime(target.endsAt))||target.appointments.length>=target.capacity||target.date<new Date(saoPauloDate()+"T00:00:00.000Z"))throw Object.assign(new Error("Este período não possui mais disponibilidade."),{status:409});
+   if(!target||!target.active||target.startsAt<=new Date()||!isAllowedOperatingSchedule(target.date.toISOString().slice(0,10),target.period)||saoPauloDate(target.startsAt)!==target.date.toISOString().slice(0,10)||!isWithinPeriodTimes(target.period,localTime(target.startsAt),localTime(target.endsAt))||target.appointments.length>=target.capacity||target.date<new Date(saoPauloDate()+"T00:00:00.000Z"))throw Object.assign(new Error("Este período não possui mais disponibilidade."),{status:409});
+   if(target.doctorId!==appointment.doctorId||target.healthUnitId!==source.healthUnitId)throw Object.assign(new Error("A troca deve ser para outro período do mesmo médico e unidade."),{status:400});
+   const [unit,doctor,assignment,specialty]=await Promise.all([
+    tx.healthUnit.findFirst({where:{id:target.healthUnitId,active:true}}),
+    tx.user.findFirst({where:{id:target.doctorId,role:"DOCTOR",active:true,twoFactorOn:true,twoFactorSecret:{not:null}}}),
+    tx.healthUnitDoctor.findUnique({where:{healthUnitId_doctorId:{healthUnitId:target.healthUnitId,doctorId:target.doctorId}}}),
+    tx.doctorSpecialty.findFirst({where:{doctorId:target.doctorId,name:target.specialty}})
+   ]);
+   if(!unit||!doctor||!assignment||!specialty)throw Object.assign(new Error("A unidade ou o profissional não está mais habilitado para este atendimento."),{status:409});
    if(!await isUnitOpenForSchedule(tx,target.healthUnitId,target.date.toISOString().slice(0,10),target.period,target.startsAt,target.endsAt))throw Object.assign(new Error("A unidade está fechada nesta data ou o período está fora do horário de funcionamento."),{status:409});
-   if(target.doctorId!==appointment.doctorId||target.healthUnitId!== (await tx.doctorPeriodSchedule.findUnique({where:{id:appointment.periodScheduleId}}))?.healthUnitId)throw Object.assign(new Error("A troca deve ser para outro período do mesmo médico e unidade."),{status:400});
-   return tx.appointment.update({where:{id:appointment.id},data:{periodScheduleId:target.id,startsAt:target.startsAt,specialty:target.specialty,unit:(await tx.healthUnit.findUnique({where:{id:target.healthUnitId}})).name}});
+   return tx.appointment.update({where:{id:appointment.id},data:{periodScheduleId:target.id,startsAt:target.startsAt,specialty:target.specialty,unit:unit.name}});
   });
   await log(req.user.id,"APPOINTMENT_PERIOD_CHANGED","Appointment",updated.id);
   res.json({appointment:updated,message:"Período alterado com sucesso."});
