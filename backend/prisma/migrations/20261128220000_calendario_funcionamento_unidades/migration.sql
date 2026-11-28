@@ -41,17 +41,20 @@ CROSS JOIN (VALUES
 CREATE TABLE "HealthUnitClosure" (
   "id" TEXT NOT NULL,
   "healthUnitId" TEXT,
+  "municipality" TEXT,
   "date" DATE NOT NULL,
   "reason" TEXT NOT NULL,
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" TIMESTAMP(3) NOT NULL,
   CONSTRAINT "HealthUnitClosure_pkey" PRIMARY KEY ("id"),
-  CONSTRAINT "HealthUnitClosure_reason_check" CHECK (length(btrim("reason")) BETWEEN 3 AND 240)
+  CONSTRAINT "HealthUnitClosure_reason_check" CHECK (length(btrim("reason")) BETWEEN 3 AND 240),
+  CONSTRAINT "HealthUnitClosure_scope_check" CHECK (num_nonnulls("healthUnitId","municipality") <= 1)
 );
 CREATE INDEX "HealthUnitClosure_date_healthUnitId_idx"
   ON "HealthUnitClosure"("date","healthUnitId");
 CREATE UNIQUE INDEX "HealthUnitClosure_global_date_key"
   ON "HealthUnitClosure"("date") WHERE "healthUnitId" IS NULL;
+CREATE UNIQUE INDEX "HealthUnitClosure_municipality_date_key" ON "HealthUnitClosure"("municipality","date") WHERE "municipality" IS NOT NULL;
 CREATE UNIQUE INDEX "HealthUnitClosure_unit_date_key"
   ON "HealthUnitClosure"("healthUnitId","date") WHERE "healthUnitId" IS NOT NULL;
 ALTER TABLE "HealthUnitClosure" ADD CONSTRAINT "HealthUnitClosure_healthUnitId_fkey"
