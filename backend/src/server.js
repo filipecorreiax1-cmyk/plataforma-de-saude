@@ -293,8 +293,12 @@ app.put("/api/admin/units/:id/operating-hours",auth(),roles("ADMIN"),async(req,r
  }catch(e){res.status(400).json({error:e.errors?.[0]?.message||"Não foi possível atualizar o funcionamento da unidade."})}
 });
 app.get("/api/admin/units",auth(),roles("ADMIN"),async(q,s)=>{
- const units=await prisma.healthUnit.findMany({include:{doctors:{include:{doctor:{select:{id:true,name:true,active:true}}}}},orderBy:[{municipality:"asc"},{name:"asc"}]});
- s.json({units:units.map(unit=>({...unit,doctors:unit.doctors.map(item=>item.doctor)}))});
+ const today=new Date(saoPauloDate()+"T00:00:00.000Z");
+ const [units,closures]=await Promise.all([
+  prisma.healthUnit.findMany({include:{doctors:{include:{doctor:{select:{id:true,name:true,active:true}}}},operatingHours:{where:{active:true},select:{weekday:true,period:true,startsAtTime:true,endsAtTime:true},orderBy:[{weekday:"asc"},{period:"asc"}]}},orderBy:[{municipality:"asc"},{name:"asc"}]}),
+  prisma.healthUnitClosure.findMany({where:{date:{gte:today}},select:{id:true,healthUnitId:true,municipality:true,date:true,reason:true},orderBy:{date:"asc"},take:500})
+ ]);
+ s.json({units:units.map(unit=>({...unit,doctors:unit.doctors.map(item=>item.doctor),closures:closures.filter(x=>x.healthUnitId===unit.id||x.municipality===unit.municipality||(!x.healthUnitId&&!x.municipality))}))});
 });
 app.post("/api/admin/units",auth(),roles("ADMIN"),async(req,res)=>{
  try{
