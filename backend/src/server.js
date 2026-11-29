@@ -206,23 +206,25 @@ app.post("/api/admin/slots",auth(),roles("ADMIN"),async(req,res)=>{
   const d=z.object({doctorId:z.string().uuid(),healthUnitId:z.string().uuid(),startsAt:z.string().datetime(),specialty:z.string().trim().min(2).max(80)}).parse(req.body);
   const slotStart=new Date(d.startsAt);
   if(!isOperatingDate(saoPauloDate(slotStart))||!isWithinAllowedHours(slotStart))return res.status(400).json({error:"Horários avulsos só podem ser cadastrados de segunda a sexta-feira, entre 06h e 18h."});
-  if(new Date(d.startsAt)<=new Date())return res.status(400).json({error:"O horário precisa ser futuro."});
-  const [doctor,unit,assignment]=await Promise.all([
-   prisma.user.findFirst({where:{id:d.doctorId,role:"DOCTOR",active:true,twoFactorOn:true,twoFactorSecret:{not:null}}}),
-   prisma.healthUnit.findFirst({where:{id:d.healthUnitId,active:true}}),
-   prisma.healthUnitDoctor.findUnique({where:{healthUnitId_doctorId:{healthUnitId:d.healthUnitId,doctorId:d.doctorId}}})
-  ]);
-  if(!doctor)return res.status(404).json({error:"Médico não encontrado ou inativo."});
-  if(!unit)return res.status(404).json({error:"Unidade não encontrada ou ainda não está ativa."});
-  if(!assignment)return res.status(409).json({error:"Vincule este médico à unidade antes de publicar horários."});
-  const legacyPeriod=localTime(slotStart)<"12:00"?"MORNING":"AFTERNOON";
-  if(!await isUnitOpenForSchedule(prisma,unit.id,saoPauloDate(slotStart),legacyPeriod,slotStart,new Date(slotStart.getTime()+30*60000)))return res.status(409).json({error:"Este horário está fora do funcionamento cadastrado para a unidade ou há um fechamento."});
-  const slot=await prisma.scheduleSlot.create({data:{doctorId:d.doctorId,healthUnitId:unit.id,startsAt:new Date(d.startsAt),specialty:d.specialty,unit:unit.name}});
+  if(slotStart<=new Date())return res.status(400).json({error:"O horário precisa ser futuro."});
+  const slot=await prisma.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT "id" FROM "HealthUnit" WHERE "id"=${d.healthUnitId} FOR UPDATE`;
+   const [doctor,unit,assignment]=await Promise.all([
+    tx.user.findFirst({where:{id:d.doctorId,role:"DOCTOR",active:true,twoFactorOn:true,twoFactorSecret:{not:null}}}),
+    tx.healthUnit.findFirst({where:{id:d.healthUnitId,active:true}}),
+    tx.healthUnitDoctor.findUnique({where:{healthUnitId_doctorId:{healthUnitId:d.healthUnitId,doctorId:d.doctorId}}})
+   ]);
+   if(!doctor)throw Object.assign(new Error("Médico não encontrado ou inativo."),{status:404});
+   if(!unit)throw Object.assign(new Error("Unidade não encontrada ou ainda não está ativa."),{status:404});
+   if(!assignment)throw Object.assign(new Error("Vincule este médico à unidade antes de publicar horários."),{status:409});
+   const legacyPeriod=localTime(slotStart)<"12:00"?"MORNING":"AFTERNOON";
+   if(!await isUnitOpenForSchedule(tx,unit.id,saoPauloDate(slotStart),legacyPeriod,slotStart,new Date(slotStart.getTime()+30*60000)))throw Object.assign(new Error("Este horário está fora do funcionamento cadastrado para a unidade ou há um fechamento."),{status:409});
+   return tx.scheduleSlot.create({data:{doctorId:d.doctorId,healthUnitId:unit.id,startsAt:slotStart,specialty:d.specialty,unit:unit.name}});
+  });
   await log(req.user.id,"SCHEDULE_SLOT_CREATED","ScheduleSlot",slot.id);
   res.status(201).json({slot});
- }catch(e){res.status(e.code==="P2002"?409:400).json({error:e.code==="P2002"?"Este profissional já possui um horário cadastrado neste momento.":e.errors?.[0]?.message||"Não foi possível cadastrar o horário."})}
+ }catch(e){res.status(e.status||(e.code==="P2002"?409:400)).json({error:e.errors?.[0]?.message||e.message||"Não foi possível cadastrar horário."})}
 });
-
 app.get("/api/admin/closures",auth(),roles("ADMIN"),async(req,res)=>{
  const closures=await prisma.healthUnitClosure.findMany({where:{date:{gte:new Date(saoPauloDate()+"T00:00:00.000Z")}},include:{healthUnit:{select:{id:true,name:true,municipality:true}}},orderBy:{date:"asc"},take:200});
  res.json({closures});
@@ -238,6 +240,10 @@ app.post("/api/admin/closures",auth(),roles("ADMIN"),async(req,res)=>{
   const scheduleWhere={date:parsed,...(d.healthUnitId?{healthUnitId:d.healthUnitId}:d.municipality?{healthUnit:{is:{municipality:d.municipality}}}:{})};
   const slotWhere={isOpen:true,startsAt:{gte:new Date(d.date+"T00:00:00-03:00"),lt:new Date(new Date(d.date+"T00:00:00-03:00").getTime()+86400000)},...(d.healthUnitId?{healthUnitId:d.healthUnitId}:d.municipality?{healthUnit:{is:{municipality:d.municipality}}}:{})};
   const closure=await prisma.$transaction(async tx=>{
+   // Lock affected units first; schedule creation and operating-hours changes use the same lock.
+   if(d.healthUnitId)await tx.$queryRaw`SELECT "id" FROM "HealthUnit" WHERE "id"=${d.healthUnitId} FOR UPDATE`;
+   else if(d.municipality)await tx.$queryRaw`SELECT "id" FROM "HealthUnit" WHERE "municipality"=${d.municipality} ORDER BY "id" FOR UPDATE`;
+   else await tx.$queryRaw`SELECT "id" FROM "HealthUnit" ORDER BY "id" FOR UPDATE`;
    // Lock the same schedule/slot rows used by booking before checking appointments.
    const lockedSchedules=d.healthUnitId
     ?await tx.$queryRaw`SELECT "id" FROM "DoctorPeriodSchedule" WHERE "date"=${parsed} AND "healthUnitId"=${d.healthUnitId} FOR UPDATE`
