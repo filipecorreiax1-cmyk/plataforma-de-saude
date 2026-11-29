@@ -131,25 +131,34 @@ app.post("/api/admin/recurring-periods",auth(),roles("ADMIN"),async(req,res)=>{
 });
 app.post("/api/admin/period-schedules",auth(),roles("ADMIN"),async(req,res)=>{
  try{
-  const d=z.object({doctorId:z.string().uuid(),healthUnitId:z.string().uuid(),date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),period:periodSchema,startsAt:z.string().datetime(),endsAt:z.string().datetime(),specialty:z.string().trim().min(2).max(80),capacity:z.number().int().min(1).max(200)}).parse(req.body);
+  const d=z.object({doctorId:z.string().uuid(),healthUnitId:z.string().uuid(),date:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),period:periodSchema,startsAt:z.string().datetime(),endsAt:z.string().datetime(),specialty:z.string().trim().min(2).max(80),capacity:z.number().int().min(1).max(200)}).parse(req.body);
   const start=new Date(d.startsAt),end=new Date(d.endsAt),day=new Date(d.date+"T00:00:00.000Z");
   if(!isAllowedOperatingSchedule(d.date,d.period)||saoPauloDate(start)!==d.date||saoPauloDate(end)!==d.date||!isWithinPeriodTimes(d.period,new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(start),new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(end)))return res.status(400).json({error:"Manhã: entre 06h e 12h. Tarde: entre 12h e 18h. Somente de segunda a sexta-feira."});
   if(start<=new Date()||end<=start)return res.status(400).json({error:"Confira a data e o intervalo do período."});
-  const [doctor,unit,assignment,specialtyAssignment]=await Promise.all([prisma.user.findFirst({where:{id:d.doctorId,role:"DOCTOR",active:true,twoFactorOn:true,twoFactorSecret:{not:null}}}),prisma.healthUnit.findFirst({where:{id:d.healthUnitId,active:true}}),prisma.healthUnitDoctor.findUnique({where:{healthUnitId_doctorId:{healthUnitId:d.healthUnitId,doctorId:d.doctorId}}}),prisma.doctorSpecialty.findFirst({where:{doctorId:d.doctorId,name:d.specialty}})]);
-  if(!doctor||!unit||!assignment)return res.status(409).json({error:"Confira se o médico está ativo, com 2FA e vinculado à unidade ativa."});
-  if(!specialtyAssignment)return res.status(409).json({error:"Esta especialidade não está cadastrada no perfil do médico. Atualize as especialidades antes de publicar o período."});
-  if(!await isUnitOpenForSchedule(prisma,d.healthUnitId,d.date,d.period,start,end))return res.status(409).json({error:"O horário informado não está dentro do funcionamento configurado para esta unidade ou existe um fechamento cadastrado."});
-  const unique={doctorId_healthUnitId_date_period:{doctorId:d.doctorId,healthUnitId:d.healthUnitId,date:day,period:d.period}};
-  const existing=await prisma.doctorPeriodSchedule.findUnique({where:unique,include:{appointments:{where:{status:"SCHEDULED"},select:{id:true}}}});
-  if(existing&&existing.appointments.length){
-   if(!existing.active)return res.status(409).json({error:"Este período está desativado e possui pacientes agendados. Não o reative por uma nova publicação; regularize os atendimentos primeiro."});
-   if(existing.startsAt.getTime()!==start.getTime()||existing.endsAt.getTime()!==end.getTime()||existing.specialty!==d.specialty)return res.status(409).json({error:"Este período já possui pacientes. Para preservar os comprovantes e horários, não altere início, fim ou especialidade; publique outro período ou ajuste apenas a capacidade."});
-   if(existing.appointments.length>d.capacity)return res.status(409).json({error:"A capacidade não pode ficar abaixo dos pacientes já agendados ("+existing.appointments.length+")."});
-  }
-  const schedule=await prisma.doctorPeriodSchedule.upsert({where:unique,create:{...d,date:day,startsAt:start,endsAt:end},update:{startsAt:start,endsAt:end,specialty:d.specialty,capacity:d.capacity,active:true}});
+  const schedule=await prisma.$transaction(async tx=>{
+   // Lock the unit first so schedule creation cannot race with closures or hours changes.
+   await tx.$queryRaw`SELECT "id" FROM "HealthUnit" WHERE "id"=${d.healthUnitId} FOR UPDATE`;
+   const [doctor,unit,assignment,specialtyAssignment]=await Promise.all([
+    tx.user.findFirst({where:{id:d.doctorId,role:"DOCTOR",active:true,twoFactorOn:true,twoFactorSecret:{not:null}}}),
+    tx.healthUnit.findFirst({where:{id:d.healthUnitId,active:true}}),
+    tx.healthUnitDoctor.findUnique({where:{healthUnitId_doctorId:{healthUnitId:d.healthUnitId,doctorId:d.doctorId}}}),
+    tx.doctorSpecialty.findFirst({where:{doctorId:d.doctorId,name:d.specialty}})
+   ]);
+   if(!doctor||!unit||!assignment)throw Object.assign(new Error("Confira se o médico está ativo, com 2FA e vinculado à unidade ativa."),{status:409});
+   if(!specialtyAssignment)throw Object.assign(new Error("Esta especialidade não está cadastrada no perfil do médico. Atualize as especialidades antes de publicar o período."),{status:409});
+   if(!await isUnitOpenForSchedule(tx,d.healthUnitId,d.date,d.period,start,end))throw Object.assign(new Error("O horário informado não está dentro do funcionamento configurado para esta unidade ou existe um fechamento."),{status:409});
+   const unique={doctorId_healthUnitId_date_period:{doctorId:d.doctorId,healthUnitId:d.healthUnitId,date:day,period:d.period}};
+   const existing=await tx.doctorPeriodSchedule.findUnique({where:unique,include:{appointments:{where:{status:"SCHEDULED"},select:{id:true}}}});
+   if(existing&&existing.appointments.length){
+    if(!existing.active)throw Object.assign(new Error("Este período está desativado e possui pacientes agendados. Não o reative por uma nova publicação; regularize os atendimentos primeiro."),{status:409});
+    if(existing.startsAt.getTime()!==start.getTime()||existing.endsAt.getTime()!==end.getTime()||existing.specialty!==d.specialty)throw Object.assign(new Error("Este período já possui pacientes. Para preservar os comprovantes e horários, não altere início, fim ou especialidade; publique outro período ou ajuste apenas a capacidade."),{status:409});
+    if(existing.appointments.length>d.capacity)throw Object.assign(new Error("A capacidade não pode ficar abaixo dos pacientes já agendados ("+existing.appointments.length+")."),{status:409});
+   }
+   return tx.doctorPeriodSchedule.upsert({where:unique,create:{...d,date:day,startsAt:start,endsAt:end},update:{startsAt:start,endsAt:end,specialty:d.specialty,capacity:d.capacity,active:true}});
+  });
   await log(req.user.id,"DOCTOR_PERIOD_SCHEDULE_SAVED","DoctorPeriodSchedule",schedule.id);
   res.status(201).json({schedule,message:"Período de atendimento publicado."});
- }catch(e){res.status(e.code==="P2002"?409:400).json({error:e.code==="P2002"?"Já existe um período para este médico, unidade e dia.":e.errors?.[0]?.message||"Não foi possível publicar o período."})}
+ }catch(e){res.status(e.status||(e.code==="P2002"?409:400)).json({error:e.code==="P2002"?"Já existe um período para este médico, unidade e dia.":e.errors?.[0]?.message||e.message||"Não foi possível publicar o período."})}
 });
 app.patch("/api/appointments/:id/period",auth(),roles("PATIENT"),async(req,res)=>{
  try{
