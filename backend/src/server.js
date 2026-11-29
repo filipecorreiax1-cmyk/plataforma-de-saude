@@ -103,7 +103,41 @@ app.get("/api/admin/recurring-periods",auth(),roles("ADMIN"),async(req,res)=>{
  res.json({schedules:schedules.filter(x=>x.weekdays.every(day=>day>=1&&day<=5)&&isWithinPeriodTimes(x.period,x.startsAtTime,x.endsAtTime))});
 });
 app.patch("/api/admin/recurring-periods/:id",auth(),roles("ADMIN"),async(req,res)=>{
- try{const {active}=z.object({active:z.boolean()}).parse(req.body);const current=await prisma.doctorRecurringPeriod.findUnique({where:{id:req.params.id}});if(!current)return res.status(404).json({error:"Repetição não encontrada."});if(active&&(!isAllowedPeriod(current.period)||current.weekdays.some(day=>day===0||day===6)||!isWithinPeriodTimes(current.period,current.startsAtTime,current.endsAtTime)))return res.status(400).json({error:"Só é permitido reativar repetições de segunda a sexta, das 06h às 12h ou das 12h às 18h."});const rule=await prisma.doctorRecurringPeriod.update({where:{id:req.params.id},data:{active}});const today=new Date();today.setUTCHours(0,0,0,0);await prisma.doctorPeriodSchedule.updateMany({where:{recurringPeriodId:rule.id,date:{gte:today}},data:{active}});await log(req.user.id,active?"RECURRING_PERIOD_ACTIVATED":"RECURRING_PERIOD_DEACTIVATED","DoctorRecurringPeriod",rule.id);res.json({schedule:rule,message:active?"Repetição reativada.":"Repetição desativada. Os períodos já publicados e agendamentos existentes foram preservados."})}catch(e){res.status(e.code==="P2025"?404:400).json({error:"Não foi possível alterar a repetição."})}
+ try{
+  const {active}=z.object({active:z.boolean()}).parse(req.body);
+  const rule=await prisma.$transaction(async tx=>{
+   const current=await tx.doctorRecurringPeriod.findUnique({where:{id:req.params.id}});
+   if(!current)throw Object.assign(new Error("Repetição não encontrada."),{status:404});
+   await tx.$queryRaw`SELECT "id" FROM "HealthUnit" WHERE "id"=${current.healthUnitId} FOR UPDATE`;
+   if(active){
+    if(!isAllowedPeriod(current.period)||current.weekdays.some(day=>day===0||day===6)||!isWithinPeriodTimes(current.period,current.startsAtTime,current.endsAtTime))throw Object.assign(new Error("Só é permitido reativar repetições de segunda a sexta, das 06h às 12h ou das 12h às 18h."),{status:400});
+    const [unit,doctor,assignment,specialty,configuredDays]=await Promise.all([
+     tx.healthUnit.findFirst({where:{id:current.healthUnitId,active:true}}),
+     tx.user.findFirst({where:{id:current.doctorId,role:"DOCTOR",active:true,twoFactorOn:true,twoFactorSecret:{not:null}}}),
+     tx.healthUnitDoctor.findUnique({where:{healthUnitId_doctorId:{healthUnitId:current.healthUnitId,doctorId:current.doctorId}}}),
+     tx.doctorSpecialty.findFirst({where:{doctorId:current.doctorId,name:current.specialty}}),
+     tx.healthUnitOperatingHour.findMany({where:{healthUnitId:current.healthUnitId,weekday:{in:current.weekdays},period:current.period,active:true},select:{weekday:true}})
+    ]);
+    if(!unit||!doctor||!assignment||!specialty)throw Object.assign(new Error("A unidade, o médico, o 2FA ou a especialidade não está habilitado para esta repetição."),{status:409});
+    if(new Set(configuredDays.map(x=>x.weekday)).size!==new Set(current.weekdays).size)throw Object.assign(new Error("A unidade não possui expediente ativo para todos os dias selecionados nesta repetição."),{status:409});
+   }
+   const updated=await tx.doctorRecurringPeriod.update({where:{id:current.id},data:{active}});
+   const today=new Date(saoPauloDate()+"T00:00:00.000Z");
+   if(!active){
+    await tx.doctorPeriodSchedule.updateMany({where:{recurringPeriodId:updated.id,date:{gte:today}},data:{active:false}});
+   }else{
+    const schedules=await tx.doctorPeriodSchedule.findMany({where:{recurringPeriodId:updated.id,date:{gte:today},startsAt:{gt:new Date()}}});
+    for(const schedule of schedules){
+     const date=schedule.date.toISOString().slice(0,10);
+     const open=await isUnitOpenForSchedule(tx,schedule.healthUnitId,date,schedule.period,schedule.startsAt,schedule.endsAt);
+     if(open)await tx.doctorPeriodSchedule.update({where:{id:schedule.id},data:{active:true}});
+    }
+   }
+   return updated;
+  });
+  await log(req.user.id,active?"RECURRING_PERIOD_ACTIVATED":"RECURRING_PERIOD_DEACTIVATED","DoctorRecurringPeriod",rule.id);
+  res.json({schedule:rule,message:active?"Repetição reativada.":"Repetição desativada. Os períodos já publicados e agendamentos existentes foram preservados."});
+ }catch(e){res.status(e.status||400).json({error:e.errors?.[0]?.message||e.message||"Não foi possível alterar a repetição."})}
 });
 app.get("/api/admin/period-schedules",auth(),roles("ADMIN"),async(req,res)=>{
  const serviceDates=nextOperatingDates(new Date(),2);
