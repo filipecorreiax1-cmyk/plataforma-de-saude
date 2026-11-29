@@ -256,33 +256,39 @@ app.get("/api/admin/units/:id/operating-hours",auth(),roles("ADMIN"),async(req,r
 });
 app.put("/api/admin/units/:id/operating-hours",auth(),roles("ADMIN"),async(req,res)=>{
  try{
-  const d=z.object({hours:z.array(z.object({weekday:z.number().int().min(1).max(5),period:periodSchema,startsAtTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),endsAtTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),active:z.boolean()})).max(10)}).parse(req.body);
+  const d=z.object({hours:z.array(z.object({weekday:z.number().int().min(1).max(5),period:periodSchema,startsAtTime:z.string().regex(/^([01]\\d|2[0-3]):[0-5]\\d$/),endsAtTime:z.string().regex(/^([01]\\d|2[0-3]):[0-5]\\d$/),active:z.boolean()})).max(10)}).parse(req.body);
   const unit=await prisma.healthUnit.findUnique({where:{id:req.params.id}});
   if(!unit)return res.status(404).json({error:"Unidade não encontrada."});
   const keys=d.hours.map(x=>x.weekday+"-"+x.period);
   if(new Set(keys).size!==keys.length)return res.status(400).json({error:"Há períodos duplicados no mesmo dia."});
   for(const h of d.hours)if(!isWithinPeriodTimes(h.period,h.startsAtTime,h.endsAtTime))return res.status(400).json({error:"Manhã deve ficar entre 06h e 12h; tarde, entre 12h e 18h."});
   if(unit.active&&!d.hours.some(x=>x.active))return res.status(400).json({error:"Uma unidade ativa precisa ter pelo menos um período de funcionamento."});
-  const [futureSchedules,futureSlots]=await Promise.all([
-   prisma.doctorPeriodSchedule.findMany({where:{healthUnitId:unit.id,active:true,date:{gte:new Date(saoPauloDate()+"T00:00:00.000Z")}},include:{appointments:{where:{status:"SCHEDULED"},select:{id:true}}}}),
-   prisma.scheduleSlot.findMany({where:{healthUnitId:unit.id,isOpen:true,startsAt:{gt:new Date()}},include:{appointment:{select:{id:true,status:true}}}})
-  ]);
-  const hoursByKey=new Map(d.hours.filter(x=>x.active).map(x=>[x.weekday+"-"+x.period,x]));
-  const invalid=[];
-  for(const schedule of futureSchedules){
-   const weekday=schedule.date.getUTCDay(),h=hoursByKey.get(weekday+"-"+schedule.period);
-   const start=localTime(schedule.startsAt),end=localTime(schedule.endsAt);
-   if(!h||start<h.startsAtTime||end>h.endsAtTime)invalid.push(schedule);
-  }
-  const invalidSlots=[];
-  for(const slot of futureSlots){
-   const date=saoPauloDate(slot.startsAt),weekday=new Date(date+"T00:00:00.000Z").getUTCDay();
-   const period=localTime(slot.startsAt)<"12:00"?"MORNING":"AFTERNOON",h=hoursByKey.get(weekday+"-"+period);
-   const end=new Date(slot.startsAt.getTime()+30*60000);
-   if(!h||localTime(slot.startsAt)<h.startsAtTime||localTime(end)>h.endsAtTime)invalidSlots.push(slot);
-  }
-  if(invalid.some(x=>x.appointments.length)||invalidSlots.some(x=>x.appointment?.status==="SCHEDULED"))return res.status(409).json({error:"Há atendimentos agendados fora do novo expediente. Reagende esses pacientes antes de alterar o funcionamento."});
+  const today=new Date(saoPauloDate()+"T00:00:00.000Z");
+  const now=new Date();
   await prisma.$transaction(async tx=>{
+   // Serialize expediente changes with schedule creation, closure registration and bookings.
+   await tx.$queryRaw`SELECT "id" FROM "HealthUnit" WHERE "id"=${unit.id} FOR UPDATE`;
+   await tx.$queryRaw`SELECT "id" FROM "DoctorPeriodSchedule" WHERE "healthUnitId"=${unit.id} AND "active"=true AND "date">=${today} FOR UPDATE`;
+   await tx.$queryRaw`SELECT "id" FROM "ScheduleSlot" WHERE "healthUnitId"=${unit.id} AND "isOpen"=true AND "startsAt">${now} FOR UPDATE`;
+   const [futureSchedules,futureSlots]=await Promise.all([
+    tx.doctorPeriodSchedule.findMany({where:{healthUnitId:unit.id,active:true,date:{gte:today}},include:{appointments:{where:{status:"SCHEDULED"},select:{id:true}}}}),
+    tx.scheduleSlot.findMany({where:{healthUnitId:unit.id,isOpen:true,startsAt:{gt:now}},include:{appointment:{select:{id:true,status:true}}}})
+   ]);
+   const hoursByKey=new Map(d.hours.filter(x=>x.active).map(x=>[x.weekday+"-"+x.period,x]));
+   const invalid=[];
+   for(const schedule of futureSchedules){
+    const weekday=schedule.date.getUTCDay(),h=hoursByKey.get(weekday+"-"+schedule.period);
+    const start=localTime(schedule.startsAt),end=localTime(schedule.endsAt);
+    if(!h||start<h.startsAtTime||end>h.endsAtTime)invalid.push(schedule);
+   }
+   const invalidSlots=[];
+   for(const slot of futureSlots){
+    const date=saoPauloDate(slot.startsAt),weekday=new Date(date+"T00:00:00.000Z").getUTCDay();
+    const period=localTime(slot.startsAt)<"12:00"?"MORNING":"AFTERNOON",h=hoursByKey.get(weekday+"-"+period);
+    const slotEnd=new Date(slot.startsAt.getTime()+30*60000);
+    if(!h||localTime(slot.startsAt)<h.startsAtTime||localTime(slotEnd)>h.endsAtTime)invalidSlots.push(slot);
+   }
+   if(invalid.some(x=>x.appointments.length)||invalidSlots.some(x=>x.appointment?.status==="SCHEDULED"))throw Object.assign(new Error("Há atendimentos agendados fora do novo expediente. Reagende esses pacientes antes de alterar o funcionamento."),{status:409});
    await tx.healthUnitOperatingHour.deleteMany({where:{healthUnitId:unit.id}});
    if(d.hours.length)await tx.healthUnitOperatingHour.createMany({data:d.hours.map(x=>({...x,healthUnitId:unit.id}))});
    if(invalid.length)await tx.doctorPeriodSchedule.updateMany({where:{id:{in:invalid.map(x=>x.id)}},data:{active:false}});
@@ -290,7 +296,7 @@ app.put("/api/admin/units/:id/operating-hours",auth(),roles("ADMIN"),async(req,r
   });
   await log(req.user.id,"UNIT_OPERATING_HOURS_UPDATED","HealthUnit",unit.id);
   res.json({message:"Funcionamento da unidade atualizado. Períodos futuros incompatíveis e sem pacientes foram desativados.",hours:d.hours});
- }catch(e){res.status(400).json({error:e.errors?.[0]?.message||"Não foi possível atualizar o funcionamento da unidade."})}
+ }catch(e){res.status(e.status||400).json({error:e.errors?.[0]?.message||e.message||"Não foi possível atualizar o funcionamento da unidade."})}
 });
 app.get("/api/admin/units",auth(),roles("ADMIN"),async(q,s)=>{
  const today=new Date(saoPauloDate()+"T00:00:00.000Z");
