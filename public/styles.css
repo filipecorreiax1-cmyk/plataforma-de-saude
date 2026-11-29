@@ -1070,3 +1070,32 @@ input:focus, select:focus, .staff-form textarea:focus {
 .unit-closure-card{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .unit-closure-card p{margin:5px 0 0;color:#6b7e83;font-size:12px}
 @media(max-width:520px){.unit-hour-row{grid-template-columns:1fr 1fr}.unit-hour-row .unit-hour-enabled{grid-column:1/-1}.unit-closure-card .button{width:100%}}
+
+
+/* QA: imagens completas e navegação administrativa sempre acessível no celular */
+.campaign-image{
+  display:block;
+  width:100%;
+  max-width:100%;
+  max-height:280px;
+  height:auto;
+  object-fit:contain;
+  object-position:center;
+  background:#f7faf9;
+}
+@media(max-width:900px){
+  .admin-menu-toggle{
+    position:fixed!important;
+    top:auto!important;
+    right:16px!important;
+    bottom:20px!important;
+    left:auto!important;
+    z-index:10003!important;
+    width:50px!important;
+    height:50px!important;
+    min-height:50px!important;
+    border-radius:50%!important;
+    box-shadow:0 8px 24px rgba(15,55,62,.24)!important;
+  }
+  .operation-status{bottom:82px!important;}
+}
