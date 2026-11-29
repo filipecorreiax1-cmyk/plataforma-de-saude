@@ -77,7 +77,9 @@ function finishOperation(error){
 async function api(url, options = {}) {
   const method = (options.method || "GET").toUpperCase();
   const mutating = ["POST", "PATCH", "PUT", "DELETE"].includes(method);
-  const trackOperation = mutating && !String(url).startsWith("/api/auth/");
+  // O agendamento já exibe uma confirmação específica no formulário; evita um segundo aviso global.
+  const isAppointmentSubmission = method === "POST" && String(url).split("?")[0] === "/api/appointments";
+  const trackOperation = mutating && !String(url).startsWith("/api/auth/") && !isAppointmentSubmission;
   if (trackOperation) startOperation(method);
   try {
     const response = await fetch(url, {
