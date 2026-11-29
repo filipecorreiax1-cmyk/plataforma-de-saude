@@ -112,7 +112,29 @@ app.get("/api/admin/period-schedules",auth(),roles("ADMIN"),async(req,res)=>{
  const eligible=await Promise.all(rows.map(async x=>({...x,unitOpen:await isUnitOpenForSchedule(prisma,x.healthUnitId,x.date.toISOString().slice(0,10),x.period,x.startsAt,x.endsAt)})));res.json({schedules:eligible.filter(x=>x.unitOpen&&isWithinPeriodTimes(x.period,new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(x.startsAt),new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(x.endsAt))),visibleDates:serviceDates});
 });
 app.patch("/api/admin/period-schedules/:id",auth(),roles("ADMIN"),async(req,res)=>{
- try{const {active}=z.object({active:z.boolean()}).parse(req.body);const current=await prisma.doctorPeriodSchedule.findUnique({where:{id:req.params.id}});if(!current)return res.status(404).json({error:"Período não encontrado."});if(active&&(!isAllowedOperatingSchedule(current.date.toISOString().slice(0,10),current.period)||!isWithinPeriodTimes(current.period,new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(current.startsAt),new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(current.endsAt))))return res.status(400).json({error:"Só é permitido reativar períodos de segunda a sexta, dentro do horário de manhã ou tarde."});const item=await prisma.doctorPeriodSchedule.update({where:{id:req.params.id},data:{active}});await log(req.user.id,active?"DOCTOR_PERIOD_ACTIVATED":"DOCTOR_PERIOD_DEACTIVATED","DoctorPeriodSchedule",item.id);res.json({schedule:item,message:active?"Período reativado.":"Período desativado para novas reservas."})}catch(e){res.status(e.code==="P2025"?404:400).json({error:"Não foi possível alterar o período."})}
+ try{
+  const {active}=z.object({active:z.boolean()}).parse(req.body);
+  const item=await prisma.$transaction(async tx=>{
+   const current=await tx.doctorPeriodSchedule.findUnique({where:{id:req.params.id}});
+   if(!current)throw Object.assign(new Error("Período não encontrado."),{status:404});
+   await tx.$queryRaw`SELECT "id" FROM "HealthUnit" WHERE "id"=${current.healthUnitId} FOR UPDATE`;
+   if(active){
+    const date=current.date.toISOString().slice(0,10);
+    if(!isAllowedOperatingSchedule(date,current.period)||current.startsAt<=new Date()||!isWithinPeriodTimes(current.period,localTime(current.startsAt),localTime(current.endsAt)))throw Object.assign(new Error("Só é permitido reativar períodos futuros de segunda a sexta, dentro do horário de manhã ou tarde."),{status:400});
+    const [unit,doctor,assignment,specialty]=await Promise.all([
+     tx.healthUnit.findFirst({where:{id:current.healthUnitId,active:true}}),
+     tx.user.findFirst({where:{id:current.doctorId,role:"DOCTOR",active:true,twoFactorOn:true,twoFactorSecret:{not:null}}}),
+     tx.healthUnitDoctor.findUnique({where:{healthUnitId_doctorId:{healthUnitId:current.healthUnitId,doctorId:current.doctorId}}}),
+     tx.doctorSpecialty.findFirst({where:{doctorId:current.doctorId,name:current.specialty}})
+    ]);
+    if(!unit||!doctor||!assignment||!specialty)throw Object.assign(new Error("A unidade, o médico, o 2FA ou a especialidade não está habilitado para este período."),{status:409});
+    if(!await isUnitOpenForSchedule(tx,current.healthUnitId,date,current.period,current.startsAt,current.endsAt))throw Object.assign(new Error("A unidade está fechada nesta data ou o período está fora do expediente configurado."),{status:409});
+   }
+   return tx.doctorPeriodSchedule.update({where:{id:current.id},data:{active}});
+  });
+  await log(req.user.id,active?"DOCTOR_PERIOD_ACTIVATED":"DOCTOR_PERIOD_DEACTIVATED","DoctorPeriodSchedule",item.id);
+  res.json({schedule:item,message:active?"Período reativado.":"Período desativado para novas reservas."});
+ }catch(e){res.status(e.status||400).json({error:e.errors?.[0]?.message||e.message||"Não foi possível alterar o período."})}
 });
 app.post("/api/admin/recurring-periods",auth(),roles("ADMIN"),async(req,res)=>{
  try{
