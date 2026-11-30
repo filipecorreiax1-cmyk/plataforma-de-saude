@@ -7,8 +7,7 @@ function weekdayOf(date) {
   if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
   const parsed = new Date(date + "T00:00:00.000Z");
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return null;
-  const weekday = parsed.getUTCDay();
-  return weekday >= 1 && weekday <= 5 ? weekday : null;
+  return parsed.getUTCDay();
 }
 
 async function unitClosure(db, unitId, date) {
@@ -32,7 +31,7 @@ async function unitClosure(db, unitId, date) {
 
 async function unitOperatingHour(db, unitId, date, period) {
   const weekday = weekdayOf(date);
-  if (!weekday) return null;
+  if (weekday === null) return null;
   return db.healthUnitOperatingHour.findFirst({
     where: { healthUnitId: unitId, weekday, period, active: true },
     select: { startsAtTime: true, endsAtTime: true }
