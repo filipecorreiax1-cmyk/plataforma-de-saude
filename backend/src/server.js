@@ -4,7 +4,8 @@ const app=express(),prisma=new PrismaClient(),PORT=process.env.PORT||3000,SECRET
 if (!SECRET || SECRET.length < 32) {
   throw new Error("Configure JWT_SECRET com ao menos 32 caracteres.");
 }
-app.disable("x-powered-by");app.set("trust proxy",1);\napp.use((req,res,next)=>{req.id=require("node:crypto").randomUUID();res.setHeader("X-Request-Id",req.id);next()});
+app.disable("x-powered-by");app.set("trust proxy",1);
+app.use((req,res,next)=>{req.id=require("node:crypto").randomUUID();res.setHeader("X-Request-Id",req.id);next()});
 app.use((req,res,next)=>{if(process.env.NODE_ENV==="production"&&req.get("x-forwarded-proto")!=="https")return res.redirect(308,"https://"+req.get("host")+req.originalUrl);next()});
 app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'","https://unpkg.com"],styleSrc:["'self'","'unsafe-inline'","https://unpkg.com"],imgSrc:["'self'","data:","https://*.tile.openstreetmap.org"],connectSrc:["'self'","https://nominatim.openstreetmap.org"],fontSrc:["'self'"],objectSrc:["'none'"],frameAncestors:["'none'"]}}}));app.use(express.json({limit:"6mb"}));app.use(cookieParser());app.use(rateLimit({windowMs:900000,limit:120,standardHeaders:"draft-8",legacyHeaders:false}));
 const loginLimiter=rateLimit({windowMs:900000,limit:8,standardHeaders:"draft-8",legacyHeaders:false,message:{error:"Muitas tentativas de login. Aguarde 15 minutos."}});
