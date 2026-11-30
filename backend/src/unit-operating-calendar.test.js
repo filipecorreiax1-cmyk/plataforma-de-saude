@@ -31,7 +31,9 @@ test("bloqueia fechamento nacional, municipal ou específico", async () => {
   assert.equal(await isUnitOpenForDate(db, "unit-1", "2026-11-30", "MORNING"), false);
 });
 
-test("bloqueia fim de semana mesmo com expediente cadastrado", async () => {
+test("permite sábado e domingo somente quando o expediente estiver configurado", async () => {
   const db = database({ hours: { startsAtTime: "06:00", endsAtTime: "12:00" } });
-  assert.equal(await isUnitOpenForDate(db, "unit-1", "2026-11-29", "MORNING"), false);
+  assert.equal(await isUnitOpenForDate(db, "unit-1", "2026-11-28", "MORNING"), true);
+  assert.equal(await isUnitOpenForDate(db, "unit-1", "2026-11-29", "MORNING"), true);
+  assert.equal(await isUnitOpenForDate(database(), "unit-1", "2026-11-29", "MORNING"), false);
 });
