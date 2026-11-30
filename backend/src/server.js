@@ -62,7 +62,7 @@ const validationMessage=error=>error?.issues?.[0]?.message||error?.errors?.[0]?.
 const requestId=req=>req?.id||"unknown";
 const logError=(error,req)=>{
  const route=req?.route?.path?String(req.baseUrl||"")+String(req.route.path):String(req?.path||"/").split("?")[0];
- const record={level:"error",event:"request_failed",requestId:requestId(req),method:req?.method||"UNKNOWN",route,errorName:error?.name||"Error",errorCode:error?.code||undefined,stack:typeof error?.stack==="string"?error.stack.split("\\n").slice(0,12).join("\\n"):undefined};
+ const record={level:"error",event:"request_failed",requestId:requestId(req),method:req?.method||"UNKNOWN",route,errorName:error?.name||"Error",errorCode:error?.code||undefined,stack:typeof error?.stack==="string"?error.stack.split("\n").slice(0,12).join("\n"):undefined};
  console.error(JSON.stringify(record));
 };
 const publicErrorMessage=(error,fallback)=>{
