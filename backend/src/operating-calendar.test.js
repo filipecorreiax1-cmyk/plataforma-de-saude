@@ -14,11 +14,10 @@ test("usa a data local de São Paulo, inclusive perto da virada UTC", () => {
   assert.equal(saoPauloDate(new Date("2026-11-29T01:30:00.000Z")), "2026-11-28");
 });
 
-test("bloqueia sábado e domingo e aceita dias úteis", () => {
-  assert.equal(isOperatingDate("2026-11-28"), false);
-  assert.equal(isOperatingDate("2026-11-29"), false);
-  assert.equal(isOperatingDate("2026-11-30"), true);
-  assert.equal(isOperatingDate("2026-12-01"), true);
+test("aceita todos os dias válidos do calendário", () => {
+  for (const date of ["2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01"]) {
+    assert.equal(isOperatingDate(date), true);
+  }
 });
 
 test("rejeita datas inexistentes ou malformadas", () => {
@@ -35,17 +34,12 @@ test("permite somente manhã e tarde", () => {
 
 test("valida conjuntamente dia e período", () => {
   assert.equal(isAllowedOperatingSchedule("2026-11-30", "MORNING"), true);
-  assert.equal(isAllowedOperatingSchedule("2026-11-29", "MORNING"), false);
+  assert.equal(isAllowedOperatingSchedule("2026-11-29", "MORNING"), true);
   assert.equal(isAllowedOperatingSchedule("2026-11-30", "EVENING"), false);
 });
 
-test("sexta-feira mostra sexta e a próxima segunda", () => {
-  assert.deepEqual(nextOperatingDates(new Date("2026-11-27T15:00:00.000Z")), ["2026-11-27", "2026-11-30"]);
-});
-
-test("sábado e domingo avançam para segunda e terça", () => {
-  assert.deepEqual(nextOperatingDates(new Date("2026-11-28T15:00:00.000Z")), ["2026-11-30", "2026-12-01"]);
-  assert.deepEqual(nextOperatingDates(new Date("2026-11-29T15:00:00.000Z")), ["2026-11-30", "2026-12-01"]);
+test("inclui datas consecutivas, inclusive sábado e domingo", () => {
+  assert.deepEqual(nextOperatingDates(new Date("2026-11-27T15:00:00.000Z"), 4), ["2026-11-27", "2026-11-28", "2026-11-29", "2026-11-30"]);
 });
 
 test("mantém manhã entre 06h e 12h e tarde entre 12h e 18h", () => {
