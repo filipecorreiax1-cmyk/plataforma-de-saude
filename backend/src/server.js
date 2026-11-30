@@ -64,22 +64,37 @@ async function materializeRecurringPeriods(unitId){
  const firstDate=new Date(serviceDates[0]+"T00:00:00.000Z");
  const lastDate=new Date(serviceDates[serviceDates.length-1]+"T00:00:00.000Z");
  await prisma.$transaction(async tx=>{
-  // Share the unit lock with closure and operating-hours changes.
+  // Lock the unit, then batch-read its calendar to avoid N+1 queries
+  // for each recurring rule and date inside the interactive transaction.
   await tx.$queryRaw`SELECT "id" FROM "HealthUnit" WHERE "id"=${unitId} FOR UPDATE`;
-  const rules=await tx.doctorRecurringPeriod.findMany({where:{healthUnitId:unitId,active:true,validFrom:{lte:lastDate},OR:[{validUntil:null},{validUntil:{gte:firstDate}}],doctor:{is:{active:true,twoFactorOn:true,twoFactorSecret:{not:null}}},healthUnit:{is:{active:true}},period:{in:["MORNING","AFTERNOON"]},}});
+  const unit=await tx.healthUnit.findFirst({where:{id:unitId,active:true},select:{id:true,municipality:true}});
+  if(!unit)return;
+  const rules=await tx.doctorRecurringPeriod.findMany({where:{healthUnitId:unitId,active:true,validFrom:{lte:lastDate},OR:[{validUntil:null},{validUntil:{gte:firstDate}}],doctor:{is:{active:true,twoFactorOn:true,twoFactorSecret:{not:null}}},healthUnit:{is:{active:true}},period:{in:["MORNING","AFTERNOON"]}});
+  if(!rules.length)return;
+  const weekdays=[...new Set(serviceDates.map(date=>new Date(date+"T00:00:00.000Z").getUTCDay()))];
+  const [hours,closures]=await Promise.all([
+   tx.healthUnitOperatingHour.findMany({where:{healthUnitId:unitId,weekday:{in:weekdays},active:true},select:{weekday:true,period:true,startsAtTime:true,endsAtTime:true}}),
+   tx.healthUnitClosure.findMany({where:{date:{in:serviceDates.map(date=>new Date(date+"T00:00:00.000Z"))},OR:[{healthUnitId:unitId},{municipality:unit.municipality},{healthUnitId:null,municipality:null}]},select:{date:true}})
+  ]);
+  const hoursByKey=new Map(hours.map(hour=>[hour.weekday+"-"+hour.period,hour]));
+  const closedDates=new Set(closures.map(closure=>closure.date.toISOString().slice(0,10)));
+  const now=new Date();
+  const schedules=[];
   for(const rule of rules){
    for(const date of serviceDates){
     const day=new Date(date+"T00:00:00.000Z");
-    if(day<rule.validFrom||(rule.validUntil&&day>rule.validUntil)||!rule.weekdays.includes(day.getUTCDay()))continue;
+    if(day<rule.validFrom||(rule.validUntil&&day>rule.validUntil)||!rule.weekdays.includes(day.getUTCDay())||closedDates.has(date))continue;
     if(!isWithinPeriodTimes(rule.period,rule.startsAtTime,rule.endsAtTime))continue;
     const startsAt=new Date(date+"T"+rule.startsAtTime+":00-03:00");
     const endsAt=new Date(date+"T"+rule.endsAtTime+":00-03:00");
-    if(startsAt<=new Date())continue;
-    if(!await isUnitOpenForSchedule(tx,rule.healthUnitId,date,rule.period,startsAt,endsAt))continue;
-    await tx.doctorPeriodSchedule.createMany({data:[{doctorId:rule.doctorId,healthUnitId:rule.healthUnitId,date:day,period:rule.period,startsAt,endsAt,specialty:rule.specialty,capacity:rule.capacity,active:true,recurringPeriodId:rule.id}],skipDuplicates:true});
+    if(startsAt<=now||localTime(startsAt)>=localTime(endsAt))continue;
+    const hour=hoursByKey.get(day.getUTCDay()+"-"+rule.period);
+    if(!hour||localTime(startsAt)<hour.startsAtTime||localTime(endsAt)>hour.endsAtTime)continue;
+    schedules.push({doctorId:rule.doctorId,healthUnitId:unitId,date:day,period:rule.period,startsAt,endsAt,specialty:rule.specialty,capacity:rule.capacity,active:true,recurringPeriodId:rule.id});
    }
   }
- });
+  if(schedules.length)await tx.doctorPeriodSchedule.createMany({data:schedules,skipDuplicates:true});
+ },{maxWait:10000,timeout:15000});
 }
 app.get("/api/period-schedules",async(req,res)=>{
  try{
