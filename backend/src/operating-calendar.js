@@ -51,7 +51,7 @@ function isWithinAllowedHours(value) {
 }
 
 function nextOperatingDates(value = new Date(), count = 2) {
-  if (!Number.isInteger(count) || count < 1 || count > 10) {
+  if (!Number.isInteger(count) || count < 1 || count > 31) {
     throw new RangeError("A quantidade de datas deve estar entre 1 e 31.");
   }
   const first = new Date(saoPauloDate(value) + "T00:00:00.000Z");
