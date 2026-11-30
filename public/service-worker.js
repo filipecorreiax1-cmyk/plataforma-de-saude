@@ -1,4 +1,4 @@
-const CACHE_NAME = "saude-perto-shell-v1";
+const CACHE_NAME = "saude-perto-shell-v2";
 const OFFLINE_URL = "/offline.html";
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.add(OFFLINE_URL)).then(() => self.skipWaiting()));
