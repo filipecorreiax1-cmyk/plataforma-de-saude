@@ -338,7 +338,7 @@ async function loadScheduleData() {
   const dateInput=$("#schedule-date");
   const serviceDates=nextCitizenServiceDates();
   dateInput.min=serviceDates[0];
-  dateInput.max=serviceDates[1];
+  dateInput.max=serviceDates[serviceDates.length-1];
   if(!serviceDates.includes(dateInput.value))dateInput.value=serviceDates[0];
 
   $("#schedule-unit").innerHTML='<option value="">Carregando unidades...</option>';
