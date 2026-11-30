@@ -69,7 +69,7 @@ async function materializeRecurringPeriods(unitId){
   await tx.$queryRaw`SELECT "id" FROM "HealthUnit" WHERE "id"=${unitId} FOR UPDATE`;
   const unit=await tx.healthUnit.findFirst({where:{id:unitId,active:true},select:{id:true,municipality:true}});
   if(!unit)return;
-  const rules=await tx.doctorRecurringPeriod.findMany({where:{healthUnitId:unitId,active:true,validFrom:{lte:lastDate},OR:[{validUntil:null},{validUntil:{gte:firstDate}}],doctor:{is:{active:true,twoFactorOn:true,twoFactorSecret:{not:null}}},healthUnit:{is:{active:true}},period:{in:["MORNING","AFTERNOON"]}});
+  const rules=await tx.doctorRecurringPeriod.findMany({where:{healthUnitId:unitId,active:true,validFrom:{lte:lastDate},OR:[{validUntil:null},{validUntil:{gte:firstDate}}],doctor:{is:{active:true,twoFactorOn:true,twoFactorSecret:{not:null}}},healthUnit:{is:{active:true}},period:{in:["MORNING","AFTERNOON"]}}});
   if(!rules.length)return;
   const weekdays=[...new Set(serviceDates.map(date=>new Date(date+"T00:00:00.000Z").getUTCDay()))];
   const [hours,closures]=await Promise.all([
