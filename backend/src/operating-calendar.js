@@ -16,8 +16,7 @@ function isOperatingDate(date) {
   if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
   const parsed = new Date(date + "T00:00:00.000Z");
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return false;
-  const weekday = parsed.getUTCDay();
-  return weekday >= 1 && weekday <= 5;
+  return true;
 }
 
 function isAllowedPeriod(period) {
@@ -53,17 +52,17 @@ function isWithinAllowedHours(value) {
 
 function nextOperatingDates(value = new Date(), count = 2) {
   if (!Number.isInteger(count) || count < 1 || count > 10) {
-    throw new RangeError("A quantidade de dias úteis deve estar entre 1 e 10.");
+    throw new RangeError("A quantidade de datas deve estar entre 1 e 31.");
   }
   const first = new Date(saoPauloDate(value) + "T00:00:00.000Z");
   const dates = [];
-  for (let offset = 0; dates.length < count && offset < 21; offset++) {
+  for (let offset = 0; dates.length < count && offset < 45; offset++) {
     const candidate = new Date(first);
     candidate.setUTCDate(first.getUTCDate() + offset);
     const date = candidate.toISOString().slice(0, 10);
     if (isOperatingDate(date)) dates.push(date);
   }
-  if (dates.length !== count) throw new Error("Não foi possível calcular os próximos dias úteis.");
+  if (dates.length !== count) throw new Error("Não foi possível calcular as próximas datas de atendimento.");
   return dates;
 }
 
