@@ -606,3 +606,94 @@ initScrollReveal();
 restoreSession();
 if (new URLSearchParams(window.location.search).get("login") === "required") openDialog("#auth-dialog");
 loadVaccines();
+
+
+/* Instalação do Saúde Perto como aplicativo (PWA) */
+(() => {
+  const banner = document.getElementById("pwa-install-banner");
+  const installButton = document.getElementById("pwa-install-button");
+  const dismissButton = document.getElementById("pwa-install-dismiss");
+  const helpDialog = document.getElementById("pwa-install-help");
+  const helpInstructions = document.getElementById("pwa-help-instructions");
+  if (!banner || !installButton || !dismissButton || !helpDialog || !helpInstructions) return;
+
+  const DISMISSED_KEY = "saude-perto:pwa-prompt-dismissed-until";
+  const INSTALLED_KEY = "saude-perto:pwa-installed";
+  const DISMISS_FOR = 7 * 24 * 60 * 60 * 1000;
+  let deferredPrompt = null;
+
+  const isInstalled = () => window.matchMedia("(display-mode: standalone)").matches ||
+    window.matchMedia("(display-mode: fullscreen)").matches ||
+    window.navigator.standalone === true;
+
+  const isMobile = () => window.matchMedia("(max-width: 760px)").matches ||
+    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+  const wasInstalled = () => {
+    try { return localStorage.getItem(INSTALLED_KEY) === "1"; }
+    catch { return false; }
+  };
+
+  const wasDismissed = () => {
+    try { return Number(localStorage.getItem(DISMISSED_KEY) || 0) > Date.now(); }
+    catch { return false; }
+  };
+
+  const hideBanner = () => { banner.hidden = true; };
+
+  const showBanner = () => {
+    if (!isInstalled() && !wasInstalled() && isMobile() && !wasDismissed()) banner.hidden = false;
+  };
+
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    deferredPrompt = event;
+    installButton.textContent = "Instalar";
+    showBanner();
+  });
+
+  window.addEventListener("appinstalled", () => {
+    deferredPrompt = null;
+    hideBanner();
+    try { localStorage.setItem(INSTALLED_KEY, "1"); localStorage.removeItem(DISMISSED_KEY); } catch {}
+  });
+
+  dismissButton.addEventListener("click", () => {
+    try { localStorage.setItem(DISMISSED_KEY, String(Date.now() + DISMISS_FOR)); } catch {}
+    hideBanner();
+  });
+
+  installButton.addEventListener("click", async () => {
+    if (isInstalled()) { hideBanner(); return; }
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      const choice = await deferredPrompt.userChoice;
+      if (choice && choice.outcome === "accepted") hideBanner();
+      deferredPrompt = null;
+      return;
+    }
+
+    const isAppleMobile = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    helpInstructions.innerHTML = isAppleMobile
+      ? "<p>1. Abra este site no Safari.</p><p>2. Toque no botão <b>Compartilhar</b>.</p><p>3. Escolha <b>Adicionar à Tela de Início</b> e confirme em <b>Adicionar</b>.</p>"
+      : "<p>1. Abra o menu do navegador (⋮).</p><p>2. Toque em <b>Instalar aplicativo</b> ou <b>Adicionar à tela inicial</b>.</p><p>3. Confirme a instalação. O ícone aparecerá com o nome <b>Saúde Perto</b>.</p>";
+    if (typeof helpDialog.showModal === "function") helpDialog.showModal();
+    else window.alert(helpInstructions.textContent);
+  });
+
+  if ("serviceWorker" in navigator && window.isSecureContext) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("/service-worker.js", { scope: "/" }).catch(() => {});
+    }, { once: true });
+  }
+
+  if (isInstalled()) {
+    try { localStorage.setItem(INSTALLED_KEY, "1"); } catch {}
+    hideBanner();
+  }
+
+  if (!isInstalled() && !wasInstalled() && !wasDismissed()) {
+    window.setTimeout(showBanner, 1200);
+  }
+})();

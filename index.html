@@ -5,8 +5,15 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="theme-color" content="#087f8c">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Saúde Perto">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/saude-perto-192.png">
+    <link rel="icon" type="image/svg+xml" href="/icons/saude-perto.svg">
+    <link rel="apple-touch-icon" sizes="192x192" href="/icons/saude-perto-192.png">
     <meta name="description" content="Acesse consultas, vacinação e informações da sua unidade de saúde.">
-    <title>Saúde Perto — Portal do Cidadão</title>
+    <title>Saúde Perto</title>
     <link rel="stylesheet" href="/styles.css">
     <script src="https://unpkg.com/lucide@0.468.0"></script>
 </head>
@@ -216,6 +223,14 @@
             <h2 id="appointments-title">Meus agendamentos</h2>
             <div id="appointments-list" aria-live="polite"></div>
         </div>
+    </dialog>
+    <section id="pwa-install-banner" class="pwa-install-banner" aria-label="Instalar Saúde Perto" hidden>
+        <span class="pwa-install-icon" aria-hidden="true"><img src="/icons/saude-perto-convite.svg" alt=""></span>
+        <div class="pwa-install-copy"><strong>Tenha o Saúde Perto no celular</strong><span>Instale o aplicativo para acessar os serviços com facilidade.</span></div>
+        <div class="pwa-install-actions"><button type="button" id="pwa-install-button" class="button button-primary">Instalar</button><button type="button" id="pwa-install-dismiss" class="pwa-dismiss">Agora não</button></div>
+    </section>
+    <dialog id="pwa-install-help" class="pwa-help-dialog" aria-labelledby="pwa-help-title">
+        <form method="dialog"><button class="dialog-close" aria-label="Fechar">×</button><span class="eyebrow">Saúde Perto no celular</span><h2 id="pwa-help-title">Como adicionar à tela inicial</h2><div id="pwa-help-instructions" class="pwa-help-instructions"></div><button class="button button-primary full" value="close">Entendi</button></form>
     </dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <script src="/app.js" defer></script>
