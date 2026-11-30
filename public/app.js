@@ -618,6 +618,7 @@ loadVaccines();
   if (!banner || !installButton || !dismissButton || !helpDialog || !helpInstructions) return;
 
   const DISMISSED_KEY = "saude-perto:pwa-prompt-dismissed-until";
+  const INSTALLED_KEY = "saude-perto:pwa-installed";
   const DISMISS_FOR = 7 * 24 * 60 * 60 * 1000;
   let deferredPrompt = null;
 
@@ -628,6 +629,11 @@ loadVaccines();
   const isMobile = () => window.matchMedia("(max-width: 760px)").matches ||
     /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
+  const wasInstalled = () => {
+    try { return localStorage.getItem(INSTALLED_KEY) === "1"; }
+    catch { return false; }
+  };
+
   const wasDismissed = () => {
     try { return Number(localStorage.getItem(DISMISSED_KEY) || 0) > Date.now(); }
     catch { return false; }
@@ -636,7 +642,7 @@ loadVaccines();
   const hideBanner = () => { banner.hidden = true; };
 
   const showBanner = () => {
-    if (!isInstalled() && isMobile() && !wasDismissed()) banner.hidden = false;
+    if (!isInstalled() && !wasInstalled() && isMobile() && !wasDismissed()) banner.hidden = false;
   };
 
   window.addEventListener("beforeinstallprompt", (event) => {
@@ -649,7 +655,7 @@ loadVaccines();
   window.addEventListener("appinstalled", () => {
     deferredPrompt = null;
     hideBanner();
-    try { localStorage.removeItem(DISMISSED_KEY); } catch {}
+    try { localStorage.setItem(INSTALLED_KEY, "1"); localStorage.removeItem(DISMISSED_KEY); } catch {}
   });
 
   dismissButton.addEventListener("click", () => {
@@ -682,7 +688,12 @@ loadVaccines();
     }, { once: true });
   }
 
-  if (!isInstalled() && !wasDismissed()) {
+  if (isInstalled()) {
+    try { localStorage.setItem(INSTALLED_KEY, "1"); } catch {}
+    hideBanner();
+  }
+
+  if (!isInstalled() && !wasInstalled() && !wasDismissed()) {
     window.setTimeout(showBanner, 1200);
   }
 })();
