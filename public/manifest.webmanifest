@@ -12,10 +12,16 @@
   "theme_color": "#087f8c",
   "icons": [
     {
+      "src": "/icons/saude-perto-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
       "src": "/icons/saude-perto.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }
