@@ -189,7 +189,7 @@ app.post("/api/admin/recurring-periods",auth(),roles("ADMIN"),async(req,res)=>{
    if(!doctor||!unit||!assignment)throw Object.assign(new Error("Confira se o médico está ativo, com 2FA e vinculado à unidade ativa."),{status:409});
    if(!specialtyAssignment)throw Object.assign(new Error("Esta especialidade não está cadastrada no perfil do médico."),{status:409});
    const configuredDays=await tx.healthUnitOperatingHour.findMany({where:{healthUnitId:unit.id,weekday:{in:d.weekdays},period:d.period,active:true},select:{weekday:true}});
-   if(!configuredDays.length)throw Object.assign(new Error("A unidade não possui este período de funcionamento nos dias selecionados."),{status:409});
+   if(new Set(configuredDays.map(x=>x.weekday)).size!==new Set(d.weekdays).size)throw Object.assign(new Error("A unidade precisa ter expediente ativo em todos os dias selecionados para esta repetição."),{status:409});
    return tx.doctorRecurringPeriod.create({data:{...d,weekdays:[...new Set(d.weekdays)],validFrom:from,validUntil:to}});
   });
   await materializeRecurringPeriods(d.healthUnitId);
