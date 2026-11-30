@@ -1,9 +1,14 @@
 name: CI
+
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - feature/calendario-fins-de-semana
   pull_request:
-    branches: [main]
+    branches:
+      - main
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -11,13 +16,29 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-      - run: npm install
-      - run: node --check backend/src/server.js
-      - run: node --check backend/src/create-admin.js
-      - run: node --check public/app.js
-      - run: node --check public/staff.js
-      - run: npm test
-      - run: npx prisma validate
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
         env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/health_ci
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      - name: Validate Prisma schema
+        run: npx prisma validate --schema=backend/prisma/schema.prisma
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      - name: Generate Prisma Client
+        run: npx prisma generate --schema=backend/prisma/schema.prisma
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      - name: Check backend syntax
+        run: |
+          node --check backend/src/server.js
+          node --check backend/src/operating-calendar.js
+          node --check backend/src/unit-operating-calendar.js
+      - name: Check frontend syntax
+        run: |
+          node --check public/app.js
+          node --check public/conta.js
+          node --check public/staff.js
+      - name: Run automated tests
+        run: npm test

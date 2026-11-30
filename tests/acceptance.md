@@ -35,3 +35,13 @@ Executar em ambiente de teste com banco PostgreSQL separado e dados fictícios. 
 
 ## Resultado
 Registrar ambiente, navegador, data, resultado esperado/obtido e evidência de cada teste. Os testes automatizados atuais cobrem apenas CPF e mascaramento; este roteiro de integração ainda precisa ser executado após configurar o banco e os usuários de teste.
+
+
+## 6. Calendário com finais de semana configuráveis
+- Confirmar que uma unidade recém-configurada mantém sábado e domingo desativados por padrão.
+- Habilitar sábado com expediente 08:00–12:00 e domingo com expediente 09:00–13:00; salvar e recarregar a tela para confirmar que os horários são independentes.
+- Publicar período médico no sábado com capacidade 12 e no domingo com capacidade 5; confirmar que cada data respeita sua própria capacidade.
+- Tentar publicar período em sábado/domingo sem expediente ativo: a API deve responder 409.
+- Agendar até esgotar a capacidade do sábado; confirmar que o domingo continua com vagas próprias.
+- Registrar fechamento em sábado com atendimento marcado: deve ser recusado e nenhum agendamento pode ser perdido.
+- Confirmar que dias úteis continuam com os horários padrão e não são alterados ao habilitar o fim de semana.
