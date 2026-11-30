@@ -62,7 +62,7 @@ const validationMessage=error=>error?.issues?.[0]?.message||error?.errors?.[0]?.
 async function materializeRecurringPeriods(unitId){
  const serviceDates=nextOperatingDates(new Date(),14);
  const firstDate=new Date(serviceDates[0]+"T00:00:00.000Z");
- const lastDate=new Date(serviceDates[1]+"T00:00:00.000Z");
+ const lastDate=new Date(serviceDates[serviceDates.length-1]+"T00:00:00.000Z");
  await prisma.$transaction(async tx=>{
   // Share the unit lock with closure and operating-hours changes.
   await tx.$queryRaw`SELECT "id" FROM "HealthUnit" WHERE "id"=${unitId} FOR UPDATE`;
@@ -87,7 +87,7 @@ app.get("/api/period-schedules",async(req,res)=>{
   const specialty=String(req.query.specialty||"");
   const date=String(req.query.date||"");
   if(!unitId)return res.status(400).json({error:"Selecione a unidade."});
-  const serviceDates=nextOperatingDates(new Date(),2);
+  const serviceDates=nextOperatingDates(new Date(),14);
   await materializeRecurringPeriods(unitId);
   const where={healthUnitId:unitId,active:true,period:{in:["MORNING","AFTERNOON"]},date:{in:serviceDates.map(value=>new Date(value+"T00:00:00.000Z"))},startsAt:{gt:new Date()},doctor:{is:{active:true,twoFactorOn:true,twoFactorSecret:{not:null},healthUnitAssignments:{some:{healthUnitId:unitId}}}},healthUnit:{is:{active:true}},...(specialty?{specialty}:{})};
   if(date){
@@ -141,7 +141,7 @@ app.patch("/api/admin/recurring-periods/:id",auth(),roles("ADMIN"),async(req,res
  }catch(e){res.status(e.status||400).json({error:validationMessage(e)||e.message||"Não foi possível alterar a repetição."})}
 });
 app.get("/api/admin/period-schedules",auth(),roles("ADMIN"),async(req,res)=>{
- const serviceDates=nextOperatingDates(new Date(),2);
+ const serviceDates=nextOperatingDates(new Date(),14);
  const schedules=await prisma.doctorPeriodSchedule.findMany({where:{period:{in:["MORNING","AFTERNOON"]},date:{in:serviceDates.map(value=>new Date(value+"T00:00:00.000Z"))}},include:{doctor:{select:{id:true,name:true}},healthUnit:{select:{id:true,name:true}},_count:{select:{appointments:true}}},orderBy:[{date:"asc"},{startsAt:"asc"}]});
  const rows=await Promise.all(schedules.map(async x=>({...x,booked:await prisma.appointment.count({where:{periodScheduleId:x.id,status:"SCHEDULED"}})})));
  const eligible=await Promise.all(rows.map(async x=>({...x,unitOpen:await isUnitOpenForSchedule(prisma,x.healthUnitId,x.date.toISOString().slice(0,10),x.period,x.startsAt,x.endsAt)})));res.json({schedules:eligible.filter(x=>x.unitOpen&&isWithinPeriodTimes(x.period,new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(x.startsAt),new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(x.endsAt))),visibleDates:serviceDates});
@@ -155,7 +155,7 @@ app.patch("/api/admin/period-schedules/:id",auth(),roles("ADMIN"),async(req,res)
    await tx.$queryRaw`SELECT "id" FROM "HealthUnit" WHERE "id"=${current.healthUnitId} FOR UPDATE`;
    if(active){
     const date=current.date.toISOString().slice(0,10);
-    if(!isAllowedOperatingSchedule(date,current.period)||current.startsAt<=new Date()||!isWithinPeriodTimes(current.period,localTime(current.startsAt),localTime(current.endsAt)))throw Object.assign(new Error("Só é permitido reativar períodos futuros de segunda a sexta, dentro do horário de manhã ou tarde."),{status:400});
+    if(!isAllowedOperatingSchedule(date,current.period)||current.startsAt<=new Date()||!isWithinPeriodTimes(current.period,localTime(current.startsAt),localTime(current.endsAt)))throw Object.assign(new Error("Só é permitido reativar períodos futuros dentro do horário de manhã ou tarde."),{status:400});
     const [unit,doctor,assignment,specialty]=await Promise.all([
      tx.healthUnit.findFirst({where:{id:current.healthUnitId,active:true}}),
      tx.user.findFirst({where:{id:current.doctorId,role:"DOCTOR",active:true,twoFactorOn:true,twoFactorSecret:{not:null}}}),
@@ -194,7 +194,7 @@ app.post("/api/admin/recurring-periods",auth(),roles("ADMIN"),async(req,res)=>{
   });
   await materializeRecurringPeriods(d.healthUnitId);
   await log(req.user.id,"DOCTOR_RECURRING_PERIOD_CREATED","DoctorRecurringPeriod",rule.id);
-  res.status(201).json({schedule:rule,message:"Repetição semanal cadastrada. Os períodos de hoje e amanhã serão preparados automaticamente conforme os dias selecionados."});
+  res.status(201).json({schedule:rule,message:"Repetição semanal cadastrada. Os períodos dos próximos 14 dias serão preparados automaticamente conforme os dias selecionados."});
  }catch(e){res.status(e.status||400).json({error:validationMessage(e)||e.message||"Não foi possível cadastrar a repetição semanal."})}
 });
 app.post("/api/admin/period-schedules",auth(),roles("ADMIN"),async(req,res)=>{
