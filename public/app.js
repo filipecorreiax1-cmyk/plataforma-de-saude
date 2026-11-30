@@ -220,7 +220,12 @@ let scheduleOpening = false;
 async function startSchedule(event) {
   if (scheduleOpening) return;
   scheduleOpening = true;
-  const restoreButton = beginButtonLoading(event.currentTarget, "Preparando...");
+
+  // Guarde o botão antes do primeiro await: currentTarget pode deixar de existir
+  // depois que o callback do evento termina.
+  const button = event.currentTarget;
+  const restoreButton = beginButtonLoading(button, "Preparando...");
+
   try {
     try {
       await api("/api/auth/me");
@@ -228,14 +233,14 @@ async function startSchedule(event) {
       openDialog("#auth-dialog");
       return;
     }
-    restoreButton();
-    const restoreSearchButton = beginButtonLoading(event.currentTarget, "Buscando horários...");
-    try {
-      await loadScheduleData();
-      openDialog("#schedule-dialog");
-    } finally {
-      restoreSearchButton();
+
+    // Mantém o botão ocupado durante a busca, sem restaurá-lo entre as etapas.
+    if (button) {
+      button.innerHTML = '<span class="button-spinner" aria-hidden="true"></span><span>Buscando horários...</span>';
     }
+
+    await loadScheduleData();
+    openDialog("#schedule-dialog");
   } catch (error) {
     toast("Não foi possível carregar os horários. " + error.message);
   } finally {
