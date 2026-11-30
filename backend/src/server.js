@@ -4,7 +4,7 @@ const app=express(),prisma=new PrismaClient(),PORT=process.env.PORT||3000,SECRET
 if (!SECRET || SECRET.length < 32) {
   throw new Error("Configure JWT_SECRET com ao menos 32 caracteres.");
 }
-app.disable("x-powered-by");app.set("trust proxy",1);
+app.disable("x-powered-by");app.set("trust proxy",1);\napp.use((req,res,next)=>{req.id=require("node:crypto").randomUUID();res.setHeader("X-Request-Id",req.id);next()});
 app.use((req,res,next)=>{if(process.env.NODE_ENV==="production"&&req.get("x-forwarded-proto")!=="https")return res.redirect(308,"https://"+req.get("host")+req.originalUrl);next()});
 app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'","https://unpkg.com"],styleSrc:["'self'","'unsafe-inline'","https://unpkg.com"],imgSrc:["'self'","data:","https://*.tile.openstreetmap.org"],connectSrc:["'self'","https://nominatim.openstreetmap.org"],fontSrc:["'self'"],objectSrc:["'none'"],frameAncestors:["'none'"]}}}));app.use(express.json({limit:"6mb"}));app.use(cookieParser());app.use(rateLimit({windowMs:900000,limit:120,standardHeaders:"draft-8",legacyHeaders:false}));
 const loginLimiter=rateLimit({windowMs:900000,limit:8,standardHeaders:"draft-8",legacyHeaders:false,message:{error:"Muitas tentativas de login. Aguarde 15 minutos."}});
@@ -25,8 +25,8 @@ const roles=(...r)=>(req,res,next)=>{
 const log=(actorId,action,entity,entityId)=>prisma.auditEvent.create({data:{actorId,action,entity,entityId}}).catch(()=>{});
 const cpfSchema=z.string().transform(v=>v.replace(/\D/g,"")).refine(cpfOk,"CPF inválido");
 app.get("/api/health",(q,s)=>s.json({status:"ok"}));
-app.post("/api/auth/register",registerLimiter,async(req,res)=>{try{const d=z.object({name:z.string().trim().min(3).max(100),email:z.string().email().max(160),password:z.string().min(10).max(72),cpf:cpfSchema,phone:z.string().min(10).max(20),susCard:z.string().optional(),privacyNoticeAccepted:z.literal(true)}).parse(req.body);const email=d.email.toLowerCase();if(await prisma.user.findFirst({where:{OR:[{email},{cpf:d.cpf}]}}))return res.status(409).json({error:"Já existe cadastro com este e-mail ou CPF."});const u=await prisma.user.create({data:{name:d.name,email,cpf:d.cpf,phone:d.phone,susCard:d.susCard?d.susCard.replace(/\D/g,""):null,privacyNoticeAcceptedAt:new Date(),passwordHash:await bcrypt.hash(d.password,12),role:"PATIENT"}});await log(u.id,"PATIENT_REGISTERED","User",u.id);res.status(201).json({message:"Cadastro realizado. Faça login para continuar.",user:safe(u)})}catch(e){res.status(400).json({error:validationMessage(e)||"Não foi possível realizar o cadastro."})}});
-app.post("/api/auth/login",loginLimiter,async(req,res)=>{try{const d=z.object({email:z.string().email(),password:z.string().min(1),otp:z.string().optional()}).parse(req.body);const u=await prisma.user.findUnique({where:{email:d.email.toLowerCase()}});if(!u||!u.active||!await bcrypt.compare(d.password,u.passwordHash))return res.status(401).json({error:"E-mail ou senha incorretos."});const requires2FA=u.role==="DOCTOR"||u.role==="NURSE"||(u.role==="ADMIN"&&u.twoFactorOn);if(requires2FA&&(!u.twoFactorOn||!u.twoFactorSecret))return res.status(409).json({error:"A autenticação em duas etapas desta conta está marcada como ativa, mas a chave não está configurada. É necessária uma recuperação segura do 2FA."});if(requires2FA&&!d.otp)return res.json({requiresTwoFactor:true,message:"Senha confirmada. Informe o código de 6 dígitos do aplicativo autenticador e entre novamente."});if(requires2FA&&!speakeasy.totp.verify({secret:u.twoFactorSecret,encoding:"base32",token:d.otp,window:1}))return res.status(401).json({error:"Código de autenticação em duas etapas inválido. Confira o código atual do aplicativo autenticador."});res.cookie("saude_session",token(u),{httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"strict",maxAge:28800000,path:"/"});await log(u.id,"LOGIN","User",u.id);res.json({user:safe(u)})}catch(e){res.status(400).json({error:validationMessage(e)||"Dados de acesso inválidos."})}});
+app.post("/api/auth/register",registerLimiter,async(req,res)=>{try{const d=z.object({name:z.string().trim().min(3).max(100),email:z.string().email().max(160),password:z.string().min(10).max(72),cpf:cpfSchema,phone:z.string().min(10).max(20),susCard:z.string().optional(),privacyNoticeAccepted:z.literal(true)}).parse(req.body);const email=d.email.toLowerCase();if(await prisma.user.findFirst({where:{OR:[{email},{cpf:d.cpf}]}}))return res.status(409).json({error:"Já existe cadastro com este e-mail ou CPF."});const u=await prisma.user.create({data:{name:d.name,email,cpf:d.cpf,phone:d.phone,susCard:d.susCard?d.susCard.replace(/\D/g,""):null,privacyNoticeAcceptedAt:new Date(),passwordHash:await bcrypt.hash(d.password,12),role:"PATIENT"}});await log(u.id,"PATIENT_REGISTERED","User",u.id);res.status(201).json({message:"Cadastro realizado. Faça login para continuar.",user:safe(u)})}catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível realizar o cadastro."})}});
+app.post("/api/auth/login",loginLimiter,async(req,res)=>{try{const d=z.object({email:z.string().email(),password:z.string().min(1),otp:z.string().optional()}).parse(req.body);const u=await prisma.user.findUnique({where:{email:d.email.toLowerCase()}});if(!u||!u.active||!await bcrypt.compare(d.password,u.passwordHash))return res.status(401).json({error:"E-mail ou senha incorretos."});const requires2FA=u.role==="DOCTOR"||u.role==="NURSE"||(u.role==="ADMIN"&&u.twoFactorOn);if(requires2FA&&(!u.twoFactorOn||!u.twoFactorSecret))return res.status(409).json({error:"A autenticação em duas etapas desta conta está marcada como ativa, mas a chave não está configurada. É necessária uma recuperação segura do 2FA."});if(requires2FA&&!d.otp)return res.json({requiresTwoFactor:true,message:"Senha confirmada. Informe o código de 6 dígitos do aplicativo autenticador e entre novamente."});if(requires2FA&&!speakeasy.totp.verify({secret:u.twoFactorSecret,encoding:"base32",token:d.otp,window:1}))return res.status(401).json({error:"Código de autenticação em duas etapas inválido. Confira o código atual do aplicativo autenticador."});res.cookie("saude_session",token(u),{httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"strict",maxAge:28800000,path:"/"});await log(u.id,"LOGIN","User",u.id);res.json({user:safe(u)})}catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Dados de acesso inválidos."})}});
 app.post("/api/auth/logout",(q,s)=>s.clearCookie("saude_session",{httpOnly:true,sameSite:"strict",secure:process.env.NODE_ENV==="production",path:"/"}).json({message:"Sessão encerrada."}));
 app.get("/api/auth/me",auth(),(q,s)=>s.json({user:safe(q.user)}));
 // Provisionamento de 2FA: somente administrador pode iniciar; o profissional confirma o código no app autenticador.
@@ -47,7 +47,7 @@ app.post("/api/admin/staff/:id/2fa/confirm",auth(),roles("ADMIN"),async(req,res)
  res.json({message:"Autenticação em duas etapas ativada."});
 });
 app.get("/api/staff/doctors",async(q,s)=>{const now=new Date();const doctors=await prisma.user.findMany({where:{role:"DOCTOR",active:true,twoFactorOn:true,twoFactorSecret:{not:null},healthUnitAssignments:{some:{healthUnit:{is:{active:true}}}},OR:[{availableSlots:{some:{isOpen:true,startsAt:{gt:now},healthUnit:{is:{active:true}}}}},{doctorPeriodSchedules:{some:{active:true,date:{gte:new Date(new Date().toISOString().slice(0,10)+"T00:00:00.000Z")},healthUnit:{is:{active:true}},appointments:{none:{status:"SCHEDULED"}}}}}]},select:{id:true,name:true}});s.json({doctors})});
-app.get("/api/units",async(q,s)=>{try{const units=await prisma.healthUnit.findMany({where:{active:true},select:{id:true,name:true,municipality:true,address:true,latitude:true,longitude:true},orderBy:[{municipality:"asc"},{name:"asc"}]});s.json({units});}catch(e){s.status(500).json({error:"Não foi possível carregar as unidades disponíveis."});}});
+app.get("/api/units",async(q,s)=>{try{const units=await prisma.healthUnit.findMany({where:{active:true},select:{id:true,name:true,municipality:true,address:true,latitude:true,longitude:true},orderBy:[{municipality:"asc"},{name:"asc"}]});s.json({units});}catch(e){logError(e,q);s.status(500).json({error:"Não foi possível carregar as unidades disponíveis."});}});
 app.get("/api/staff/slots",async(req,res)=>{
  const doctorId=String(req.query.doctorId||"");
  if(!doctorId)return res.status(400).json({error:"Informe o profissional."});
@@ -58,7 +58,20 @@ app.get("/api/staff/slots",async(req,res)=>{
 
 const periodSchema=z.enum(["MORNING","AFTERNOON"]);
 const imageSchema=z.string().max(5_000_000).optional().nullable().refine(v=>!v||/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v),"Envie uma imagem PNG, JPG ou WebP válida.");
-const validationMessage=error=>error?.issues?.[0]?.message||error?.errors?.[0]?.message||error?.message;
+const validationMessage=error=>error?.issues?.[0]?.message||error?.errors?.[0]?.message||(error?.status>=400&&error.status<500?error.message:undefined);
+const requestId=req=>req?.id||"unknown";
+const logError=(error,req)=>{
+ const route=req?.route?.path?String(req.baseUrl||"")+String(req.route.path):String(req?.path||"/").split("?")[0];
+ const record={level:"error",event:"request_failed",requestId:requestId(req),method:req?.method||"UNKNOWN",route,errorName:error?.name||"Error",errorCode:error?.code||undefined,stack:typeof error?.stack==="string"?error.stack.split("\\n").slice(0,12).join("\\n"):undefined};
+ console.error(JSON.stringify(record));
+};
+const publicErrorMessage=(error,fallback)=>{
+ if(error?.status>=400&&error.status<500&&typeof error.message==="string")return error.message;
+ if(error?.name==="ZodError"&&(error.issues?.[0]?.message||error.errors?.[0]?.message))return error?.issues?.[0]?.message||error?.errors?.[0]?.message;
+ if(error?.code==="P2002")return "Já existe um registro com esses dados.";
+ if(error?.code==="P2025")return "O registro solicitado não foi encontrado.";
+ return fallback;
+};
 async function materializeRecurringPeriods(unitId){
  const serviceDates=nextOperatingDates(new Date(),14);
  const firstDate=new Date(serviceDates[0]+"T00:00:00.000Z");
@@ -112,7 +125,7 @@ app.get("/api/period-schedules",async(req,res)=>{
   const schedules=await prisma.doctorPeriodSchedule.findMany({where,include:{doctor:{select:{id:true,name:true}},appointments:{where:{status:"SCHEDULED"},select:{id:true}}},orderBy:[{date:"asc"},{startsAt:"asc"},{doctor:{name:"asc"}}]});
   const eligible=await Promise.all(schedules.map(async x=>({...x,unitOpen:await isUnitOpenForSchedule(prisma,x.healthUnitId,x.date.toISOString().slice(0,10),x.period,x.startsAt,x.endsAt)})));
   res.json({schedules:eligible.filter(x=>x.unitOpen&&x.appointments.length<x.capacity&&isWithinPeriodTimes(x.period,new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(x.startsAt),new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(x.endsAt))).map(x=>({id:x.id,date:x.date,period:x.period,startsAt:x.startsAt,endsAt:x.endsAt,specialty:x.specialty,unitId:x.healthUnitId,unit:x.healthUnitId,doctor:x.doctor,capacity:x.capacity,remaining:x.capacity-x.appointments.length}))});
- }catch(e){res.status(500).json({error:"Não foi possível carregar os períodos disponíveis."})}
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar os períodos disponíveis."})}
 });
 app.get("/api/admin/recurring-periods",auth(),roles("ADMIN"),async(req,res)=>{
  const schedules=await prisma.doctorRecurringPeriod.findMany({where:{period:{in:["MORNING","AFTERNOON"]}},include:{doctor:{select:{id:true,name:true}},healthUnit:{select:{id:true,name:true}}},orderBy:{createdAt:"desc"},take:100});
@@ -153,7 +166,7 @@ app.patch("/api/admin/recurring-periods/:id",auth(),roles("ADMIN"),async(req,res
   });
   await log(req.user.id,active?"RECURRING_PERIOD_ACTIVATED":"RECURRING_PERIOD_DEACTIVATED","DoctorRecurringPeriod",rule.id);
   res.json({schedule:rule,message:active?"Repetição reativada.":"Repetição desativada. Os períodos já publicados e agendamentos existentes foram preservados."});
- }catch(e){res.status(e.status||400).json({error:validationMessage(e)||e.message||"Não foi possível alterar a repetição."})}
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||publicErrorMessage(e,"Não foi possível alterar a repetição.")})}
 });
 app.get("/api/admin/period-schedules",auth(),roles("ADMIN"),async(req,res)=>{
  const serviceDates=nextOperatingDates(new Date(),14);
@@ -184,7 +197,7 @@ app.patch("/api/admin/period-schedules/:id",auth(),roles("ADMIN"),async(req,res)
   });
   await log(req.user.id,active?"DOCTOR_PERIOD_ACTIVATED":"DOCTOR_PERIOD_DEACTIVATED","DoctorPeriodSchedule",item.id);
   res.json({schedule:item,message:active?"Período reativado.":"Período desativado para novas reservas."});
- }catch(e){res.status(e.status||400).json({error:validationMessage(e)||e.message||"Não foi possível alterar o período."})}
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||publicErrorMessage(e,"Não foi possível alterar o período.")})}
 });
 app.post("/api/admin/recurring-periods",auth(),roles("ADMIN"),async(req,res)=>{
  try{
@@ -210,7 +223,7 @@ app.post("/api/admin/recurring-periods",auth(),roles("ADMIN"),async(req,res)=>{
   await materializeRecurringPeriods(d.healthUnitId);
   await log(req.user.id,"DOCTOR_RECURRING_PERIOD_CREATED","DoctorRecurringPeriod",rule.id);
   res.status(201).json({schedule:rule,message:"Repetição semanal cadastrada. Os períodos dos próximos 14 dias serão preparados automaticamente conforme os dias selecionados."});
- }catch(e){res.status(e.status||400).json({error:validationMessage(e)||e.message||"Não foi possível cadastrar a repetição semanal."})}
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||publicErrorMessage(e,"Não foi possível cadastrar a repetição semanal.")})}
 });
 app.post("/api/admin/period-schedules",auth(),roles("ADMIN"),async(req,res)=>{
  try{
@@ -241,7 +254,7 @@ app.post("/api/admin/period-schedules",auth(),roles("ADMIN"),async(req,res)=>{
   });
   await log(req.user.id,"DOCTOR_PERIOD_SCHEDULE_SAVED","DoctorPeriodSchedule",schedule.id);
   res.status(201).json({schedule,message:"Período de atendimento publicado."});
- }catch(e){res.status(e.status||(e.code==="P2002"?409:400)).json({error:e.code==="P2002"?"Já existe um período para este médico, unidade e dia.":validationMessage(e)||e.message||"Não foi possível publicar o período."})}
+ }catch(e){logError(e,req);res.status(e.status||(e.code==="P2002"?409:400)).json({error:e.code==="P2002"?"Já existe um período para este médico, unidade e dia.":validationMessage(e)||publicErrorMessage(e,"Não foi possível publicar o período.")})}
 });
 app.patch("/api/appointments/:id/period",auth(),roles("PATIENT"),async(req,res)=>{
  try{
@@ -270,7 +283,7 @@ app.patch("/api/appointments/:id/period",auth(),roles("PATIENT"),async(req,res)=
   });
   await log(req.user.id,"APPOINTMENT_PERIOD_CHANGED","Appointment",updated.id);
   res.json({appointment:updated,message:"Período alterado com sucesso."});
- }catch(e){res.status(e.status||400).json({error:e.message||"Não foi possível alterar o período."})}
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:publicErrorMessage(e,"Não foi possível alterar o período.")})}
 });
 app.post("/api/admin/slots",auth(),roles("ADMIN"),async(req,res)=>{
  try{
@@ -294,7 +307,7 @@ app.post("/api/admin/slots",auth(),roles("ADMIN"),async(req,res)=>{
   });
   await log(req.user.id,"SCHEDULE_SLOT_CREATED","ScheduleSlot",slot.id);
   res.status(201).json({slot});
- }catch(e){res.status(e.status||(e.code==="P2002"?409:400)).json({error:validationMessage(e)||e.message||"Não foi possível cadastrar horário."})}
+ }catch(e){logError(e,req);res.status(e.status||(e.code==="P2002"?409:400)).json({error:validationMessage(e)||publicErrorMessage(e,"Não foi possível cadastrar horário.")})}
 });
 app.get("/api/admin/closures",auth(),roles("ADMIN"),async(req,res)=>{
  const closures=await prisma.healthUnitClosure.findMany({where:{date:{gte:new Date(saoPauloDate()+"T00:00:00.000Z")}},include:{healthUnit:{select:{id:true,name:true,municipality:true}}},orderBy:{date:"asc"},take:200});
@@ -337,7 +350,7 @@ app.post("/api/admin/closures",auth(),roles("ADMIN"),async(req,res)=>{
   });
   await log(req.user.id,"UNIT_CLOSURE_CREATED","HealthUnitClosure",closure.id);
   res.status(201).json({closure,message:"Fechamento registrado. Novos agendamentos foram bloqueados nessa data."});
- }catch(e){res.status(e.code==="P2002"?409:400).json({error:e.code==="P2002"?"Já existe um fechamento com este escopo nesta data.":validationMessage(e)||"Não foi possível registrar o fechamento."})}
+ }catch(e){logError(e,req);res.status(e.code==="P2002"?409:400).json({error:e.code==="P2002"?"Já existe um fechamento com este escopo nesta data.":validationMessage(e)||"Não foi possível registrar o fechamento."})}
 });
 app.delete("/api/admin/closures/:id",auth(),roles("ADMIN"),async(req,res)=>{
  const closure=await prisma.healthUnitClosure.findUnique({where:{id:req.params.id}});
@@ -394,7 +407,7 @@ app.put("/api/admin/units/:id/operating-hours",auth(),roles("ADMIN"),async(req,r
   });
   await log(req.user.id,"UNIT_OPERATING_HOURS_UPDATED","HealthUnit",unit.id);
   res.json({message:"Funcionamento da unidade atualizado. Períodos futuros incompatíveis e sem pacientes foram desativados.",hours:d.hours});
- }catch(e){res.status(e.status||400).json({error:validationMessage(e)||e.message||"Não foi possível atualizar o funcionamento da unidade."})}
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||publicErrorMessage(e,"Não foi possível atualizar o funcionamento da unidade.")})}
 });
 app.get("/api/admin/units",auth(),roles("ADMIN"),async(q,s)=>{
  const today=new Date(saoPauloDate()+"T00:00:00.000Z");
@@ -410,7 +423,7 @@ app.post("/api/admin/units",auth(),roles("ADMIN"),async(req,res)=>{
   const unit=await prisma.healthUnit.create({data:{...d,active:false}});
   await log(req.user.id,"HEALTH_UNIT_CREATED","HealthUnit",unit.id);
   res.status(201).json({unit,message:"Unidade cadastrada como Em preparação. Ative-a somente após revisar os dados."});
- }catch(e){res.status(e.code==="P2002"?409:400).json({error:e.code==="P2002"?"Já existe uma unidade com esse nome.":validationMessage(e)||"Não foi possível cadastrar a unidade."})}
+ }catch(e){logError(e,req);res.status(e.code==="P2002"?409:400).json({error:e.code==="P2002"?"Já existe uma unidade com esse nome.":validationMessage(e)||"Não foi possível cadastrar a unidade."})}
 });
 app.patch("/api/admin/units/:id",auth(),roles("ADMIN"),async(req,res)=>{
  try{
@@ -423,7 +436,7 @@ app.patch("/api/admin/units/:id",auth(),roles("ADMIN"),async(req,res)=>{
   });
   await log(req.user.id,d.active===undefined?"HEALTH_UNIT_UPDATED":d.active?"HEALTH_UNIT_ACTIVATED":"HEALTH_UNIT_DEACTIVATED","HealthUnit",unit.id);
   res.json({unit});
- }catch(e){res.status(e.code==="P2025"?404:e.code==="P2002"?409:400).json({error:e.code==="P2025"?"Unidade não encontrada.":e.code==="P2002"?"Já existe uma unidade com esse nome.":validationMessage(e)||"Não foi possível atualizar a unidade."})}
+ }catch(e){logError(e,req);res.status(e.code==="P2025"?404:e.code==="P2002"?409:400).json({error:e.code==="P2025"?"Unidade não encontrada.":e.code==="P2002"?"Já existe uma unidade com esse nome.":validationMessage(e)||"Não foi possível atualizar a unidade."})}
 });
 app.post("/api/admin/units/:id/doctors",auth(),roles("ADMIN"),async(req,res)=>{
  try{
@@ -437,7 +450,7 @@ app.post("/api/admin/units/:id/doctors",auth(),roles("ADMIN"),async(req,res)=>{
   const assignment=await prisma.healthUnitDoctor.upsert({where:{healthUnitId_doctorId:{healthUnitId:unit.id,doctorId:doctor.id}},create:{healthUnitId:unit.id,doctorId:doctor.id},update:{}});
   await log(req.user.id,"HEALTH_UNIT_DOCTOR_ASSIGNED","HealthUnitDoctor",assignment.id);
   res.status(201).json({assignment,message:"Profissional vinculado à unidade."});
- }catch(e){res.status(400).json({error:validationMessage(e)||"Não foi possível vincular o profissional."})}
+ }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível vincular o profissional."})}
 });
 app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(req,res)=>{
  const result=await prisma.$transaction(async tx=>{const removed=await tx.healthUnitDoctor.deleteMany({where:{healthUnitId:req.params.id,doctorId:req.params.doctorId}});if(removed.count)await tx.scheduleSlot.updateMany({where:{healthUnitId:req.params.id,doctorId:req.params.doctorId,isOpen:true},data:{isOpen:false}});return removed;});
@@ -462,7 +475,7 @@ app.patch("/api/admin/staff/:id/specialties",auth(),roles("ADMIN"),async(req,res
   });
   await log(req.user.id,"DOCTOR_SPECIALTIES_UPDATED","User",doctor.id);
   res.json({message:"Especialidades atualizadas.",specialties:names.map((name,index)=>({name,isPrimary:index===0}))});
- }catch(e){res.status(400).json({error:validationMessage(e)||"Não foi possível atualizar as especialidades."})}
+ }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível atualizar as especialidades."})}
 });
 app.patch("/api/admin/staff/:id/status",auth(),roles("ADMIN"),async(req,res)=>{
  try{
@@ -476,7 +489,7 @@ app.patch("/api/admin/staff/:id/status",auth(),roles("ADMIN"),async(req,res)=>{
   });
   await log(req.user.id,active?"STAFF_REACTIVATED":"STAFF_DEACTIVATED","User",staff.id);
   res.json({message:active?"Profissional reativado. Revise e publique novos horários quando estiver pronto.":"Profissional desativado. Novos agendamentos foram bloqueados; consultas existentes e histórico foram preservados."});
- }catch(e){res.status(400).json({error:validationMessage(e)||"Não foi possível alterar a situação do profissional."})}
+ }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível alterar a situação do profissional."})}
 });
 app.post("/api/admin/staff",auth(),roles("ADMIN"),async(req,res)=>{
  try{
@@ -492,7 +505,7 @@ app.post("/api/admin/staff",auth(),roles("ADMIN"),async(req,res)=>{
   });
   await log(req.user.id,"STAFF_CREATED","User",u.id);
   res.status(201).json({staff:{id:u.id,name:u.name,email:u.email,role:u.role,twoFactorOn:false},message:"Profissional cadastrado. Configure o 2FA antes de liberar o acesso."});
- }catch(e){res.status(400).json({error:validationMessage(e)||"Não foi possível cadastrar o profissional."})}
+ }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível cadastrar o profissional."})}
 });
 app.get("/api/appointments",auth(),roles("PATIENT","DOCTOR","ADMIN"),async(req,res)=>{const where=req.user.role==="PATIENT"?{patientId:req.user.id}:req.user.role==="DOCTOR"?{doctorId:req.user.id}:{};const rows=await prisma.appointment.findMany({where,include:{patient:{select:{id:true,name:true,cpf:true,susCard:true,phone:true}},doctor:{select:{name:true}},periodSchedule:{select:{id:true,period:true,startsAt:true,endsAt:true,healthUnitId:true,doctorId:true}}},orderBy:{startsAt:"asc"}});res.json({appointments:rows.map(a=>({id:a.id,startsAt:a.startsAt,specialty:a.specialty,unit:a.unit,status:a.status,doctor:a.doctor.name,periodSchedule:a.periodSchedule?{id:a.periodSchedule.id,period:a.periodSchedule.period,startsAt:a.periodSchedule.startsAt,endsAt:a.periodSchedule.endsAt,healthUnitId:a.periodSchedule.healthUnitId,doctorId:a.periodSchedule.doctorId}:null,patient:req.user.role==="PATIENT"?undefined:{id:a.patient.id,name:a.patient.name,cpf:cpfMask(a.patient.cpf),susCard:susMask(a.patient.susCard),phone:a.patient.phone}}))})});
 app.post("/api/appointments",auth(),roles("PATIENT"),async(req,res)=>{
@@ -520,7 +533,7 @@ app.post("/api/appointments",auth(),roles("PATIENT"),async(req,res)=>{
   });
   await log(req.user.id,"APPOINTMENT_CREATED","Appointment",a.id);
   res.status(201).json({appointment:a});
- }catch(e){res.status(e.status||(e.code==="P2002"?409:400)).json({error:e.message||"Não foi possível agendar."})}
+ }catch(e){logError(e,req);res.status(e.status||(e.code==="P2002"?409:400)).json({error:publicErrorMessage(e,"Não foi possível agendar.")})}
 });
 app.patch("/api/appointments/:id/cancel",auth(),roles("PATIENT","ADMIN"),async(req,res)=>{const a=await prisma.appointment.findUnique({where:{id:req.params.id}});if(!a)return res.status(404).json({error:"Agendamento não encontrado."});if(req.user.role==="PATIENT"&&a.patientId!==req.user.id)return res.status(403).json({error:"Você não pode alterar este agendamento."});if(!["PATIENT","ADMIN"].includes(req.user.role))return res.status(403).json({error:"Ação não permitida."});if(a.status!=="SCHEDULED")return res.status(409).json({error:"Agendamento não está ativo."});const updated=await prisma.$transaction(async tx=>{const item=await tx.appointment.update({where:{id:a.id},data:{status:"CANCELLED",cancelledAt:new Date()}});if(item.slotId)await tx.scheduleSlot.update({where:{id:item.slotId},data:{isOpen:true}});return item});await log(req.user.id,"APPOINTMENT_CANCELLED","Appointment",a.id);res.json({appointment:updated})});
 app.get("/api/vaccines",async(q,s)=>{
@@ -530,14 +543,14 @@ app.get("/api/vaccines",async(q,s)=>{
  s.json({vaccines,calendar});
 });
 app.get("/api/admin/vaccines",auth(),roles("NURSE","ADMIN"),async(req,res)=>{const vaccines=await prisma.vaccine.findMany({orderBy:{updatedAt:"desc"}});res.json({vaccines})});
-app.post("/api/vaccines",auth(),roles("NURSE","ADMIN"),async(req,res)=>{try{const d=z.object({name:z.string().min(2).max(120),description:z.string().min(5).max(1000),targetGroup:z.string().min(2).max(240),doses:z.string().min(1).max(120),imageData:imageSchema}).parse(req.body);const v=await prisma.vaccine.create({data:d});await log(req.user.id,"VACCINE_CREATED","Vaccine",v.id);res.status(201).json({vaccine:v})}catch(e){res.status(400).json({error:validationMessage(e)||"Dados inválidos."})}});
-app.patch("/api/vaccines/:id",auth(),roles("NURSE","ADMIN"),async(req,res)=>{try{const d=z.object({name:z.string().min(2).max(120).optional(),description:z.string().min(5).max(1000).optional(),targetGroup:z.string().min(2).max(240).optional(),doses:z.string().min(1).max(120).optional(),imageData:imageSchema,active:z.boolean().optional()}).parse(req.body);const v=await prisma.vaccine.update({where:{id:req.params.id},data:d});await log(req.user.id,"VACCINE_UPDATED","Vaccine",v.id);res.json({vaccine:v})}catch(e){res.status(e.code==="P2025"?404:400).json({error:validationMessage(e)||"Não foi possível atualizar a vacina."})}});
+app.post("/api/vaccines",auth(),roles("NURSE","ADMIN"),async(req,res)=>{try{const d=z.object({name:z.string().min(2).max(120),description:z.string().min(5).max(1000),targetGroup:z.string().min(2).max(240),doses:z.string().min(1).max(120),imageData:imageSchema}).parse(req.body);const v=await prisma.vaccine.create({data:d});await log(req.user.id,"VACCINE_CREATED","Vaccine",v.id);res.status(201).json({vaccine:v})}catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Dados inválidos."})}});
+app.patch("/api/vaccines/:id",auth(),roles("NURSE","ADMIN"),async(req,res)=>{try{const d=z.object({name:z.string().min(2).max(120).optional(),description:z.string().min(5).max(1000).optional(),targetGroup:z.string().min(2).max(240).optional(),doses:z.string().min(1).max(120).optional(),imageData:imageSchema,active:z.boolean().optional()}).parse(req.body);const v=await prisma.vaccine.update({where:{id:req.params.id},data:d});await log(req.user.id,"VACCINE_UPDATED","Vaccine",v.id);res.json({vaccine:v})}catch(e){logError(e,req);res.status(e.code==="P2025"?404:400).json({error:validationMessage(e)||"Não foi possível atualizar a vacina."})}});
 app.get("/api/admin/immunization-events",auth(),roles("NURSE","ADMIN"),async(req,res)=>{const now=new Date();await prisma.immunizationEvent.updateMany({where:{active:true,endsAt:{lt:now},archivedAt:null},data:{active:false,archivedAt:now}});const events=await prisma.immunizationEvent.findMany({orderBy:{createdAt:"desc"},include:{editions:{select:{id:true,title:true,startsAt:true,endsAt:true,active:true}}}});res.json({events})});
 app.post("/api/immunization-events",auth(),roles("NURSE","ADMIN"),async(req,res)=>{
- try{const d=z.object({title:z.string().min(3).max(120),description:z.string().min(5).max(1000),startsAt:z.string().datetime(),endsAt:z.string().datetime(),unit:z.string().min(2).max(120),imageData:imageSchema,parentCampaignId:z.string().uuid().optional()}).parse(req.body);const start=new Date(d.startsAt),end=new Date(d.endsAt);if(end<start)return res.status(400).json({error:"A data final deve ser posterior à inicial."});const event=await prisma.immunizationEvent.create({data:{...d,startsAt:start,endsAt:end}});await log(req.user.id,"IMMUNIZATION_EVENT_CREATED","ImmunizationEvent",event.id);res.status(201).json({event})}catch(e){res.status(400).json({error:validationMessage(e)||"Não foi possível cadastrar a campanha."})}
+ try{const d=z.object({title:z.string().min(3).max(120),description:z.string().min(5).max(1000),startsAt:z.string().datetime(),endsAt:z.string().datetime(),unit:z.string().min(2).max(120),imageData:imageSchema,parentCampaignId:z.string().uuid().optional()}).parse(req.body);const start=new Date(d.startsAt),end=new Date(d.endsAt);if(end<start)return res.status(400).json({error:"A data final deve ser posterior à inicial."});const event=await prisma.immunizationEvent.create({data:{...d,startsAt:start,endsAt:end}});await log(req.user.id,"IMMUNIZATION_EVENT_CREATED","ImmunizationEvent",event.id);res.status(201).json({event})}catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível cadastrar a campanha."})}
 });
-app.patch("/api/immunization-events/:id",auth(),roles("NURSE","ADMIN"),async(req,res)=>{try{const d=z.object({title:z.string().min(3).max(120).optional(),description:z.string().min(5).max(1000).optional(),startsAt:z.string().datetime().optional(),endsAt:z.string().datetime().optional(),unit:z.string().min(2).max(120).optional(),imageData:imageSchema,active:z.boolean().optional()}).parse(req.body);const data={...d};if(d.startsAt)data.startsAt=new Date(d.startsAt);if(d.endsAt)data.endsAt=new Date(d.endsAt);const event=await prisma.immunizationEvent.update({where:{id:req.params.id},data});await log(req.user.id,"IMMUNIZATION_EVENT_UPDATED","ImmunizationEvent",event.id);res.json({event})}catch(e){res.status(e.code==="P2025"?404:400).json({error:validationMessage(e)||"Não foi possível atualizar a campanha."})}});
-app.post("/api/immunization-events/:id/reuse",auth(),roles("NURSE","ADMIN"),async(req,res)=>{try{const old=await prisma.immunizationEvent.findUnique({where:{id:req.params.id}});if(!old)return res.status(404).json({error:"Campanha anterior não encontrada."});const d=z.object({title:z.string().min(3).max(120).optional(),description:z.string().min(5).max(1000).optional(),startsAt:z.string().datetime(),endsAt:z.string().datetime(),unit:z.string().min(2).max(120).optional(),imageData:imageSchema}).parse(req.body);const start=new Date(d.startsAt),end=new Date(d.endsAt);if(end<start)return res.status(400).json({error:"A data final deve ser posterior à inicial."});const event=await prisma.immunizationEvent.create({data:{title:d.title||old.title,description:d.description||old.description,startsAt:start,endsAt:end,unit:d.unit||old.unit,imageData:d.imageData===undefined?old.imageData:d.imageData,parentCampaignId:old.parentCampaignId||old.id}});await log(req.user.id,"IMMUNIZATION_EVENT_REUSED","ImmunizationEvent",event.id);res.status(201).json({event,message:"Nova edição criada a partir da campanha anterior."})}catch(e){res.status(400).json({error:validationMessage(e)||"Não foi possível reutilizar a campanha."})}});
+app.patch("/api/immunization-events/:id",auth(),roles("NURSE","ADMIN"),async(req,res)=>{try{const d=z.object({title:z.string().min(3).max(120).optional(),description:z.string().min(5).max(1000).optional(),startsAt:z.string().datetime().optional(),endsAt:z.string().datetime().optional(),unit:z.string().min(2).max(120).optional(),imageData:imageSchema,active:z.boolean().optional()}).parse(req.body);const data={...d};if(d.startsAt)data.startsAt=new Date(d.startsAt);if(d.endsAt)data.endsAt=new Date(d.endsAt);const event=await prisma.immunizationEvent.update({where:{id:req.params.id},data});await log(req.user.id,"IMMUNIZATION_EVENT_UPDATED","ImmunizationEvent",event.id);res.json({event})}catch(e){logError(e,req);res.status(e.code==="P2025"?404:400).json({error:validationMessage(e)||"Não foi possível atualizar a campanha."})}});
+app.post("/api/immunization-events/:id/reuse",auth(),roles("NURSE","ADMIN"),async(req,res)=>{try{const old=await prisma.immunizationEvent.findUnique({where:{id:req.params.id}});if(!old)return res.status(404).json({error:"Campanha anterior não encontrada."});const d=z.object({title:z.string().min(3).max(120).optional(),description:z.string().min(5).max(1000).optional(),startsAt:z.string().datetime(),endsAt:z.string().datetime(),unit:z.string().min(2).max(120).optional(),imageData:imageSchema}).parse(req.body);const start=new Date(d.startsAt),end=new Date(d.endsAt);if(end<start)return res.status(400).json({error:"A data final deve ser posterior à inicial."});const event=await prisma.immunizationEvent.create({data:{title:d.title||old.title,description:d.description||old.description,startsAt:start,endsAt:end,unit:d.unit||old.unit,imageData:d.imageData===undefined?old.imageData:d.imageData,parentCampaignId:old.parentCampaignId||old.id}});await log(req.user.id,"IMMUNIZATION_EVENT_REUSED","ImmunizationEvent",event.id);res.status(201).json({event,message:"Nova edição criada a partir da campanha anterior."})}catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível reutilizar a campanha."})}});
 app.get("/api/staff/patients",auth(),roles("DOCTOR","ADMIN"),async(req,res)=>{
  let patientIds;
  if(req.user.role==="DOCTOR"){
@@ -547,7 +560,7 @@ app.get("/api/staff/patients",auth(),roles("DOCTOR","ADMIN"),async(req,res)=>{
  const p=await prisma.user.findMany({where:{role:"PATIENT",active:true,...(patientIds?{id:{in:patientIds}}:{})},select:{id:true,name:true,cpf:true,susCard:true,phone:true}});
  res.json({patients:p.map(x=>({...x,cpf:cpfMask(x.cpf),susCard:susMask(x.susCard)}))});
 });
-app.use((e,q,s,n)=>{console.error(e);s.status(500).json({error:"Erro interno. Tente novamente mais tarde."})});
+app.use((e,q,s,n)=>{logError(e,q);if(s.headersSent)return n(e);s.status(500).json({error:"Não foi possível concluir a solicitação. Tente novamente mais tarde.",requestId:requestId(q)})});
 if (require.main === module) {
   app.listen(PORT, () => {
     console.log("Plataforma de Saúde na porta " + PORT);
