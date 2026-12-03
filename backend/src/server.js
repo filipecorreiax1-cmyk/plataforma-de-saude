@@ -514,14 +514,17 @@ app.patch("/api/admin/staff/:id/status",auth(),roles("ADMIN"),async(req,res)=>{
 });
 app.post("/api/admin/staff",auth(),roles("ADMIN"),async(req,res)=>{
  try{
-  const d=z.object({name:z.string().trim().min(3).max(100),email:z.string().email(),cpf:cpfSchema,phone:z.string().min(10).max(20),password:z.string().min(12).max(72),role:z.enum(["DOCTOR","NURSE","RECEPTIONIST","PHARMACIST","COORDINATOR"]),specialties:z.array(z.string().trim().min(2).max(80)).max(12).optional().default([])}).parse(req.body);
+  const d=z.object({name:z.string().trim().min(3).max(100),email:z.string().email(),cpf:cpfSchema,phone:z.string().min(10).max(20),password:z.string().min(12).max(72),role:z.enum(["DOCTOR","NURSE","RECEPTIONIST","PHARMACIST","COORDINATOR"]),specialties:z.array(z.string().trim().min(2).max(80)).max(12).optional().default([]),unitId:z.string().uuid().optional()}).parse(req.body);
   const specialties=[...new Set(d.specialties.map(x=>x.trim()).filter(Boolean))];
   if(d.role==="DOCTOR"&&!specialties.length)return res.status(400).json({error:"Informe ao menos uma especialidade para o médico."});
   const email=d.email.toLowerCase();
   if(await prisma.user.findFirst({where:{OR:[{email},{cpf:d.cpf}]}}))return res.status(409).json({error:"E-mail ou CPF já cadastrado."});
+  if(d.role==="RECEPTIONIST"&&!d.unitId)return res.status(400).json({error:"Selecione a unidade do recepcionista."});
+  if(d.role!=="RECEPTIONIST"&&d.unitId)return res.status(400).json({error:"Vínculo inicial por este formulário é exclusivo da recepção."});
   const u=await prisma.$transaction(async tx=>{
    const created=await tx.user.create({data:{name:d.name,email,cpf:d.cpf,phone:d.phone,passwordHash:await bcrypt.hash(d.password,12),role:d.role}});
    if(d.role==="DOCTOR")await tx.doctorSpecialty.createMany({data:specialties.map((name,index)=>({doctorId:created.id,name,isPrimary:index===0}))});
+   if(d.role==="RECEPTIONIST"){const unit=await tx.healthUnit.findFirst({where:{id:d.unitId,active:true}});if(!unit)throw Object.assign(new Error("Unidade não encontrada ou inativa."),{status:400});await tx.healthUnitStaff.create({data:{healthUnitId:unit.id,userId:created.id}});}
    return created;
   });
   await log(req.user.id,"STAFF_CREATED","User",u.id);
