@@ -1792,3 +1792,17 @@ body.is-admin-layout .admin-content [id]{scroll-margin-top:150px}
 @media(prefers-reduced-motion:reduce){
  body.is-admin-layout .admin-quick-link{transition:none}
 }
+
+
+/* Pesquisa integrada aos campos de seleção com listas extensas */
+.searchable-select{display:grid;gap:6px;width:100%;min-width:0}
+.searchable-select-input{
+ width:100%;min-height:40px;padding:9px 12px;border:1px solid #cbd8df;border-radius:9px;
+ background:#fff;color:#183b48;font:inherit;font-size:13px;outline:none;
+}
+.searchable-select-input::placeholder{color:#81949c}
+.searchable-select-input:focus{border-color:#078c86;box-shadow:0 0 0 3px rgba(7,140,134,.12)}
+.searchable-select-input[hidden],.searchable-select-status[hidden]{display:none!important}
+.searchable-select-status{display:block;font-size:11px;line-height:1.4}
+.searchable-select select{width:100%;min-width:0}
+@media(max-width:650px){.searchable-select-input{min-height:44px;font-size:14px}}
