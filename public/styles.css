@@ -1688,3 +1688,55 @@ body.is-admin-layout .topbar #logout:focus-visible {
 @keyframes skeleton-shimmer{100%{transform:translateX(100%)}}
 @media(max-width:650px){.staff-loading-grid{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.skeleton-block::after,.skeleton-line::after,.skeleton-circle::after{animation:none;transform:none;background:rgba(255,255,255,.28)}}
+
+
+/* Logout administrativo: ação única no cartão de perfil da barra lateral */
+body.is-admin-layout .topbar #logout {
+  display: none !important;
+}
+body.is-admin-layout .admin-user-card {
+  grid-template-columns: 44px minmax(0,1fr) auto !important;
+}
+body.is-admin-layout .admin-user-logout {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: auto !important;
+  min-width: 58px !important;
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 10px !important;
+  border: 1px solid rgba(207,245,241,.28) !important;
+  border-radius: 9px !important;
+  background: rgba(255,255,255,.08) !important;
+  color: #e8fffb !important;
+  font-size: 12px !important;
+  font-weight: 750;
+  line-height: 1;
+  white-space: nowrap;
+}
+body.is-admin-layout .admin-user-logout::after {
+  content: none !important;
+}
+body.is-admin-layout .admin-user-logout:hover {
+  background: rgba(255,255,255,.17) !important;
+  border-color: rgba(207,245,241,.5) !important;
+}
+@media (max-width: 900px) {
+  body.is-admin-layout .admin-sidebar-footer {
+    display: block !important;
+    flex: 0 0 auto;
+    margin-top: auto;
+    padding: 12px 0 8px;
+    border-top: 1px solid rgba(220,249,246,.17);
+  }
+  body.is-admin-layout .admin-user-card {
+    display: grid !important;
+  }
+  body.is-admin-layout .admin-user-copy strong {
+    color: #fff;
+  }
+  body.is-admin-layout .admin-user-copy span {
+    color: #a8d1d2;
+  }
+}
