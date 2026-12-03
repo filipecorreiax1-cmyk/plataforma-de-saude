@@ -1740,3 +1740,24 @@ body.is-admin-layout .admin-user-logout:hover {
     color: #a8d1d2;
   }
 }
+
+
+/* Tela de carregamento em tela cheia — Saúde Perto */
+.app-loading-screen{
+ position:fixed;inset:0;z-index:99999;display:grid;place-items:center;
+ padding:28px 22px;background:radial-gradient(ellipse at 50% 38%,#f2fbfa 0%,#e8f5f5 46%,#f7fafc 100%);
+ color:#123d48;opacity:1;visibility:visible;transition:opacity .38s ease,visibility .38s ease;
+}
+.app-loading-screen.is-hidden{opacity:0;visibility:hidden;pointer-events:none}
+.app-loading-brand{position:absolute;top:clamp(24px,6vh,54px);left:clamp(22px,6vw,64px);display:flex;align-items:center;gap:11px;font-size:20px;font-weight:600;letter-spacing:-.04em}
+.app-loading-brand .brand-mark{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:linear-gradient(145deg,#0ba99b,#087f8c);color:#fff;font-size:14px;font-weight:800;box-shadow:0 7px 18px rgba(8,127,140,.18)}
+.app-loading-brand b{color:#087f8c}
+.app-loading-content{width:min(440px,100%);text-align:center;transform:translateY(-2vh)}
+.app-loading-eyebrow{color:#07858b;font-size:10px;font-weight:800;letter-spacing:.19em}
+.app-loading-content h1{margin:14px 0 9px;color:#123d48;font-size:clamp(27px,5vw,36px);font-weight:800;letter-spacing:-.045em}
+.app-loading-content p{margin:0 auto;color:#617b80;font-size:14px;line-height:1.6;max-width:350px}
+.app-loading-track{height:8px;width:min(340px,100%);margin:30px auto 12px;overflow:hidden;border-radius:20px;background:#d6e9e8;box-shadow:inset 0 1px 2px rgba(12,65,70,.08)}
+.app-loading-track span{display:block;width:8%;height:100%;border-radius:inherit;background:linear-gradient(90deg,#0aa99a,#087f8c);box-shadow:0 0 14px rgba(8,127,140,.25);transition:width .2s ease}
+.app-loading-caption{color:#81999c;font-size:11px;font-weight:600;letter-spacing:.04em}
+.app-loading-footer{position:absolute;bottom:clamp(22px,5vh,42px);color:#91a6a8;font-size:11px;letter-spacing:.04em}
+@media(prefers-reduced-motion:reduce){.app-loading-screen,.app-loading-track span{transition:none}}
