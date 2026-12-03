@@ -48,7 +48,7 @@ function setupAdminUserCard(){
  const name=currentUser?.name||"Administrador";
  const role=currentUser?.role==="ADMIN"?"Administrador":currentUser?.role||"Equipe";
  const card=document.createElement("div");card.className="admin-user-card";
- const avatar=document.createElement("span");avatar.className="admin-user-avatar";avatar.textContent=name.trim().split(/\\s+/).slice(0,2).map(part=>part[0]||"").join("").toUpperCase();
+ const avatar=document.createElement("span");avatar.className="admin-user-avatar";avatar.textContent=name.trim().split(/\s+/).slice(0,2).map(part=>part[0]||"").join("").toUpperCase();
  const copy=document.createElement("span");copy.className="admin-user-copy";
  const strong=document.createElement("strong");strong.textContent=name;
  const label=document.createElement("span");label.textContent=role;
