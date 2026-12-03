@@ -1227,311 +1227,23 @@ input:focus, select:focus, .staff-form textarea:focus {
     font-size: 11px;
   }
   body.is-admin-layout .admin-user-logout {
-    display: grid;
-    place-items: center;
-    width: 36px;
-    min-width: 36px;
-    height: 36px;
-    min-height: 36px;
-    padding: 0;
-    border: 0;
-    border-radius: 9px;
-    background: transparent;
-    color: #315d67;
-    font-size: 0;
-  }
-  body.is-admin-layout .admin-user-logout:hover {
-    background: #edf6f4;
-  }
-  body.is-admin-layout .admin-user-logout::after {
-    content: "↪";
-    font-size: 22px;
-    line-height: 1;
-  }
-  body.is-admin-layout .admin-menu-toggle,
-  body.is-admin-layout .admin-menu-backdrop {
-    display: none !important;
-  }
-  body.is-admin-layout .admin-page-title {
-    margin: 0 0 18px;
-  }
-  body.is-admin-layout .admin-content {
-    width: 100%;
-  }
-}
-@media (max-width: 900px) {
-  body.is-admin-layout .admin-user-card {
-    display: none;
-  }
-}
-
-@media (min-width: 901px) {
-  body.is-admin-layout .topbar::before {
-    content: "Saúde Perto  |  Administração";
-    margin-right: auto;
-    color: #244850;
-    font-size: 15px;
-    font-weight: 700;
-  }
-}
-
-
-/* Saúde Perto — identidade visual do painel administrativo (sem alterar fluxos) */
-body.is-admin-layout {
-  --admin-rail: 304px;
-  background: #f5f8fb;
-  color: #102d4d;
-  overflow-x: hidden;
-}
-@media (min-width: 901px) {
-  body.is-admin-layout .topbar {
-    position: sticky;
-    top: 0;
-    z-index: 1000;
-    width: calc(100% - var(--admin-rail));
-    min-height: 74px;
-    margin-left: var(--admin-rail);
-    padding: 12px 30px 12px 34px;
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    justify-content: flex-end;
-    gap: 20px;
-    background: rgba(255,255,255,.97);
-    border-bottom: 1px solid #dce7f0;
-    box-shadow: 0 3px 16px rgba(15,45,77,.035);
-  }
-  body.is-admin-layout .topbar > .brand { display: none !important; }
-  body.is-admin-layout .topbar > .top-actions {
-    display: flex !important;
-    align-items: center;
-    gap: 14px;
-  }
-  body.is-admin-layout #staff-identity { display: none; }
-  body.is-admin-layout .topbar::before {
-    content: "Saúde Perto  /  Painel Administrativo";
-    margin-right: auto;
-    color: #12365d;
-    font-size: 17px;
-    font-weight: 750;
-    letter-spacing: -.02em;
-  }
-  body.is-admin-layout .topbar #logout {
-    min-height: 42px;
-    padding: 8px 18px;
-    border: 1px solid #0a8792;
-    border-radius: 12px;
-    color: #087c88;
-    background: #fff;
-    font-weight: 700;
-  }
-  body.is-admin-layout .topbar #logout:hover {
-    color: #fff;
-    background: #087f8c;
-  }
-  body.is-admin-layout .staff-main {
-    width: calc(100% - var(--admin-rail));
-    max-width: none;
-    margin: 0 0 0 var(--admin-rail);
-    padding: 28px 30px 54px;
-  }
-  body.is-admin-layout #admin-area.admin-shell {
-    display: grid;
-    grid-template-columns: minmax(0,1fr);
-    grid-template-rows: auto auto;
-    gap: 18px;
+    justify-content: center;
+    width: auto;
     min-width: 0;
-  }
-  body.is-admin-layout .admin-shell > .admin-page-title {
-    grid-column: 1;
-    grid-row: 1;
-    margin: 0;
-    padding: 4px 0 14px;
-    border-bottom: 1px solid #dce7f0;
-    color: #12365d;
-    font-size: 27px;
-    letter-spacing: -.035em;
-  }
-  body.is-admin-layout .admin-sidebar {
-    position: fixed;
-    inset: 0 auto 0 0;
-    z-index: 1001;
-    display: flex !important;
-    flex-direction: column;
-    width: var(--admin-rail);
-    height: 100vh;
-    height: 100dvh;
-    max-height: none;
-    min-width: 0;
-    overflow: hidden;
-    padding: 20px 14px 14px;
-    border: 0;
-    border-right: 1px solid #07545c;
-    border-radius: 0;
-    background: linear-gradient(180deg,#063f49 0%,#052f3b 100%);
-    box-shadow: 8px 0 30px rgba(5,35,49,.12);
-    transform: none !important;
-    visibility: visible !important;
-  }
-  body.is-admin-layout .admin-sidebar-heading {
-    flex: 0 0 auto;
-    min-height: 82px;
-    padding: 5px 10px 18px;
-    border-bottom: 1px solid rgba(220,249,246,.17);
-  }
-  body.is-admin-layout .admin-sidebar-heading .brand-mark {
-    width: 46px;
-    height: 46px;
-    border-radius: 14px;
-    background: linear-gradient(145deg,#0eb7a4,#0b8294);
-    color: #fff;
-    font-size: 15px;
-    box-shadow: 0 5px 16px rgba(0,0,0,.15);
-  }
-  body.is-admin-layout .admin-sidebar-heading b {
-    color: #fff;
-    font-size: 16px;
-    letter-spacing: -.02em;
-  }
-  body.is-admin-layout .admin-sidebar-heading small {
-    color: #a8d1d2;
-    font-size: 11px;
-  }
-  body.is-admin-layout .admin-sidebar-nav {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 5px;
-    width: 100%;
-    min-width: 0;
-    min-height: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    padding: 16px 0;
-    scrollbar-color: rgba(194,235,231,.38) transparent;
-    scrollbar-width: thin;
-    overscroll-behavior: contain;
-  }
-  body.is-admin-layout .admin-sidebar-nav .admin-nav-group {
-    flex: 0 0 auto;
-    margin: 12px 10px 4px;
-    color: #8db8bc;
-    font-size: 10px;
-    font-weight: 800;
-    letter-spacing: .12em;
-  }
-  body.is-admin-layout .admin-sidebar-nav a {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    width: 100%;
-    min-width: 0;
-    min-height: 46px;
-    gap: 12px;
-    padding: 10px 12px;
-    border: 1px solid transparent;
-    border-radius: 11px;
-    color: #e1f0f1;
-    font-size: 13px;
-    font-weight: 650;
-    white-space: normal;
-    transition: background .18s ease,border-color .18s ease,color .18s ease;
-  }
-  body.is-admin-layout .admin-sidebar-nav a > span:first-child {
-    display: inline-grid;
-    flex: 0 0 22px;
-    place-items: center;
-    width: 22px;
-    height: 22px;
-    color: #8dd9d0;
-    font-size: 17px;
-  }
-  body.is-admin-layout .admin-sidebar-nav a > .admin-nav-label {
-    display: block;
-    min-width: 0;
-    overflow-wrap: anywhere;
-    line-height: 1.3;
-  }
-  body.is-admin-layout .admin-sidebar-nav a:hover {
-    transform: none;
-    color: #fff;
-    background: rgba(221,250,246,.10);
-  }
-  body.is-admin-layout .admin-sidebar-nav a.active {
-    color: #fff;
-    border-color: rgba(123,232,216,.25);
-    background: linear-gradient(90deg,#078f86,#087d83);
-    box-shadow: inset 3px 0 #55e0c8,0 5px 14px rgba(0,0,0,.12);
-  }
-  body.is-admin-layout .admin-sidebar-nav a.active > span:first-child {
-    color: #fff;
-  }
-  body.is-admin-layout .admin-sidebar-footer {
-    flex: 0 0 auto;
-    margin-top: auto;
-    padding: 13px 0 0;
-    border-top: 1px solid rgba(220,249,246,.17);
-    color: #a8d1d2;
-  }
-  body.is-admin-layout .admin-sidebar-footer > small { display: none; }
-  body.is-admin-layout .admin-user-card {
-    display: grid;
-    grid-template-columns: 44px minmax(0,1fr) 34px;
-    align-items: center;
-    gap: 10px;
-    padding: 11px 10px;
-    border: 1px solid rgba(207,245,241,.25);
-    border-radius: 14px;
-    background: rgba(255,255,255,.075);
-    box-shadow: none;
-  }
-  body.is-admin-layout .admin-user-avatar {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    background: #d7f4f1;
-    color: #087f8c;
-    font-size: 15px;
-    font-weight: 800;
-  }
-  body.is-admin-layout .admin-user-copy { display: grid; gap: 3px; min-width: 0; }
-  body.is-admin-layout .admin-user-copy strong {
-    overflow: hidden;
-    color: #fff;
-    font-size: 13px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  body.is-admin-layout .admin-user-copy span { color: #a8d1d2; font-size: 11px; }
-  body.is-admin-layout .admin-user-logout {
-    display: grid;
-    place-items: center;
-    width: 34px;
-    min-width: 34px;
     height: 34px;
     min-height: 34px;
-    padding: 0;
-    border: 0;
+    padding: 0 10px;
+    border: 1px solid rgba(217,242,239,.35);
     border-radius: 9px;
     background: transparent;
     color: #d9f2ef;
-    font-size: 0;
-  }
-  body.is-admin-layout .admin-user-logout::after {
-    content: "↗";
-    font-size: 21px;
-    line-height: 1;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
   }
   body.is-admin-layout .admin-user-logout:hover { background: rgba(255,255,255,.12); }
-  body.is-admin-layout .admin-content {
-    grid-column: 1;
-    grid-row: 2;
-    display: grid;
-    gap: 18px;
-    min-width: 0;
-  }
   body.is-admin-layout .admin-view { min-width: 0; }
   body.is-admin-layout .admin-content .staff-form {
     margin: 0 0 18px;
@@ -1661,3 +1373,27 @@ body.is-admin-layout .topbar #logout:focus-visible {
   outline: 3px solid #6be0d0;
   outline-offset: 3px;
 }
+
+
+/* Skeleton loading dos painéis — mantém a estrutura visual durante a busca dos dados */
+.dashboard-skeleton{width:100%;min-height:calc(100vh - 78px);padding:36px 22px;background:#f5f8fb}
+.dashboard-skeleton[hidden]{display:none!important}
+.dashboard-skeleton .skeleton-shell{width:min(1100px,100%);margin:0 auto;display:grid;gap:18px}
+.dashboard-skeleton .skeleton-block,.dashboard-skeleton .skeleton-heading,.dashboard-skeleton .skeleton-card{position:relative;overflow:hidden;border:1px solid #e4ebf0;border-radius:15px;background:#fff}
+.dashboard-skeleton .skeleton-block::after,.dashboard-skeleton .skeleton-heading::after,.dashboard-skeleton .skeleton-card::after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,rgba(224,235,239,.72),transparent);animation:dashboard-skeleton-shimmer 1.35s ease-in-out infinite}
+.dashboard-skeleton .skeleton-welcome{height:145px;background:#eaf6f4;border-color:#e0efec}
+.dashboard-skeleton .skeleton-heading{width:42%;height:30px;margin-top:8px;border:0;background:#e5ebef}
+.dashboard-skeleton .skeleton-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.dashboard-skeleton .skeleton-card{height:150px}
+.dashboard-skeleton .skeleton-table{height:190px}
+body.dashboard-loading-active #staff-main{visibility:hidden}
+body.account-loading .account-welcome,body.account-loading .account-grid{visibility:hidden}
+.account-skeleton{min-height:500px;padding:0;background:transparent}
+.account-skeleton .skeleton-shell{width:100%;gap:20px}
+.account-skeleton .skeleton-welcome{height:130px}
+.account-skeleton .skeleton-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.account-skeleton .skeleton-card{height:260px}
+.account-skeleton .skeleton-table{height:220px}
+@keyframes dashboard-skeleton-shimmer{100%{transform:translateX(100%)}}
+@media(max-width:650px){.dashboard-skeleton{padding:24px 15px;min-height:calc(100vh - 68px)}.dashboard-skeleton .skeleton-grid,.account-skeleton .skeleton-grid{grid-template-columns:1fr}.dashboard-skeleton .skeleton-welcome{height:125px}.dashboard-skeleton .skeleton-card{height:130px}.dashboard-skeleton .skeleton-table{height:165px}.account-skeleton .skeleton-card{height:190px}}
+@media(prefers-reduced-motion:reduce){.dashboard-skeleton .skeleton-block::after,.dashboard-skeleton .skeleton-heading::after,.dashboard-skeleton .skeleton-card::after{animation:none;background:rgba(224,235,239,.35)}}
