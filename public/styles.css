@@ -1661,3 +1661,27 @@ body.is-admin-layout .topbar #logout:focus-visible {
   outline: 3px solid #6be0d0;
   outline-offset: 3px;
 }
+
+
+/* Skeleton loading dos painéis — mantém a estrutura visual durante a busca dos dados */
+.dashboard-skeleton{width:100%;min-height:calc(100vh - 78px);padding:36px 22px;background:#f5f8fb}
+.dashboard-skeleton[hidden]{display:none!important}
+.dashboard-skeleton .skeleton-shell{width:min(1100px,100%);margin:0 auto;display:grid;gap:18px}
+.dashboard-skeleton .skeleton-block,.dashboard-skeleton .skeleton-heading,.dashboard-skeleton .skeleton-card{position:relative;overflow:hidden;border:1px solid #e4ebf0;border-radius:15px;background:#fff}
+.dashboard-skeleton .skeleton-block::after,.dashboard-skeleton .skeleton-heading::after,.dashboard-skeleton .skeleton-card::after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,rgba(224,235,239,.72),transparent);animation:dashboard-skeleton-shimmer 1.35s ease-in-out infinite}
+.dashboard-skeleton .skeleton-welcome{height:145px;background:#eaf6f4;border-color:#e0efec}
+.dashboard-skeleton .skeleton-heading{width:42%;height:30px;margin-top:8px;border:0;background:#e5ebef}
+.dashboard-skeleton .skeleton-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.dashboard-skeleton .skeleton-card{height:150px}
+.dashboard-skeleton .skeleton-table{height:190px}
+body.dashboard-loading-active #staff-main{visibility:hidden}
+body.account-loading .account-welcome,body.account-loading .account-grid{visibility:hidden}
+.account-skeleton{min-height:500px;padding:0;background:transparent}
+.account-skeleton .skeleton-shell{width:100%;gap:20px}
+.account-skeleton .skeleton-welcome{height:130px}
+.account-skeleton .skeleton-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.account-skeleton .skeleton-card{height:260px}
+.account-skeleton .skeleton-table{height:220px}
+@keyframes dashboard-skeleton-shimmer{100%{transform:translateX(100%)}}
+@media(max-width:650px){.dashboard-skeleton{padding:24px 15px;min-height:calc(100vh - 68px)}.dashboard-skeleton .skeleton-grid,.account-skeleton .skeleton-grid{grid-template-columns:1fr}.dashboard-skeleton .skeleton-welcome{height:125px}.dashboard-skeleton .skeleton-card{height:130px}.dashboard-skeleton .skeleton-table{height:165px}.account-skeleton .skeleton-card{height:190px}}
+@media(prefers-reduced-motion:reduce){.dashboard-skeleton .skeleton-block::after,.dashboard-skeleton .skeleton-heading::after,.dashboard-skeleton .skeleton-card::after{animation:none;background:rgba(224,235,239,.35)}}
