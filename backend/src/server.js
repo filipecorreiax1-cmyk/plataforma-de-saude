@@ -453,6 +453,26 @@ app.post("/api/admin/units/:id/doctors",auth(),roles("ADMIN"),async(req,res)=>{
   res.status(201).json({assignment,message:"Profissional vinculado à unidade."});
  }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível vincular o profissional."})}
 });
+app.post("/api/admin/units/:id/staff",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const {userId}=z.object({userId:z.string().uuid()}).parse(req.body);
+  const [unit,staff]=await Promise.all([
+   prisma.healthUnit.findUnique({where:{id:req.params.id}}),
+   prisma.user.findFirst({where:{id:userId,active:true,role:{in:["DOCTOR","NURSE","RECEPTIONIST","PHARMACIST","COORDINATOR"]}}})
+  ]);
+  if(!unit)return res.status(404).json({error:"Unidade não encontrada."});
+  if(!staff)return res.status(404).json({error:"Profissional não encontrado ou inativo."});
+  const assignment=await prisma.healthUnitStaff.upsert({where:{healthUnitId_userId:{healthUnitId:unit.id,userId:staff.id}},create:{healthUnitId:unit.id,userId:staff.id},update:{}});
+  await log(req.user.id,"HEALTH_UNIT_STAFF_ASSIGNED","HealthUnitStaff",assignment.id);
+  res.status(201).json({assignment,message:"Profissional vinculado à unidade."});
+ }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível vincular o profissional."})}
+});
+app.delete("/api/admin/units/:id/staff/:userId",auth(),roles("ADMIN"),async(req,res)=>{
+ const result=await prisma.healthUnitStaff.deleteMany({where:{healthUnitId:req.params.id,userId:req.params.userId}});
+ if(!result.count)return res.status(404).json({error:"Vínculo não encontrado."});
+ await log(req.user.id,"HEALTH_UNIT_STAFF_UNASSIGNED","HealthUnitStaff",req.params.id+":"+req.params.userId);
+ res.json({message:"Vínculo removido."});
+});
 app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(req,res)=>{
  const result=await prisma.$transaction(async tx=>{const removed=await tx.healthUnitDoctor.deleteMany({where:{healthUnitId:req.params.id,doctorId:req.params.doctorId}});if(removed.count)await tx.scheduleSlot.updateMany({where:{healthUnitId:req.params.id,doctorId:req.params.doctorId,isOpen:true},data:{isOpen:false}});return removed;});
  if(!result.count)return res.status(404).json({error:"Vínculo não encontrado."});
@@ -460,7 +480,7 @@ app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(
  res.json({message:"Vínculo removido."});
 });
 app.get("/api/admin/staff",auth(),roles("ADMIN"),async(q,s)=>{
- const staff=await prisma.user.findMany({where:{role:{in:["DOCTOR","NURSE","ADMIN"]}},select:{id:true,name:true,email:true,role:true,active:true,twoFactorOn:true,doctorSpecialties:{select:{name:true,isPrimary:true},orderBy:{isPrimary:"desc"}}},orderBy:{name:"asc"}});
+ const staff=await prisma.user.findMany({where:{role:{in:["DOCTOR","NURSE","RECEPTIONIST","PHARMACIST","COORDINATOR","ADMIN"]}},select:{id:true,name:true,email:true,role:true,active:true,twoFactorOn:true,doctorSpecialties:{select:{name:true,isPrimary:true},orderBy:{isPrimary:"desc"}}},orderBy:{name:"asc"}});
  s.json({staff});
 });
 app.patch("/api/admin/staff/:id/specialties",auth(),roles("ADMIN"),async(req,res)=>{
