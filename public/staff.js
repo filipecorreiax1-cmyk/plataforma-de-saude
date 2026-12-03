@@ -53,7 +53,7 @@ function setupAdminUserCard(){
  const strong=document.createElement("strong");strong.textContent=name;
  const label=document.createElement("span");label.textContent=role;
  copy.append(strong,label);
- const logout=$("#logout").cloneNode(true);logout.removeAttribute("id");logout.classList.add("admin-user-logout");logout.setAttribute("aria-label","Sair da conta");logout.textContent="Sair";logout.addEventListener("click",()=>$("#logout").click());
+ const logout=$("#logout");logout.classList.add("admin-user-logout");logout.setAttribute("aria-label","Sair da conta");logout.textContent="Sair";
  card.append(avatar,copy,logout);footer.append(card);
 }
 
