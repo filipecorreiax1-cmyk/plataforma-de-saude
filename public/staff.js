@@ -22,6 +22,70 @@ const api=async(u,o={})=>{const method=(o.method||"GET").toUpperCase(),mutating=
 const toast=m=>{const t=$("#staff-toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),3500)};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
+/* Pesquisa progressiva para campos com listas extensas, preservando o select nativo. */
+const searchableSelectConfig={
+ "new-unit":"Pesquisar unidade...",
+ "assignment-unit":"Pesquisar unidade...",
+ "assignment-staff":"Pesquisar profissional...",
+ "unit-hours-unit":"Pesquisar unidade...",
+ "closure-municipality":"Pesquisar município...",
+ "closure-unit":"Pesquisar unidade...",
+ "assignment-doctor":"Pesquisar médico...",
+ "staff-select":"Pesquisar profissional...",
+ "period-unit":"Pesquisar unidade...",
+ "period-doctor":"Pesquisar médico...",
+ "period-specialty":"Pesquisar especialidade...",
+ "reception-unit":"Pesquisar unidade..."
+};
+let searchableSelectSequence=0;
+function setupSearchableSelects(){
+ for(const [id,placeholder] of Object.entries(searchableSelectConfig)){
+  document.querySelectorAll('select[id="'+id+'"]').forEach(select=>{
+   if(select.dataset.searchableReady==="true")return;
+   const wrapper=document.createElement("span");
+   wrapper.className="searchable-select";
+   const search=document.createElement("input");
+   search.type="search";
+   search.className="searchable-select-input";
+   search.placeholder=placeholder;
+   search.autocomplete="off";
+   search.setAttribute("aria-label",placeholder.replace(/\.\.\.$/,""));
+   const status=document.createElement("small");
+   status.className="searchable-select-status muted";
+   status.id="searchable-select-status-"+(++searchableSelectSequence);
+   status.setAttribute("aria-live","polite");
+   search.setAttribute("aria-describedby",status.id);
+   select.parentNode.insertBefore(wrapper,select);
+   wrapper.append(search,select,status);
+   select.dataset.searchableReady="true";
+   const filterOptions=()=>{
+    const term=search.value.trim().normalize("NFD").replace(/\p{Diacritic}/gu,"").toLocaleLowerCase("pt-BR");
+    const options=[...select.options];
+    const available=options.filter(option=>option.value!==""&&!option.disabled);
+    const shouldSearch=available.length>=6;
+    search.hidden=!shouldSearch;
+    if(!shouldSearch&&search.value){search.value="";return filterOptions()}
+    let matches=0;
+    for(const option of options){
+     if(option.value===""||option.disabled||option.selected){option.hidden=false;continue}
+     const label=option.textContent.trim().normalize("NFD").replace(/\p{Diacritic}/gu,"").toLocaleLowerCase("pt-BR");
+     const visible=!term||label.includes(term);
+     option.hidden=!visible;
+     if(visible)matches++;
+    }
+    status.textContent=term&&matches===0?"Nenhuma opção encontrada. Tente outro termo.":term?"Opções filtradas. Selecione uma opção na lista.":"Digite para filtrar as opções.";
+    status.hidden=!shouldSearch;
+   };
+   search.addEventListener("input",filterOptions);
+   select.addEventListener("change",()=>{search.value="";filterOptions()});
+   const observer=new MutationObserver(filterOptions);
+   observer.observe(select,{childList:true,subtree:true,attributes:true,attributeFilter:["disabled"]});
+   select.form?.addEventListener("reset",()=>setTimeout(()=>{search.value="";filterOptions()},0));
+   filterOptions();
+  });
+ }
+}
+
 document.querySelectorAll("[data-staff-password-toggle]").forEach(button=>{
  button.addEventListener("click",()=>{
   const input=document.getElementById(button.dataset.staffPasswordToggle);
@@ -83,7 +147,7 @@ function finishAppLoading(){
 }
 async function loadReceptionUnits(){const d=await api("/api/reception/units");$("#reception-unit").innerHTML='<option value="">Selecione sua unidade</option>'+d.units.map(u=>'<option value="'+u.id+'">'+esc(u.name)+' · '+esc(u.municipality)+'</option>').join("");if(!d.units.length){$("#reception-appointments").innerHTML="";$("#reception-queue").innerHTML="";$("#reception-refresh").disabled=true;$("#reception-message").textContent="Nenhuma unidade está vinculada a este usuário. Solicite ao administrador o vínculo com a unidade correta.";return}$("#reception-refresh").disabled=false;if(d.units.length===1){$("#reception-unit").value=d.units[0].id;await loadReceptionData()}}
 async function loadReceptionData(){const unitId=$("#reception-unit").value;if(!unitId){$("#reception-appointments").innerHTML="";$("#reception-queue").innerHTML="";$("#reception-message").textContent="Selecione uma unidade para consultar a fila.";return}try{const [a,q]=await Promise.all([api("/api/reception/appointments?unitId="+encodeURIComponent(unitId)),api("/api/reception/queue?unitId="+encodeURIComponent(unitId))]);$("#reception-appointments").innerHTML=a.appointments.length?a.appointments.map(x=>'<article class="appointment-row"><b>'+esc(x.patient.name)+'</b><p>'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(x.doctor)+'</p><p>CPF: '+esc(x.patient.cpf)+' · Cartão SUS: '+esc(x.patient.susCard||"Não informado")+'</p><button class="button button-primary" type="button" data-reception-checkin="'+x.id+'">Confirmar chegada</button></article>').join(""):'<p class="muted">Não há agendamentos pendentes de chegada hoje.</p>';$("#reception-queue").innerHTML=q.queue.length?q.queue.map(x=>'<article class="appointment-row"><b>Senha '+String(x.queueNumber).padStart(3,"0")+' · '+esc(x.patient.name)+'</b><p>'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(x.doctor)+'</p><p>Status: '+(x.status==="CALLED"?"Chamado":"Aguardando")+'</p><button class="button button-outline" type="button" data-reception-status="'+x.id+'" data-status="'+(x.status==="CALLED"?"WAITING":"CALLED")+'">'+(x.status==="CALLED"?"Voltar para fila":"Chamar paciente")+'</button></article>').join(""):'<p class="muted">A fila ainda está vazia.</p>';$("#reception-message").textContent="Atendimento atualizado."}catch(e){$("#reception-message").textContent=e.message}}
-async function init(){try{const d=await api("/api/auth/me");currentUser=d.user;setAppLoadingRole(currentUser.role);if(currentUser.role==="PATIENT"){location.replace("/");return}$("#staff-identity").textContent=currentUser.name+" · "+currentUser.role;$("#staff-title").textContent="Olá, "+currentUser.name.split(" ")[0];$("#staff-description").textContent="Gerencie as tarefas autorizadas para seu perfil.";
+async function init(){try{setupSearchableSelects();const d=await api("/api/auth/me");currentUser=d.user;setAppLoadingRole(currentUser.role);if(currentUser.role==="PATIENT"){location.replace("/");return}$("#staff-identity").textContent=currentUser.name+" · "+currentUser.role;$("#staff-title").textContent="Olá, "+currentUser.name.split(" ")[0];$("#staff-description").textContent="Gerencie as tarefas autorizadas para seu perfil.";
 if(currentUser.role==="DOCTOR"){$("#doctor-area").hidden=false;await loadDoctorAppointments()}
 if(currentUser.role==="ADMIN"){
  $("#admin-area").hidden=false;
