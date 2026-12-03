@@ -42,6 +42,21 @@ function ensureUnitMap(){if(unitMap||!window.L||!$("#unit-location-map"))return;
 if($("#unit-search-address"))$("#unit-search-address").onclick=async()=>{const status=$("#unit-map-status"),address=[$("#unit-address").value,$("#unit-municipality").value,"Brasil"].filter(Boolean).join(", ");if($("#unit-address").value.trim().length<5||$("#unit-municipality").value.trim().length<2){status.textContent="Preencha o endereço e o município antes de buscar.";return}ensureUnitMap();if(!unitMap){status.textContent="O mapa não carregou. Atualize a página e tente novamente.";return}status.textContent="Buscando endereço...";try{const url="https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+encodeURIComponent(address);const response=await fetch(url,{headers:{Accept:"application/json"}});if(!response.ok)throw Error("Serviço de localização indisponível.");const results=await response.json();if(!results.length)throw Error("Endereço não encontrado. Confira o endereço e tente novamente.");setUnitCoordinates(results[0].lat,results[0].lon);status.textContent="Endereço encontrado: "+results[0].display_name+". Confira o marcador e ajuste se necessário."}catch(error){status.textContent=error.message}};
 if($("#unit-open-google-satellite"))$("#unit-open-google-satellite").onclick=()=>{const lat=Number($("#unit-latitude").value),lng=Number($("#unit-longitude").value),status=$("#unit-map-status");if(!$("#unit-latitude").value||!$("#unit-longitude").value||!Number.isFinite(lat)||!Number.isFinite(lng)){status.textContent="Primeiro localize o endereço ou marque o ponto no mapa. Depois abra a imagem de satélite.";return}const url="https://www.google.com/maps/@?api=1&map_action=map&center="+encodeURIComponent(lat+","+lng)+"&zoom=19&basemap=satellite";window.open(url,"_blank","noopener,noreferrer");status.textContent="Abrindo a imagem de satélite do Google Maps em outra aba."};
 if($("#unit-capture-location"))$("#unit-capture-location").onclick=()=>{const status=$("#unit-map-status");if(!navigator.geolocation){status.textContent="GPS indisponível neste aparelho.";return}status.textContent="Obtendo localização do aparelho...";navigator.geolocation.getCurrentPosition(pos=>{setUnitCoordinates(pos.coords.latitude,pos.coords.longitude);status.textContent="GPS capturado. Confira o marcador e salve."},err=>{status.textContent=err.code===1?"Permissão de localização negada. Use a busca pelo endereço.":"Não foi possível obter o GPS. Use a busca pelo endereço."},{enableHighAccuracy:true,timeout:15000,maximumAge:0})};
+function setupAdminUserCard(){
+ const footer=$("#admin-sidebar .admin-sidebar-footer");
+ if(!footer||footer.querySelector(".admin-user-card"))return;
+ const name=currentUser?.name||"Administrador";
+ const role=currentUser?.role==="ADMIN"?"Administrador":currentUser?.role||"Equipe";
+ const card=document.createElement("div");card.className="admin-user-card";
+ const avatar=document.createElement("span");avatar.className="admin-user-avatar";avatar.textContent=name.trim().split(/\s+/).slice(0,2).map(part=>part[0]||"").join("").toUpperCase();
+ const copy=document.createElement("span");copy.className="admin-user-copy";
+ const strong=document.createElement("strong");strong.textContent=name;
+ const label=document.createElement("span");label.textContent=role;
+ copy.append(strong,label);
+ const logout=$("#logout").cloneNode(true);logout.removeAttribute("id");logout.classList.add("admin-user-logout");logout.setAttribute("aria-label","Sair da conta");logout.textContent="Sair";logout.addEventListener("click",()=>$("#logout").click());
+ card.append(avatar,copy,logout);footer.append(card);
+}
+
 async function init(){try{const d=await api("/api/auth/me");currentUser=d.user;if(currentUser.role==="PATIENT"){location.replace("/");return}$("#staff-identity").textContent=currentUser.name+" · "+currentUser.role;$("#staff-title").textContent="Olá, "+currentUser.name.split(" ")[0];$("#staff-description").textContent="Gerencie as tarefas autorizadas para seu perfil.";
 if(currentUser.role==="DOCTOR"){$("#doctor-area").hidden=false;await loadDoctorAppointments()}
 if(currentUser.role==="ADMIN"){
@@ -51,7 +66,7 @@ if(currentUser.role==="ADMIN"){
   document.querySelectorAll(".admin-view").forEach(v=>v.hidden=true);$("#admin-view-security").hidden=false;$("#admin-sidebar").hidden=true;$("#admin-menu-toggle").hidden=true;
   $("#twofa-message").textContent="Antes de administrar o sistema, ative o segundo fator da sua própria conta.";
  }else{
-  await Promise.all([loadStaff(),loadDoctors(),loadAdminAppointments(),loadUnits(),loadPeriods(),loadCampaigns()]);loadPeriodDoctors();showAdminView("overview");$("#vaccine-area").hidden=false;
+  await Promise.all([loadStaff(),loadDoctors(),loadAdminAppointments(),loadUnits(),loadPeriods(),loadCampaigns()]);loadPeriodDoctors();showAdminView("overview");document.body.classList.add("is-admin-layout");setupAdminUserCard();$("#vaccine-area").hidden=false;
  }
 }
 if(currentUser.role==="NURSE"){$("#vaccine-area").hidden=false;$("#admin-view-vaccines").hidden=false;await loadCampaigns()}
