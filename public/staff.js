@@ -22,6 +22,70 @@ const api=async(u,o={})=>{const method=(o.method||"GET").toUpperCase(),mutating=
 const toast=m=>{const t=$("#staff-toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),3500)};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
+/* Pesquisa progressiva para campos com listas extensas, preservando o select nativo. */
+const searchableSelectConfig={
+ "new-unit":"Pesquisar unidade...",
+ "assignment-unit":"Pesquisar unidade...",
+ "assignment-staff":"Pesquisar profissional...",
+ "unit-hours-unit":"Pesquisar unidade...",
+ "closure-municipality":"Pesquisar município...",
+ "closure-unit":"Pesquisar unidade...",
+ "assignment-doctor":"Pesquisar médico...",
+ "staff-select":"Pesquisar profissional...",
+ "period-unit":"Pesquisar unidade...",
+ "period-doctor":"Pesquisar médico...",
+ "period-specialty":"Pesquisar especialidade...",
+ "reception-unit":"Pesquisar unidade..."
+};
+let searchableSelectSequence=0;
+function setupSearchableSelects(){
+ for(const [id,placeholder] of Object.entries(searchableSelectConfig)){
+  document.querySelectorAll('select[id="'+id+'"]').forEach(select=>{
+   if(select.dataset.searchableReady==="true")return;
+   const wrapper=document.createElement("span");
+   wrapper.className="searchable-select";
+   const search=document.createElement("input");
+   search.type="search";
+   search.className="searchable-select-input";
+   search.placeholder=placeholder;
+   search.autocomplete="off";
+   search.setAttribute("aria-label",placeholder.replace(/\.\.\.$/,""));
+   const status=document.createElement("small");
+   status.className="searchable-select-status muted";
+   status.id="searchable-select-status-"+(++searchableSelectSequence);
+   status.setAttribute("aria-live","polite");
+   search.setAttribute("aria-describedby",status.id);
+   select.parentNode.insertBefore(wrapper,select);
+   wrapper.append(search,select,status);
+   select.dataset.searchableReady="true";
+   const filterOptions=()=>{
+    const term=search.value.trim().normalize("NFD").replace(/\p{Diacritic}/gu,"").toLocaleLowerCase("pt-BR");
+    const options=[...select.options];
+    const available=options.filter(option=>option.value!==""&&!option.disabled);
+    const shouldSearch=available.length>=6;
+    search.hidden=!shouldSearch;
+    if(!shouldSearch&&search.value){search.value="";return filterOptions()}
+    let matches=0;
+    for(const option of options){
+     if(option.value===""||option.disabled||option.selected){option.hidden=false;continue}
+     const label=option.textContent.trim().normalize("NFD").replace(/\p{Diacritic}/gu,"").toLocaleLowerCase("pt-BR");
+     const visible=!term||label.includes(term);
+     option.hidden=!visible;
+     if(visible)matches++;
+    }
+    status.textContent=term&&matches===0?"Nenhuma opção encontrada. Tente outro termo.":term?"Opções filtradas. Selecione uma opção na lista.":"Digite para filtrar as opções.";
+    status.hidden=!shouldSearch;
+   };
+   search.addEventListener("input",filterOptions);
+   select.addEventListener("change",()=>{search.value="";filterOptions()});
+   const observer=new MutationObserver(filterOptions);
+   observer.observe(select,{childList:true,subtree:true,attributes:true,attributeFilter:["disabled"]});
+   select.form?.addEventListener("reset",()=>setTimeout(()=>{search.value="";filterOptions()},0));
+   filterOptions();
+  });
+ }
+}
+
 document.querySelectorAll("[data-staff-password-toggle]").forEach(button=>{
  button.addEventListener("click",()=>{
   const input=document.getElementById(button.dataset.staffPasswordToggle);
@@ -83,7 +147,7 @@ function finishAppLoading(){
 }
 async function loadReceptionUnits(){const d=await api("/api/reception/units");$("#reception-unit").innerHTML='<option value="">Selecione sua unidade</option>'+d.units.map(u=>'<option value="'+u.id+'">'+esc(u.name)+' · '+esc(u.municipality)+'</option>').join("");if(!d.units.length){$("#reception-appointments").innerHTML="";$("#reception-queue").innerHTML="";$("#reception-refresh").disabled=true;$("#reception-message").textContent="Nenhuma unidade está vinculada a este usuário. Solicite ao administrador o vínculo com a unidade correta.";return}$("#reception-refresh").disabled=false;if(d.units.length===1){$("#reception-unit").value=d.units[0].id;await loadReceptionData()}}
 async function loadReceptionData(){const unitId=$("#reception-unit").value;if(!unitId){$("#reception-appointments").innerHTML="";$("#reception-queue").innerHTML="";$("#reception-message").textContent="Selecione uma unidade para consultar a fila.";return}try{const [a,q]=await Promise.all([api("/api/reception/appointments?unitId="+encodeURIComponent(unitId)),api("/api/reception/queue?unitId="+encodeURIComponent(unitId))]);$("#reception-appointments").innerHTML=a.appointments.length?a.appointments.map(x=>'<article class="appointment-row"><b>'+esc(x.patient.name)+'</b><p>'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(x.doctor)+'</p><p>CPF: '+esc(x.patient.cpf)+' · Cartão SUS: '+esc(x.patient.susCard||"Não informado")+'</p><button class="button button-primary" type="button" data-reception-checkin="'+x.id+'">Confirmar chegada</button></article>').join(""):'<p class="muted">Não há agendamentos pendentes de chegada hoje.</p>';$("#reception-queue").innerHTML=q.queue.length?q.queue.map(x=>'<article class="appointment-row"><b>Senha '+String(x.queueNumber).padStart(3,"0")+' · '+esc(x.patient.name)+'</b><p>'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(x.doctor)+'</p><p>Status: '+(x.status==="CALLED"?"Chamado":"Aguardando")+'</p><button class="button button-outline" type="button" data-reception-status="'+x.id+'" data-status="'+(x.status==="CALLED"?"WAITING":"CALLED")+'">'+(x.status==="CALLED"?"Voltar para fila":"Chamar paciente")+'</button></article>').join(""):'<p class="muted">A fila ainda está vazia.</p>';$("#reception-message").textContent="Atendimento atualizado."}catch(e){$("#reception-message").textContent=e.message}}
-async function init(){try{const d=await api("/api/auth/me");currentUser=d.user;setAppLoadingRole(currentUser.role);if(currentUser.role==="PATIENT"){location.replace("/");return}$("#staff-identity").textContent=currentUser.name+" · "+currentUser.role;$("#staff-title").textContent="Olá, "+currentUser.name.split(" ")[0];$("#staff-description").textContent="Gerencie as tarefas autorizadas para seu perfil.";
+async function init(){try{setupSearchableSelects();const d=await api("/api/auth/me");currentUser=d.user;setAppLoadingRole(currentUser.role);if(currentUser.role==="PATIENT"){location.replace("/");return}$("#staff-identity").textContent=currentUser.name+" · "+currentUser.role;$("#staff-title").textContent="Olá, "+currentUser.name.split(" ")[0];$("#staff-description").textContent="Gerencie as tarefas autorizadas para seu perfil.";
 if(currentUser.role==="DOCTOR"){$("#doctor-area").hidden=false;await loadDoctorAppointments()}
 if(currentUser.role==="ADMIN"){
  $("#admin-area").hidden=false;
@@ -99,7 +163,35 @@ if(currentUser.role==="NURSE"){$("#vaccine-area").hidden=false;$("#admin-view-va
 if(["RECEPTIONIST","PHARMACIST","COORDINATOR"].includes(currentUser.role)){const area=$("#professional-area");if(area){area.hidden=false;$("#professional-area-title").textContent=({RECEPTIONIST:"Área da recepção",PHARMACIST:"Área da farmácia",COORDINATOR:"Coordenação da unidade"})[currentUser.role];$("#professional-area-description").textContent="Acesso limitado às unidades vinculadas ao seu perfil."}if(currentUser.role==="RECEPTIONIST"){await loadReceptionUnits();$("#reception-tools").hidden=false}}
 if(currentUser.role==="ADMIN"&&currentUser.twoFactorOn)$("#vaccine-area").hidden=false;
 }catch{location.replace("/?login=required")}finally{finishAppLoading()}}
-function showAdminView(target){document.querySelectorAll("#admin-area .admin-view, #admin-view-vaccines").forEach(v=>v.hidden=v.id!=="admin-view-"+target);if(target==="units")setTimeout(()=>{ensureUnitMap();if(unitMap)unitMap.invalidateSize()},80);document.querySelectorAll("[data-admin-target]").forEach(a=>{const active=a.dataset.adminTarget===target;a.classList.toggle("active",active);if(active)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});if(target==="periods")loadPeriodDoctors();if(target==="vaccines")loadCampaigns()}
+const adminQuickNavItems={
+ units:[["unit-management","Cadastro da unidade"],["unit-staff-assignment","Vincular equipe"],["unit-calendar-admin","Funcionamento e feriados"],["unit-assignment-form","Vincular médico"]],
+ staff:[["staff-form","Cadastrar profissional"],["staff-management","Profissionais cadastrados"]],
+ periods:[["period-form","Novo período"],["recurring-period-list","Repetições"],["period-list","Períodos cadastrados"]],
+ appointments:[["appointments-management","Agenda geral"]],
+ vaccines:[["vaccine-form","Cadastrar vacina"],["event-form","Cadastrar campanha"],["event-list-admin","Campanhas cadastradas"]],
+ security:[["twofa-management","Segurança e 2FA"]]
+};
+function renderAdminQuickNav(target){
+ const content=$("#admin-area .admin-content");
+ if(!content)return;
+ let nav=$("#admin-quick-nav");
+ if(!nav){nav=document.createElement("nav");nav.id="admin-quick-nav";nav.className="admin-quick-nav";nav.setAttribute("aria-label","Atalhos desta seção");content.insertBefore(nav,content.firstChild)}
+ nav.replaceChildren();
+ const items=(adminQuickNavItems[target]||[]).filter(([id])=>document.getElementById(id));
+ nav.hidden=!items.length;
+ for(const [id,label] of items){
+  const button=document.createElement("button");
+  button.type="button";button.className="admin-quick-link";button.textContent=label;
+  button.addEventListener("click",()=>{
+   const section=document.getElementById(id);
+   if(!section)return;
+   section.scrollIntoView({behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start"});
+   nav.querySelectorAll("button").forEach(item=>item.classList.toggle("active",item===button));
+  });
+  nav.append(button);
+ }
+}
+function showAdminView(target){document.querySelectorAll("#admin-area .admin-view, #admin-view-vaccines").forEach(v=>v.hidden=v.id!=="admin-view-"+target);renderAdminQuickNav(target);if(target==="units")setTimeout(()=>{ensureUnitMap();if(unitMap)unitMap.invalidateSize()},80);document.querySelectorAll("[data-admin-target]").forEach(a=>{const active=a.dataset.adminTarget===target;a.classList.toggle("active",active);if(active)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});if(target==="periods")loadPeriodDoctors();if(target==="vaccines")loadCampaigns()}
 const adminMenuToggle=$("#admin-menu-toggle"),adminSidebar=$("#admin-sidebar"),adminBackdrop=$("#admin-menu-backdrop");
 function closeAdminMenu({restoreFocus=true}={}){const wasOpen=adminSidebar?.classList.contains("open");adminSidebar?.classList.remove("open");adminBackdrop?.classList.remove("show");if(adminBackdrop)adminBackdrop.hidden=true;adminMenuToggle?.setAttribute("aria-expanded","false");if(adminMenuToggle){adminMenuToggle.innerHTML='<span aria-hidden="true">☰</span><span class="admin-menu-label">Menu</span>';adminMenuToggle.setAttribute("aria-label","Abrir menu administrativo");if(restoreFocus&&wasOpen)adminMenuToggle.focus()}}
 if(adminMenuToggle&&adminSidebar){adminMenuToggle.onclick=()=>{const open=!adminSidebar.classList.contains("open");if(open){adminSidebar.classList.add("open");adminBackdrop.hidden=false;requestAnimationFrame(()=>{adminBackdrop.classList.add("show");adminSidebar.querySelector("[data-admin-target]")?.focus()});adminMenuToggle.setAttribute("aria-expanded","true");adminMenuToggle.innerHTML='<span aria-hidden="true">×</span><span class="admin-menu-label">Fechar</span>';adminMenuToggle.setAttribute("aria-label","Fechar menu administrativo")}else closeAdminMenu()};adminBackdrop.onclick=()=>closeAdminMenu();adminSidebar.querySelectorAll("[data-admin-target]").forEach(link=>link.addEventListener("click",e=>{e.preventDefault();showAdminView(link.dataset.adminTarget);closeAdminMenu({restoreFocus:false});history.replaceState(null,"",link.getAttribute("href"))}));document.addEventListener("keydown",e=>{if(!adminSidebar.classList.contains("open"))return;if(e.key==="Escape"){e.preventDefault();closeAdminMenu();return}if(e.key==="Tab"){const focusable=[...adminSidebar.querySelectorAll('a[href],button:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter(el=>el.getClientRects().length);if(!focusable.length)return;const first=focusable[0],last=focusable[focusable.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}})}
