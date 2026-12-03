@@ -1761,3 +1761,34 @@ body.is-admin-layout .admin-user-logout:hover {
 .app-loading-caption{color:#81999c;font-size:11px;font-weight:600;letter-spacing:.04em}
 .app-loading-footer{position:absolute;bottom:clamp(22px,5vh,42px);color:#91a6a8;font-size:11px;letter-spacing:.04em}
 @media(prefers-reduced-motion:reduce){.app-loading-screen,.app-loading-track span{transition:none}}
+
+
+/* Atalhos fixos por seção: acesso direto aos processos sem procurar no fim da página */
+body.is-admin-layout .admin-quick-nav{
+ position:sticky;top:78px;z-index:30;display:flex;flex-wrap:wrap;align-items:center;gap:8px;
+ margin:0 0 2px;padding:10px 0;background:rgba(245,248,251,.96);
+ border-bottom:1px solid #dce7f0;backdrop-filter:blur(10px);
+}
+body.is-admin-layout .admin-quick-nav[hidden]{display:none!important}
+body.is-admin-layout .admin-quick-link{
+ flex:0 0 auto;min-height:38px;padding:8px 13px;border:1px solid #cbdde2;border-radius:10px;
+ background:#fff;color:#315767;font:700 12px/1.2 Arial,Helvetica,sans-serif;cursor:pointer;
+ transition:background .18s ease,border-color .18s ease,color .18s ease;
+}
+body.is-admin-layout .admin-quick-link:hover,
+body.is-admin-layout .admin-quick-link.active{
+ border-color:#078c86;background:#e5f5f2;color:#087c83;
+}
+body.is-admin-layout .admin-content [id]{scroll-margin-top:150px}
+@media(max-width:900px){
+ body.is-admin-layout .topbar{position:sticky;top:0;z-index:1000;background:rgba(255,255,255,.98)}
+ body.is-admin-layout .admin-quick-nav{
+  top:68px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:9px 0;
+  margin-right:-2px;scrollbar-width:thin;overscroll-behavior-x:contain;
+ }
+ body.is-admin-layout .admin-quick-link{white-space:nowrap}
+ body.is-admin-layout .admin-content [id]{scroll-margin-top:132px}
+}
+@media(prefers-reduced-motion:reduce){
+ body.is-admin-layout .admin-quick-link{transition:none}
+}
