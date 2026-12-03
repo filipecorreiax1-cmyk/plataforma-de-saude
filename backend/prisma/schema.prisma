@@ -11,6 +11,9 @@ enum Role {
   PATIENT
   DOCTOR
   NURSE
+  RECEPTIONIST
+  PHARMACIST
+  COORDINATOR
   ADMIN
 }
 
@@ -43,6 +46,7 @@ model User {
   doctorPeriodSchedules DoctorPeriodSchedule[]
   recurringPeriodSchedules DoctorRecurringPeriod[]
   doctorSpecialties DoctorSpecialty[]
+  unitAssignments HealthUnitStaff[]
 }
 
 model Appointment {
@@ -142,6 +146,7 @@ model HealthUnit {
   recurringPeriodSchedules DoctorRecurringPeriod[]
   operatingHours HealthUnitOperatingHour[]
   closures HealthUnitClosure[]
+  staffMembers HealthUnitStaff[]
   @@unique([name, municipality])
   @@index([municipality, active])
 }
@@ -241,4 +246,17 @@ model HealthUnitClosure {
   updatedAt    DateTime @updatedAt
   healthUnit   HealthUnit? @relation(fields: [healthUnitId], references: [id], onDelete: Cascade)
   @@index([date, healthUnitId])
+}
+
+
+model HealthUnitStaff {
+  id          String     @id @default(uuid())
+  healthUnitId String
+  userId      String
+  createdAt   DateTime   @default(now())
+  healthUnit  HealthUnit @relation(fields: [healthUnitId], references: [id], onDelete: Cascade)
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([healthUnitId, userId])
+  @@index([userId])
+  @@index([healthUnitId])
 }
