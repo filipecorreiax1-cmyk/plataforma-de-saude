@@ -11,7 +11,8 @@
     "db:migrate": "prisma migrate dev",
     "test": "node --test",
     "admin:create": "node backend/src/create-admin.js",
-    "postinstall": "prisma generate --schema=backend/prisma/schema.prisma",\n    "vercel-build": "prisma migrate deploy --schema=backend/prisma/schema.prisma && prisma generate --schema=backend/prisma/schema.prisma"
+    "postinstall": "prisma generate --schema=backend/prisma/schema.prisma",
+    "vercel-build": "prisma migrate deploy --schema=backend/prisma/schema.prisma && prisma generate --schema=backend/prisma/schema.prisma"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
