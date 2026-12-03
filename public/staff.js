@@ -57,7 +57,31 @@ function setupAdminUserCard(){
  card.append(avatar,copy,logout);footer.append(card);
 }
 
-async function init(){try{const d=await api("/api/auth/me");currentUser=d.user;if(currentUser.role==="PATIENT"){location.replace("/");return}$("#staff-identity").textContent=currentUser.name+" · "+currentUser.role;$("#staff-title").textContent="Olá, "+currentUser.name.split(" ")[0];$("#staff-description").textContent="Gerencie as tarefas autorizadas para seu perfil.";
+let appLoadingProgress=8,appLoadingTimer=null;
+function setAppLoadingRole(role){
+ const title=$("#app-loading-title"),subtitle=$("#app-loading-subtitle");
+ const areas={ADMIN:["Administração","Estamos preparando o painel administrativo."],DOCTOR:["Área do médico","Estamos carregando sua agenda e seus atendimentos."],NURSE:["Área da equipe","Estamos carregando as ferramentas da equipe de saúde."]};
+ const copy=areas[role]||["Área da equipe","Estamos carregando suas ferramentas de trabalho."];
+ if(title)title.textContent=copy[0];
+ if(subtitle)subtitle.textContent=copy[1];
+}
+function startAppLoading(){
+ const bar=$("#app-loading-progress");
+ if(bar)bar.style.width=appLoadingProgress+"%";
+ appLoadingTimer=setInterval(()=>{
+  appLoadingProgress=Math.min(92,appLoadingProgress+Math.max(0.35,(92-appLoadingProgress)*0.075));
+  if(bar)bar.style.width=appLoadingProgress+"%";
+ },110);
+}
+function finishAppLoading(){
+ if(appLoadingTimer)clearInterval(appLoadingTimer);
+ const screen=$("#app-loading-screen"),bar=$("#app-loading-progress");
+ if(!screen)return;
+ if(bar)bar.style.width="100%";
+ screen.classList.add("is-complete");
+ setTimeout(()=>{screen.classList.add("is-hidden");setTimeout(()=>screen.remove(),420)},220);
+}
+async function init(){try{const d=await api("/api/auth/me");currentUser=d.user;setAppLoadingRole(currentUser.role);if(currentUser.role==="PATIENT"){location.replace("/");return}$("#staff-identity").textContent=currentUser.name+" · "+currentUser.role;$("#staff-title").textContent="Olá, "+currentUser.name.split(" ")[0];$("#staff-description").textContent="Gerencie as tarefas autorizadas para seu perfil.";
 if(currentUser.role==="DOCTOR"){$("#doctor-area").hidden=false;await loadDoctorAppointments()}
 if(currentUser.role==="ADMIN"){
  $("#admin-area").hidden=false;
@@ -71,7 +95,7 @@ if(currentUser.role==="ADMIN"){
 }
 if(currentUser.role==="NURSE"){$("#vaccine-area").hidden=false;$("#admin-view-vaccines").hidden=false;await loadCampaigns()}
 if(currentUser.role==="ADMIN"&&currentUser.twoFactorOn)$("#vaccine-area").hidden=false;
-}catch{location.replace("/?login=required")}finally{$("#staff-loading")?.remove()}}
+}catch{location.replace("/?login=required")}finally{finishAppLoading()}}
 function showAdminView(target){document.querySelectorAll("#admin-area .admin-view, #admin-view-vaccines").forEach(v=>v.hidden=v.id!=="admin-view-"+target);if(target==="units")setTimeout(()=>{ensureUnitMap();if(unitMap)unitMap.invalidateSize()},80);document.querySelectorAll("[data-admin-target]").forEach(a=>{const active=a.dataset.adminTarget===target;a.classList.toggle("active",active);if(active)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});if(target==="periods")loadPeriodDoctors();if(target==="vaccines")loadCampaigns()}
 const adminMenuToggle=$("#admin-menu-toggle"),adminSidebar=$("#admin-sidebar"),adminBackdrop=$("#admin-menu-backdrop");
 function closeAdminMenu({restoreFocus=true}={}){const wasOpen=adminSidebar?.classList.contains("open");adminSidebar?.classList.remove("open");adminBackdrop?.classList.remove("show");if(adminBackdrop)adminBackdrop.hidden=true;adminMenuToggle?.setAttribute("aria-expanded","false");if(adminMenuToggle){adminMenuToggle.innerHTML='<span aria-hidden="true">☰</span><span class="admin-menu-label">Menu</span>';adminMenuToggle.setAttribute("aria-label","Abrir menu administrativo");if(restoreFocus&&wasOpen)adminMenuToggle.focus()}}
