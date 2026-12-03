@@ -24,6 +24,11 @@ enum AppointmentStatus {
   NO_SHOW
 }
 
+enum ReceptionStatus {
+  WAITING
+  CALLED
+}
+
 model User {
   id              String        @id @default(uuid())
   name            String
@@ -47,6 +52,7 @@ model User {
   recurringPeriodSchedules DoctorRecurringPeriod[]
   doctorSpecialties DoctorSpecialty[]
   unitAssignments HealthUnitStaff[]
+  receptionCheckIns ReceptionCheckIn[] @relation("ReceptionCheckIns")
 }
 
 model Appointment {
@@ -63,6 +69,7 @@ model Appointment {
   periodSchedule DoctorPeriodSchedule? @relation(fields: [periodScheduleId], references: [id], onDelete: SetNull)
   slotId      String?       @unique
   slot        ScheduleSlot? @relation(fields: [slotId], references: [id])
+  receptionCheckIn ReceptionCheckIn?
   patient     User              @relation("PatientAppointments", fields: [patientId], references: [id])
   doctor      User              @relation("DoctorAppointments", fields: [doctorId], references: [id])
   @@index([doctorId, startsAt])
@@ -147,6 +154,7 @@ model HealthUnit {
   operatingHours HealthUnitOperatingHour[]
   closures HealthUnitClosure[]
   staffMembers HealthUnitStaff[]
+  receptionCheckIns ReceptionCheckIn[]
   @@unique([name, municipality])
   @@index([municipality, active])
 }
@@ -259,4 +267,21 @@ model HealthUnitStaff {
   @@unique([healthUnitId, userId])
   @@index([userId])
   @@index([healthUnitId])
+}
+
+
+model ReceptionCheckIn {
+  id             String          @id @default(uuid())
+  appointmentId  String          @unique
+  healthUnitId   String
+  serviceDate    DateTime        @db.Date
+  queueNumber    Int
+  status         ReceptionStatus @default(WAITING)
+  checkedInAt    DateTime        @default(now())
+  checkedInById  String
+  appointment    Appointment     @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  healthUnit     HealthUnit      @relation(fields: [healthUnitId], references: [id], onDelete: Cascade)
+  checkedInBy    User            @relation("ReceptionCheckIns", fields: [checkedInById], references: [id])
+  @@unique([healthUnitId, serviceDate, queueNumber])
+  @@index([healthUnitId, serviceDate, status])
 }
