@@ -153,6 +153,57 @@ function escapeHtml(value) {
   })[character]);
 }
 
+/* Pesquisa para seleção de unidades, especialidades e profissionais no agendamento. */
+(function setupCitizenSearchableSelects(){
+ const fields={
+  "unit-select":"Pesquisar unidade de saúde...",
+  "schedule-unit":"Pesquisar unidade de saúde...",
+  "schedule-specialty":"Pesquisar especialidade...",
+  "doctor":"Pesquisar profissional..."
+ };
+ let sequence=0;
+ for(const [id,placeholder] of Object.entries(fields)){
+  document.querySelectorAll('select[id="'+id+'"]').forEach(select=>{
+   if(select.dataset.searchableReady==="true")return;
+   const wrapper=document.createElement("span");
+   wrapper.className="searchable-select";
+   const search=document.createElement("input");
+   search.type="search";search.className="searchable-select-input";
+   search.placeholder=placeholder;search.autocomplete="off";
+   search.setAttribute("aria-label",placeholder.replace(/\.\.\.$/,""));
+   const status=document.createElement("small");
+   status.className="searchable-select-status muted";
+   status.id="citizen-search-status-"+(++sequence);
+   status.setAttribute("aria-live","polite");
+   search.setAttribute("aria-describedby",status.id);
+   select.parentNode.insertBefore(wrapper,select);
+   wrapper.append(search,select,status);
+   select.dataset.searchableReady="true";
+   const filter=()=>{
+    const term=search.value.trim().normalize("NFD").replace(/\p{Diacritic}/gu,"").toLocaleLowerCase("pt-BR");
+    const options=[...select.options];
+    const available=options.filter(option=>option.value!==""&&!option.disabled);
+    const enabled=available.length>=6;
+    search.hidden=!enabled;
+    if(!enabled&&search.value){search.value="";return filter()}
+    let count=0;
+    for(const option of options){
+     if(option.value===""||option.disabled||option.selected){option.hidden=false;continue}
+     const label=option.textContent.trim().normalize("NFD").replace(/\p{Diacritic}/gu,"").toLocaleLowerCase("pt-BR");
+     const visible=!term||label.includes(term);option.hidden=!visible;if(visible)count++;
+    }
+    status.textContent=term&&count===0?"Nenhuma opção encontrada.":term?"Opções filtradas. Selecione uma opção.":"Digite para filtrar as opções.";
+    status.hidden=!enabled;
+   };
+   search.addEventListener("input",filter);
+   select.addEventListener("change",()=>{search.value="";filter()});
+   new MutationObserver(filter).observe(select,{childList:true,subtree:true,attributes:true,attributeFilter:["disabled"]});
+   select.form?.addEventListener("reset",()=>setTimeout(()=>{search.value="";filter()},0));
+   filter();
+  });
+ }
+})();
+
 document.querySelectorAll("[data-close]").forEach((button) => {
   button.addEventListener("click", () => button.closest("dialog").close());
 });
