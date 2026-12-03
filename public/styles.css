@@ -1264,3 +1264,13 @@ input:focus, select:focus, .staff-form textarea:focus {
     display: none;
   }
 }
+
+@media (min-width: 901px) {
+  body.is-admin-layout .topbar::before {
+    content: "Saúde Perto  |  Administração";
+    margin-right: auto;
+    color: #244850;
+    font-size: 15px;
+    font-weight: 700;
+  }
+}
