@@ -1119,3 +1119,148 @@ input:focus, select:focus, .staff-form textarea:focus {
 .pwa-help-instructions{font-size:14px;line-height:1.65;color:#405d63}
 .pwa-help-instructions p{margin:7px 0}
 @media(max-width:520px){.pwa-install-banner{grid-template-columns:42px minmax(0,1fr);gap:9px;padding:12px;bottom:12px}.pwa-install-icon{width:40px;height:40px}.pwa-install-copy strong{font-size:12px}.pwa-install-copy span{font-size:10px}.pwa-install-actions{grid-column:1/-1;display:grid;grid-template-columns:1fr auto;gap:7px}.pwa-install-actions .button{width:100%}.pwa-dismiss{padding:10px}}
+
+
+/* Painel administrativo: menu fixo e perfil no rodape em telas grandes */
+@media (min-width: 901px) {
+  body.is-admin-layout .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+    margin-left: 280px;
+    width: calc(100% - 280px);
+    min-height: 76px;
+    padding: 12px 28px;
+    justify-content: flex-end;
+  }
+  body.is-admin-layout .topbar > .brand,
+  body.is-admin-layout .topbar > .top-actions {
+    display: none !important;
+  }
+  body.is-admin-layout .staff-main {
+    width: calc(100% - 280px);
+    max-width: none;
+    margin: 0 0 0 280px;
+    padding: 28px 30px 48px;
+  }
+  body.is-admin-layout #admin-area.admin-shell {
+    display: block;
+    min-width: 0;
+  }
+  body.is-admin-layout .admin-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 1001;
+    display: flex;
+    flex-direction: column;
+    width: 280px;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    overflow: hidden;
+    box-sizing: border-box;
+    border: 0;
+    border-right: 1px solid #dfeae8;
+    border-radius: 0;
+    padding: 20px 15px 14px;
+    box-shadow: 5px 0 22px rgba(22,57,67,.055);
+    transform: none !important;
+    visibility: visible !important;
+  }
+  body.is-admin-layout .admin-sidebar-heading {
+    flex: 0 0 auto;
+    padding: 6px 10px 20px;
+    border-bottom: 1px solid #e8efed;
+  }
+  body.is-admin-layout .admin-sidebar-nav {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 12px 0;
+  }
+  body.is-admin-layout .admin-sidebar-footer {
+    flex: 0 0 auto;
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid #e8efed;
+  }
+  body.is-admin-layout .admin-sidebar-footer > small {
+    display: none;
+  }
+  body.is-admin-layout .admin-user-card {
+    display: grid;
+    grid-template-columns: 42px minmax(0,1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 10px;
+    border: 1px solid #dce8e5;
+    border-radius: 13px;
+    background: #fff;
+    box-shadow: 0 4px 12px rgba(22,57,67,.07);
+  }
+  body.is-admin-layout .admin-user-avatar {
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    background: linear-gradient(145deg,#d8f1ec,#e4f4fb);
+    color: #087f80;
+    font-size: 14px;
+    font-weight: 800;
+  }
+  body.is-admin-layout .admin-user-copy {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+  }
+  body.is-admin-layout .admin-user-copy strong {
+    overflow: hidden;
+    color: #183d46;
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  body.is-admin-layout .admin-user-copy span {
+    color: #82949a;
+    font-size: 11px;
+  }
+  body.is-admin-layout .admin-user-logout {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: #315d67;
+    font-size: 0;
+  }
+  body.is-admin-layout .admin-user-logout:hover {
+    background: #edf6f4;
+  }
+  body.is-admin-layout .admin-user-logout::after {
+    content: "↪";
+    font-size: 22px;
+    line-height: 1;
+  }
+  body.is-admin-layout .admin-menu-toggle,
+  body.is-admin-layout .admin-menu-backdrop {
+    display: none !important;
+  }
+  body.is-admin-layout .admin-page-title {
+    margin: 0 0 18px;
+  }
+  body.is-admin-layout .admin-content {
+    width: 100%;
+  }
+}
+@media (max-width: 900px) {
+  body.is-admin-layout .admin-user-card {
+    display: none;
+  }
+}
