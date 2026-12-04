@@ -136,10 +136,17 @@ loadClosures();
 $("#unit-list").querySelectorAll("[data-unit-toggle]").forEach(b=>b.onclick=async()=>{const activating=b.dataset.active!=="true",unit=adminUnits.find(x=>x.id===b.dataset.unitToggle);if(!confirm("Deseja "+(activating?"ativar ":"desativar ")+(unit?.name||"esta unidade")+"? "+(activating?"Confira os dados e os vínculos antes de disponibilizar a unidade.":"Novos agendamentos serão bloqueados. Consultas já marcadas e histórico serão preservados.")))return;try{const result=await api("/api/admin/units/"+b.dataset.unitToggle,{method:"PATCH",body:JSON.stringify({active:activating})});toast(result.message);await loadUnits()}catch(e){toast(e.message)}});$("#unit-list").querySelectorAll("[data-unassign-unit]").forEach(b=>b.onclick=async()=>{const unit=adminUnits.find(x=>x.id===b.dataset.unassignUnit),doctor=unit?.doctors.find(x=>x.id===b.dataset.unassignDoctor);if(!confirm("Remover "+(doctor?.name||"este médico")+" apenas da unidade "+(unit?.name||"selecionada")+"? As consultas já marcadas serão preservadas."))return;try{const result=await api("/api/admin/units/"+b.dataset.unassignUnit+"/doctors/"+b.dataset.unassignDoctor,{method:"DELETE"});toast(result.message);await loadUnits()}catch(e){toast(e.message)}})}
 
 const weekdayLabels=[[1,"Segunda-feira"],[2,"Terça-feira"],[3,"Quarta-feira"],[4,"Quinta-feira"],[5,"Sexta-feira"],[6,"Sábado"],[0,"Domingo"]];
+function syncUnitHourInputs(dayCard){
+ dayCard.querySelectorAll(".unit-hour-row").forEach(row=>{
+  const enabled=row.querySelector("[data-active]").checked;
+  row.querySelectorAll("[data-start],[data-end]").forEach(input=>{input.disabled=!enabled;input.required=enabled});
+ });
+}
 function renderUnitHours(hours){
  const byKey=new Map(hours.map(h=>[h.weekday+"-"+h.period,h]));
  const periods=[{key:"MORNING",label:"Manhã",start:"07:00",end:"12:00"},{key:"AFTERNOON",label:"Tarde",start:"13:00",end:"17:00"}];
- $("#unit-hours-grid").innerHTML=weekdayLabels.map(([day,label])=>'<fieldset class="unit-hours-day"><legend>'+label+'</legend>'+periods.map(p=>{const h=byKey.get(day+"-"+p.key),enabledDefault=day>=1&&day<=5;return '<div class="unit-hour-row" data-weekday="'+day+'" data-period="'+p.key+'"><label class="unit-hour-enabled"><input type="checkbox" data-active '+(h?(h.active?'checked':''):(enabledDefault?'checked':''))+'> '+p.label+'</label><label>Início<input type="time" data-start value="'+(h?.startsAtTime||p.start)+'" required></label><label>Fim<input type="time" data-end value="'+(h?.endsAtTime||p.end)+'" required></label></div>'}).join("")+'</fieldset>').join("");
+ $("#unit-hours-grid").innerHTML=weekdayLabels.map(([day,label])=>'<fieldset class="unit-hours-day" data-day-card="'+day+'"><legend>'+label+'</legend>'+periods.map(p=>{const h=byKey.get(day+"-"+p.key),enabledDefault=day>=1&&day<=5;return '<div class="unit-hour-row" data-weekday="'+day+'" data-period="'+p.key+'"><label class="unit-hour-enabled"><input type="checkbox" data-active '+(h?(h.active?'checked':''):(enabledDefault?'checked':''))+'> '+p.label+'</label><label>Início<input type="time" data-start value="'+(h?.startsAtTime||p.start)+'" required></label><label>Fim<input type="time" data-end value="'+(h?.endsAtTime||p.end)+'" required></label></div>'}).join("")+'<div class="unit-hours-copy"><label>Copiar horários para<select data-copy-target aria-label="Dia que receberá os horários"><option value="">Escolha um dia</option>'+weekdayLabels.filter(([target])=>target!==day).map(([target,targetLabel])=>'<option value="'+target+'">'+targetLabel+'</option>').join("")+'</select></label><button class="button button-outline button-small" type="button" data-copy-day="'+day+'">Copiar</button></div></fieldset>').join("");
+ $("#unit-hours-grid").querySelectorAll("[data-day-card]").forEach(syncUnitHourInputs);
 }
 async function loadUnitHours(){
  const id=$("#unit-hours-unit").value;if(!id){$("#unit-hours-grid").innerHTML="";return}
@@ -153,6 +160,28 @@ async function loadClosures(){
  catch(e){list.innerHTML='<p class="form-error">'+esc(e.message)+'</p>'}
 }
 $("#unit-hours-unit").addEventListener("change",loadUnitHours);
+$("#unit-hours-grid").addEventListener("change",e=>{
+ const row=e.target.closest(".unit-hour-row");
+ if(row&&e.target.matches("[data-active]"))syncUnitHourInputs(row.closest("[data-day-card]"));
+});
+$("#unit-hours-grid").addEventListener("click",e=>{
+ const button=e.target.closest("[data-copy-day]");
+ if(!button)return;
+ const sourceDay=button.dataset.copyDay,card=button.closest("[data-day-card]"),targetSelect=card.querySelector("[data-copy-target]"),targetDay=targetSelect.value;
+ if(!targetDay){$("#unit-hours-message").textContent="Escolha o dia que receberá os horários.";return}
+ const targetCard=$("#unit-hours-grid").querySelector('[data-day-card="'+targetDay+'"]');
+ if(!targetCard)return;
+ card.querySelectorAll(".unit-hour-row").forEach(source=>{
+  const target=targetCard.querySelector('.unit-hour-row[data-period="'+source.dataset.period+'"]');
+  if(!target)return;
+  target.querySelector("[data-active]").checked=source.querySelector("[data-active]").checked;
+  target.querySelector("[data-start]").value=source.querySelector("[data-start]").value;
+  target.querySelector("[data-end]").value=source.querySelector("[data-end]").value;
+ });
+ syncUnitHourInputs(targetCard);
+ $("#unit-hours-message").textContent="Horários de "+(weekdayLabels.find(([day])=>day===Number(sourceDay))?.[1]||"origem")+" copiados para "+(weekdayLabels.find(([day])=>day===Number(targetDay))?.[1]||"o dia selecionado")+". Ainda é necessário salvar o funcionamento da unidade.";
+ targetSelect.value="";
+});
 $("#unit-hours-form").onsubmit=async e=>{
  e.preventDefault();const unitId=$("#unit-hours-unit").value;if(!unitId)return;
  try{const hours=[...$("#unit-hours-grid").querySelectorAll(".unit-hour-row")].map(row=>({weekday:Number(row.dataset.weekday),period:row.dataset.period,active:row.querySelector("[data-active]").checked,startsAtTime:row.querySelector("[data-start]").value,endsAtTime:row.querySelector("[data-end]").value}));
