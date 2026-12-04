@@ -83,7 +83,7 @@ async function materializeRecurringPeriods(unitId){
   await tx.$queryRaw`SELECT "id" FROM "HealthUnit" WHERE "id"=${unitId} FOR UPDATE`;
   const unit=await tx.healthUnit.findFirst({where:{id:unitId,active:true},select:{id:true,municipality:true}});
   if(!unit)return;
-  const rules=await tx.doctorRecurringPeriod.findMany({where:{healthUnitId:unitId,active:true,validFrom:{lte:lastDate},OR:[{validUntil:null},{validUntil:{gte:firstDate}}],doctor:{is:{active:true,twoFactorOn:true,twoFactorSecret:{not:null}}},healthUnit:{is:{active:true}},period:{in:["MORNING","AFTERNOON"]}}});
+  const rules=await tx.doctorRecurringPeriod.findMany({where:{healthUnitId:unitId,active:true,validFrom:{lte:lastDate},OR:[{validUntil:null},{validUntil:{gte:firstDate}}],doctor:{is:{active:true,twoFactorOn:true,twoFactorSecret:{not:null}}},healthUnit:{is:{active:true}},period:{in:["MORNING","AFTERNOON"]}},orderBy:[{updatedAt:"asc"},{createdAt:"asc"},{id:"asc"}]});
   if(!rules.length)return;
   const weekdays=[...new Set(serviceDates.map(date=>new Date(date+"T00:00:00.000Z").getUTCDay()))];
   const [hours,closures]=await Promise.all([
@@ -93,7 +93,11 @@ async function materializeRecurringPeriods(unitId){
   const hoursByKey=new Map(hours.map(hour=>[hour.weekday+"-"+hour.period,hour]));
   const closedDates=new Set(closures.map(closure=>closure.date.toISOString().slice(0,10)));
   const now=new Date();
-  const schedules=[];
+  // A unique key allows only one period per doctor/unit/date/shift. If a recurring
+  // rule changes, createMany(skipDuplicates) leaves the old generated row untouched.
+  // Reconcile generated rows in place, but never rewrite a period with booked patients
+  // or an active manually-published period.
+  const desired=new Map();
   for(const rule of rules){
    for(const date of serviceDates){
     const day=new Date(date+"T00:00:00.000Z");
@@ -104,10 +108,25 @@ async function materializeRecurringPeriods(unitId){
     if(startsAt<=now||localTime(startsAt)>=localTime(endsAt))continue;
     const hour=hoursByKey.get(day.getUTCDay()+"-"+rule.period);
     if(!hour||localTime(startsAt)<hour.startsAtTime||localTime(endsAt)>hour.endsAtTime)continue;
-    schedules.push({doctorId:rule.doctorId,healthUnitId:unitId,date:day,period:rule.period,startsAt,endsAt,specialty:rule.specialty,capacity:rule.capacity,active:true,recurringPeriodId:rule.id});
+    const key=rule.doctorId+"-"+date+"-"+rule.period;
+    // Ordered rules make the most recently changed valid rule the deterministic winner.
+    desired.set(key,{doctorId:rule.doctorId,healthUnitId:unitId,date:day,period:rule.period,startsAt,endsAt,specialty:rule.specialty,capacity:rule.capacity,active:true,recurringPeriodId:rule.id});
    }
   }
-  if(schedules.length)await tx.doctorPeriodSchedule.createMany({data:schedules,skipDuplicates:true});
+  for(const data of desired.values()){
+   const unique={doctorId_healthUnitId_date_period:{doctorId:data.doctorId,healthUnitId:data.healthUnitId,date:data.date,period:data.period}};
+   const existing=await tx.doctorPeriodSchedule.findUnique({where:unique,include:{appointments:{where:{status:"SCHEDULED"},select:{id:true}}}});
+   if(!existing){
+    await tx.doctorPeriodSchedule.create({data});
+    continue;
+   }
+   if(existing.appointments.length)continue;
+   if(existing.active&&existing.recurringPeriodId===null)continue;
+   await tx.doctorPeriodSchedule.update({where:{id:existing.id},data:{
+    startsAt:data.startsAt,endsAt:data.endsAt,specialty:data.specialty,capacity:data.capacity,
+    active:true,recurringPeriodId:data.recurringPeriodId
+   }});
+  }
  },{maxWait:10000,timeout:15000});
 }
 app.get("/api/period-schedules",async(req,res)=>{
