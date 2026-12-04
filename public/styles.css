@@ -1942,3 +1942,42 @@ body.is-admin-layout .admin-user-logout:hover {
 .staff-portal .admin-sidebar-nav .admin-nav-home:hover{color:#fff;background:rgba(80,185,177,.13)}
 .staff-portal .admin-sidebar-nav .admin-nav-home.active{color:#123b4b;background:linear-gradient(110deg,#65c9c0,#72c9f3)}
 .staff-portal .admin-sidebar-nav .admin-nav-home.active>span{color:#123b4b}
+
+
+/* Menu administrativo: expansão simples, sem cartão ou seta */
+.staff-portal .admin-nav-dropdown,
+.staff-portal .admin-nav-dropdown[open]{
+  background:transparent!important;
+  border:0!important;
+  box-shadow:none!important;
+}
+.staff-portal .admin-nav-dropdown>summary{
+  justify-content:flex-start;
+  background:transparent!important;
+  border:0!important;
+  box-shadow:none!important;
+  padding-left:11px;
+}
+.staff-portal .admin-nav-dropdown[open]>summary{
+  color:#fff;
+}
+.staff-portal .admin-nav-dropdown>summary:hover,
+.staff-portal .admin-nav-dropdown>summary:focus-visible{
+  background:rgba(80,185,177,.08)!important;
+}
+.staff-portal .admin-nav-submenu{
+  margin-left:11px;
+  padding:2px 0 5px 12px;
+  border-left:1px solid rgba(183,208,216,.22);
+  background:transparent!important;
+}
+.staff-portal .admin-nav-submenu a{
+  background:transparent!important;
+  box-shadow:none!important;
+}
+.staff-portal .admin-nav-submenu a.active{
+  color:#fff;
+  background:rgba(80,185,177,.14)!important;
+  box-shadow:inset 2px 0 #65c9c0!important;
+}
+.staff-portal .admin-nav-chevron{display:none!important}
