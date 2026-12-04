@@ -1884,3 +1884,24 @@ body.is-admin-layout .admin-user-logout:hover {
 @media(prefers-reduced-motion:reduce) {
   .staff-portal .admin-sidebar-nav a, .staff-portal .button { transition:none!important; }
 }
+
+
+/* Menu administrativo por categorias expansíveis */
+.admin-sidebar-nav{display:flex;flex-direction:column;gap:7px}
+.admin-nav-dropdown{border:1px solid transparent;border-radius:12px;overflow:hidden}
+.admin-nav-dropdown[open]{background:#f8fbfa;border-color:#e7efed}
+.admin-nav-dropdown>summary{list-style:none;display:flex;align-items:center;gap:11px;min-height:46px;padding:11px 12px;border-radius:11px;color:#35545d;font-size:13px;font-weight:750;cursor:pointer;user-select:none;transition:background .18s ease,color .18s ease}
+.admin-nav-dropdown>summary::-webkit-details-marker{display:none}
+.admin-nav-dropdown>summary:hover,.admin-nav-dropdown>summary:focus-visible{background:#edf6f4;color:#08777b;outline:none}
+.admin-nav-summary-icon{display:inline-grid;place-items:center;width:21px;height:21px;flex:0 0 21px;color:#438287;font-size:17px}
+.admin-nav-chevron{margin-left:auto;color:#789095;font-size:18px;transition:transform .2s ease}
+.admin-nav-dropdown[open]>.admin-nav-chevron{transform:rotate(180deg)}
+.admin-nav-dropdown[open]>summary .admin-nav-chevron{transform:rotate(180deg)}
+.admin-nav-submenu{display:grid;gap:4px;padding:2px 8px 9px 35px}
+.admin-nav-submenu a{display:flex;align-items:center;gap:9px;min-height:39px;padding:9px 10px;border-radius:9px;color:#61777d;text-decoration:none;font-size:12px;font-weight:650;transition:background .18s ease,color .18s ease}
+.admin-nav-submenu a span:first-child{display:inline-grid;place-items:center;width:18px;height:18px;flex:0 0 18px;color:#679195;font-size:14px}
+.admin-nav-submenu a:hover{background:#edf6f4;color:#08777b}
+.admin-nav-submenu a.active{background:#e2f1ed;color:#08777b;box-shadow:inset 3px 0 #0a8b87}
+.admin-nav-dropdown>summary:focus-visible,.admin-nav-submenu a:focus-visible{outline:3px solid #f2bd55;outline-offset:2px}
+@media(max-width:900px){.admin-sidebar-nav{display:flex;flex-direction:column;gap:7px}.admin-nav-dropdown>summary{min-height:48px}.admin-nav-submenu a{min-height:43px}}
+@media(prefers-reduced-motion:reduce){.admin-nav-dropdown>summary,.admin-nav-chevron,.admin-nav-submenu a{transition:none}}
