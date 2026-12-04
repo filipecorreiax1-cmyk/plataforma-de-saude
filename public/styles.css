@@ -1761,3 +1761,126 @@ body.is-admin-layout .admin-user-logout:hover {
 .app-loading-caption{color:#81999c;font-size:11px;font-weight:600;letter-spacing:.04em}
 .app-loading-footer{position:absolute;bottom:clamp(22px,5vh,42px);color:#91a6a8;font-size:11px;letter-spacing:.04em}
 @media(prefers-reduced-motion:reduce){.app-loading-screen,.app-loading-track span{transition:none}}
+
+
+/* Identidade visual exclusiva das áreas profissionais — Saúde Perto */
+.staff-portal {
+  --staff-teal: #50b9b1;
+  --staff-blue: #36adf0;
+  --staff-navy: #183b4e;
+  --staff-deep: #123443;
+  --staff-pale: #edf8f8;
+  min-height: 100vh;
+  background: #f4f8fb;
+}
+.staff-portal .topbar {
+  min-height: 76px;
+  padding: 10px clamp(18px, 4vw, 52px);
+  background: #fff;
+  border-bottom: 1px solid #dcebed;
+  box-shadow: 0 5px 22px rgba(24,59,78,.055);
+}
+.staff-portal .brand { gap: 12px; color: var(--staff-navy); font-weight: 800; }
+.staff-portal .brand-mark {
+  display: grid; place-items: center; width: 48px; height: 48px;
+  border-radius: 14px; background: linear-gradient(145deg,#e7f8f5,#e9f5fd);
+  box-shadow: inset 0 0 0 1px rgba(54,173,240,.12);
+}
+.staff-portal .brand-mark img { display:block; width:39px; height:39px; object-fit:contain; }
+.staff-portal .brand small { color:#718b96; font-size:11px; font-weight:600; }
+.staff-portal .top-actions { gap:12px; }
+.staff-portal #staff-identity { color:#55717e; font-size:13px; font-weight:700; }
+.staff-portal .button-primary {
+  color:#fff; background:linear-gradient(120deg,var(--staff-teal),var(--staff-blue));
+  border:0; box-shadow:0 7px 18px rgba(54,173,240,.17);
+}
+.staff-portal .button-primary:hover { background:linear-gradient(120deg,#3da9a1,#2599dc); }
+.staff-portal .button-outline {
+  color:var(--staff-navy); border:1px solid #c7dfe6; background:#fff;
+}
+.staff-portal .button-outline:hover { color:#147e91; border-color:var(--staff-teal); background:#f0fbfb; }
+.staff-portal .staff-main { max-width: none; width:min(1500px,100%); padding:34px clamp(16px,3vw,42px) 64px; }
+.staff-portal .staff-welcome {
+  position:relative; overflow:hidden; padding:30px 34px;
+  background:linear-gradient(115deg,#e8f7f5 0%,#edf7fc 58%,#f5fbff 100%);
+  border:1px solid #d8ebef; border-radius:20px;
+  box-shadow:0 10px 28px rgba(24,59,78,.045);
+}
+.staff-portal .staff-welcome:after {
+  content:""; position:absolute; width:190px; height:190px; right:5%; top:-115px;
+  border:1px solid rgba(54,173,240,.18); border-radius:50%;
+  box-shadow:0 0 0 25px rgba(80,185,177,.055),0 0 0 52px rgba(54,173,240,.035);
+  pointer-events:none;
+}
+.staff-portal .eyebrow { color:#258f91; }
+.staff-portal .staff-welcome h1 { color:var(--staff-navy); letter-spacing:-.7px; }
+.staff-portal .staff-welcome p { color:#607b88; }
+.staff-portal .staff-section h2 { color:var(--staff-navy); }
+.staff-portal .staff-form, .staff-portal .appointment-row {
+  background:#fff; border:1px solid #e0ebef; border-radius:16px;
+  box-shadow:0 8px 24px rgba(24,59,78,.045);
+}
+.staff-portal .staff-form { padding:24px; }
+.staff-portal .staff-form h3 { color:var(--staff-navy); }
+.staff-portal .staff-form label { color:#385767; }
+.staff-portal input:focus, .staff-portal select:focus,
+.staff-portal .staff-form textarea:focus {
+  border-color:var(--staff-teal); box-shadow:0 0 0 4px rgba(80,185,177,.13); outline:none;
+}
+.staff-portal .admin-page-title {
+  color:var(--staff-navy); border-bottom-color:#dcebed;
+}
+.staff-portal .admin-sidebar {
+  background:linear-gradient(180deg,#183b4e 0%,#123443 100%);
+  border:1px solid #244e60; border-radius:18px; color:#fff;
+  box-shadow:0 16px 36px rgba(18,52,67,.17);
+}
+.staff-portal .admin-sidebar-heading { border-bottom-color:rgba(255,255,255,.15); }
+.staff-portal .admin-sidebar-heading .brand-mark {
+  width:46px; height:46px; background:#fff; border-radius:14px;
+}
+.staff-portal .admin-sidebar-heading .brand-mark img { width:39px; height:39px; }
+.staff-portal .admin-sidebar-heading b { color:#fff; font-size:14px; }
+.staff-portal .admin-sidebar-heading small { color:#b7d0d8; }
+.staff-portal .admin-nav-group { color:#8fb2bf; }
+.staff-portal .admin-sidebar-nav a {
+  color:#d7e7ec; border:1px solid transparent; border-radius:11px;
+}
+.staff-portal .admin-sidebar-nav a span { color:#70d0ca; }
+.staff-portal .admin-sidebar-nav a:hover {
+  color:#fff; background:rgba(80,185,177,.13); border-color:rgba(80,185,177,.17);
+}
+.staff-portal .admin-sidebar-nav a.active {
+  color:#123b4b; background:linear-gradient(110deg,#65c9c0,#72c9f3);
+  border-color:transparent; box-shadow:0 6px 16px rgba(0,0,0,.12);
+}
+.staff-portal .admin-sidebar-nav a.active span { color:#123b4b; }
+.staff-portal .admin-sidebar-footer { color:#a9c6cf; border-top-color:rgba(255,255,255,.15); }
+.staff-portal .admin-menu-toggle {
+  color:#fff; border:0; background:linear-gradient(110deg,var(--staff-teal),var(--staff-blue));
+  box-shadow:0 6px 16px rgba(54,173,240,.17);
+}
+.staff-portal .app-loading-screen {
+  background:radial-gradient(ellipse at 50% 38%,#f0fbfa 0%,#e6f5f7 48%,#f4f9fc 100%);
+}
+.staff-portal .app-loading-brand .brand-mark {
+  background:#fff; box-shadow:0 7px 18px rgba(24,59,78,.10);
+}
+.staff-portal .app-loading-brand .brand-mark img { width:38px; height:38px; object-fit:contain; }
+.staff-portal .app-loading-eyebrow { color:#278f98; }
+.staff-portal .app-loading-track { background:#d8ebee; }
+.staff-portal .app-loading-track span { background:linear-gradient(90deg,var(--staff-teal),var(--staff-blue)); }
+@media(max-width:760px) {
+  .staff-portal .topbar { min-height:68px; padding:9px 14px; }
+  .staff-portal .brand-mark { width:42px; height:42px; }
+  .staff-portal .brand-mark img { width:35px; height:35px; }
+  .staff-portal .top-actions { gap:7px; }
+  .staff-portal #staff-identity { max-width:42vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; }
+  .staff-portal .staff-main { padding:22px 14px 44px; }
+  .staff-portal .staff-welcome { padding:22px 20px; border-radius:16px; }
+  .staff-portal .staff-form { padding:17px; }
+  .staff-portal .admin-sidebar-heading .brand-mark { width:46px; height:46px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .staff-portal .admin-sidebar-nav a, .staff-portal .button { transition:none!important; }
+}
