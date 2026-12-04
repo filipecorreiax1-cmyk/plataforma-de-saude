@@ -113,9 +113,14 @@ async function materializeRecurringPeriods(unitId){
     desired.set(key,{doctorId:rule.doctorId,healthUnitId:unitId,date:day,period:rule.period,startsAt,endsAt,specialty:rule.specialty,capacity:rule.capacity,active:true,recurringPeriodId:rule.id});
    }
   }
-  for(const data of desired.values()){
-   const unique={doctorId_healthUnitId_date_period:{doctorId:data.doctorId,healthUnitId:data.healthUnitId,date:data.date,period:data.period}};
-   const existing=await tx.doctorPeriodSchedule.findUnique({where:unique,include:{appointments:{where:{status:"SCHEDULED"},select:{id:true}}}});
+  const doctorIds=[...new Set([...desired.values()].map(item=>item.doctorId))];
+  const existingRows=doctorIds.length?await tx.doctorPeriodSchedule.findMany({
+   where:{healthUnitId:unitId,doctorId:{in:doctorIds},date:{in:serviceDates.map(value=>new Date(value+"T00:00:00.000Z"))},period:{in:["MORNING","AFTERNOON"]}},
+   include:{appointments:{where:{status:"SCHEDULED"},select:{id:true}}}
+  }):[];
+  const existingByKey=new Map(existingRows.map(item=>[item.doctorId+"-"+item.date.toISOString().slice(0,10)+"-"+item.period,item]));
+  for(const [key,data] of desired){
+   const existing=existingByKey.get(key);
    if(!existing){
     await tx.doctorPeriodSchedule.create({data});
     continue;
