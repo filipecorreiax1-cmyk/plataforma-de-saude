@@ -105,7 +105,7 @@ async function materializeRecurringPeriods(unitId){
     if(!isWithinPeriodTimes(rule.period,rule.startsAtTime,rule.endsAtTime))continue;
     const startsAt=new Date(date+"T"+rule.startsAtTime+":00-03:00");
     const endsAt=new Date(date+"T"+rule.endsAtTime+":00-03:00");
-    if(startsAt<=now||localTime(startsAt)>=localTime(endsAt))continue;
+    if(endsAt<=now||localTime(startsAt)>=localTime(endsAt))continue;
     const hour=hoursByKey.get(day.getUTCDay()+"-"+rule.period);
     if(!hour||localTime(startsAt)<hour.startsAtTime||localTime(endsAt)>hour.endsAtTime)continue;
     const key=rule.doctorId+"-"+date+"-"+rule.period;
@@ -148,7 +148,7 @@ app.get("/api/period-schedules",async(req,res)=>{
   if(!unitId)return res.status(400).json({error:"Selecione a unidade."});
   const serviceDates=nextOperatingDates(new Date(),14);
   await materializeRecurringPeriods(unitId);
-  const where={healthUnitId:unitId,active:true,period:{in:["MORNING","AFTERNOON"]},date:{in:serviceDates.map(value=>new Date(value+"T00:00:00.000Z"))},startsAt:{gt:new Date()},doctor:{is:{active:true,twoFactorOn:true,twoFactorSecret:{not:null},healthUnitAssignments:{some:{healthUnitId:unitId}}}},healthUnit:{is:{active:true}},...(specialty?{specialty}:{})};
+  const where={healthUnitId:unitId,active:true,period:{in:["MORNING","AFTERNOON"]},date:{in:serviceDates.map(value=>new Date(value+"T00:00:00.000Z"))},endsAt:{gt:new Date()},doctor:{is:{active:true,twoFactorOn:true,twoFactorSecret:{not:null},healthUnitAssignments:{some:{healthUnitId:unitId}}}},healthUnit:{is:{active:true}},...(specialty?{specialty}:{})};
   if(date){
    if(!serviceDates.includes(date))return res.json({schedules:[]});
    where.date=new Date(date+"T00:00:00.000Z");
@@ -312,7 +312,7 @@ app.patch("/api/appointments/:id/period",auth(),roles("PATIENT"),async(req,res)=
    if(source.id===periodScheduleId)throw Object.assign(new Error("Selecione um período diferente do atual."),{status:400});
    await tx.$queryRaw`SELECT "id" FROM "DoctorPeriodSchedule" WHERE "id" = ${periodScheduleId} FOR UPDATE`;
    const target=await tx.doctorPeriodSchedule.findUnique({where:{id:periodScheduleId},include:{appointments:{where:{status:"SCHEDULED"},select:{id:true}}}});
-   if(!target||!target.active||target.startsAt<=new Date()||!isAllowedOperatingSchedule(target.date.toISOString().slice(0,10),target.period)||saoPauloDate(target.startsAt)!==target.date.toISOString().slice(0,10)||!isWithinPeriodTimes(target.period,localTime(target.startsAt),localTime(target.endsAt))||target.appointments.length>=target.capacity||target.date<new Date(saoPauloDate()+"T00:00:00.000Z"))throw Object.assign(new Error("Este período não possui mais disponibilidade."),{status:409});
+   if(!target||!target.active||target.endsAt<=new Date()||!isAllowedOperatingSchedule(target.date.toISOString().slice(0,10),target.period)||saoPauloDate(target.startsAt)!==target.date.toISOString().slice(0,10)||!isWithinPeriodTimes(target.period,localTime(target.startsAt),localTime(target.endsAt))||target.appointments.length>=target.capacity||target.date<new Date(saoPauloDate()+"T00:00:00.000Z"))throw Object.assign(new Error("Este período não possui mais disponibilidade."),{status:409});
    if(target.doctorId!==appointment.doctorId||target.healthUnitId!==source.healthUnitId)throw Object.assign(new Error("A troca deve ser para outro período do mesmo médico e unidade."),{status:400});
    const [unit,doctor,assignment,specialty]=await Promise.all([
     tx.healthUnit.findFirst({where:{id:target.healthUnitId,active:true}}),
@@ -588,7 +588,7 @@ app.post("/api/appointments",auth(),roles("PATIENT"),async(req,res)=>{
    if(input.periodScheduleId){
     await tx.$queryRaw`SELECT "id" FROM "DoctorPeriodSchedule" WHERE "id" = ${input.periodScheduleId} FOR UPDATE`;
     const schedule=await tx.doctorPeriodSchedule.findUnique({where:{id:input.periodScheduleId},include:{appointments:{where:{status:"SCHEDULED"},select:{id:true}}}});
-    if(!schedule||!schedule.active||schedule.startsAt<=new Date()||schedule.appointments.length>=schedule.capacity||!isAllowedOperatingSchedule(schedule.date.toISOString().slice(0,10),schedule.period)||saoPauloDate(schedule.startsAt)!==schedule.date.toISOString().slice(0,10)||!isWithinPeriodTimes(schedule.period,new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(schedule.startsAt),new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(schedule.endsAt)))throw Object.assign(new Error("Este período não está mais disponível ou está fora dos dias permitidos."),{status:409});
+    if(!schedule||!schedule.active||schedule.endsAt<=new Date()||schedule.appointments.length>=schedule.capacity||!isAllowedOperatingSchedule(schedule.date.toISOString().slice(0,10),schedule.period)||saoPauloDate(schedule.startsAt)!==schedule.date.toISOString().slice(0,10)||!isWithinPeriodTimes(schedule.period,new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(schedule.startsAt),new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(schedule.endsAt)))throw Object.assign(new Error("Este período não está mais disponível ou está fora dos dias permitidos."),{status:409});
     const [unit,doctor,assignment]=await Promise.all([tx.healthUnit.findFirst({where:{id:schedule.healthUnitId,active:true}}),tx.user.findFirst({where:{id:schedule.doctorId,role:"DOCTOR",active:true,twoFactorOn:true,twoFactorSecret:{not:null}}}),tx.healthUnitDoctor.findUnique({where:{healthUnitId_doctorId:{healthUnitId:schedule.healthUnitId,doctorId:schedule.doctorId}}})]);
     if(!unit||!doctor||!assignment)throw Object.assign(new Error("A unidade ou o profissional não está mais habilitado para agendamentos."),{status:409});
     if(!await isUnitOpenForSchedule(tx,schedule.healthUnitId,schedule.date.toISOString().slice(0,10),schedule.period,schedule.startsAt,schedule.endsAt))throw Object.assign(new Error("A unidade está fechada nesta data ou o período está fora do horário de funcionamento."),{status:409});
