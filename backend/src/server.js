@@ -121,7 +121,10 @@ async function materializeRecurringPeriods(unitId){
     continue;
    }
    if(existing.appointments.length)continue;
-   if(existing.active&&existing.recurringPeriodId===null)continue;
+   if(existing.active&&existing.recurringPeriodId===null){
+    const existingStillFits=await isUnitOpenForSchedule(tx,existing.healthUnitId,existing.date.toISOString().slice(0,10),existing.period,existing.startsAt,existing.endsAt);
+    if(existingStillFits)continue;
+   }
    await tx.doctorPeriodSchedule.update({where:{id:existing.id},data:{
     startsAt:data.startsAt,endsAt:data.endsAt,specialty:data.specialty,capacity:data.capacity,
     active:true,recurringPeriodId:data.recurringPeriodId
