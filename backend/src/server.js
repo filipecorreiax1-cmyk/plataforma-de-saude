@@ -184,7 +184,19 @@ app.patch("/api/admin/recurring-periods/:id",auth(),roles("ADMIN"),async(req,res
    const updated=await tx.doctorRecurringPeriod.update({where:{id:current.id},data:{active}});
    const today=new Date(saoPauloDate()+"T00:00:00.000Z");
    if(!active){
-    await tx.doctorPeriodSchedule.updateMany({where:{recurringPeriodId:updated.id,date:{gte:today}},data:{active:false}});
+    const schedules=await tx.doctorPeriodSchedule.findMany({
+     where:{recurringPeriodId:updated.id,date:{gte:today}},
+     include:{appointments:{where:{status:"SCHEDULED"},select:{id:true}}}
+    });
+    for(const schedule of schedules){
+     if(schedule.appointments.length){
+      // Keep booked periods available for their existing patients, but close
+      // any remaining capacity after the recurring rule is deactivated.
+      await tx.doctorPeriodSchedule.update({where:{id:schedule.id},data:{active:true,capacity:schedule.appointments.length}});
+     }else{
+      await tx.doctorPeriodSchedule.update({where:{id:schedule.id},data:{active:false}});
+     }
+    }
    }else{
     const schedules=await tx.doctorPeriodSchedule.findMany({where:{recurringPeriodId:updated.id,date:{gte:today},startsAt:{gt:new Date()}}});
     for(const schedule of schedules){
