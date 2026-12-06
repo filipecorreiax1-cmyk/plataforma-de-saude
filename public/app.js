@@ -141,14 +141,15 @@ $("#service-request-open")?.addEventListener("click",openCitizenRequest);
 $("#requests-refresh")?.addEventListener("click",loadPatientServiceRequests);
 $("#citizen-request-form")?.addEventListener("submit",async event=>{
  event.preventDefault();
- const button=event.submitter||event.currentTarget.querySelector('[type="submit"]');
+ const form=event.currentTarget;
+ const button=event.submitter||form.querySelector('[type="submit"]');
  const restore=beginButtonLoading(button,"Enviando...");
  $("#citizen-request-error").textContent="";
  try{
   const unitId=$("#citizen-request-unit").value;
   saveSelectedUnit(unitId);
   const result=await api("/api/patient/service-requests",{method:"POST",body:JSON.stringify({healthUnitId:unitId,category:$("#citizen-request-category").value,description:$("#citizen-request-description").value})});
-  event.currentTarget.reset();
+  form.reset();
   closeDialog("#citizen-request-dialog");
   toast(result.message);
   await loadPatientServiceRequests();
