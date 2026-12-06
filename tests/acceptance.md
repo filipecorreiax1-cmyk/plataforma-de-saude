@@ -60,4 +60,7 @@ Executar em ambiente de teste com usuários e agendamentos fictícios.
 - Depois de finalizar o atendimento, tentar alterar o estado da fila (por exemplo, voltar para aguardando); a API deve recusar e preservar o registro como atendido.
 - Repetir a mesma ação de chamar paciente sem mudança de estado; não deve gerar evento de auditoria duplicado.
 - Confirmar que usuário de outra unidade não consegue alterar check-in, fila ou ausência.
+- Na tela da recepção, confirmar os indicadores de aguardando, chamados, atendidos e não comparecimentos.
+- Confirmar que a fila separa os pacientes por situação e que registros finalizados não exibem ações de chamada ou finalização.
+- Em celular, confirmar que os indicadores aparecem em duas colunas, sem rolagem horizontal ou texto cortado.
 - Confirmar que cada ação registra evento de auditoria com o profissional responsável.
