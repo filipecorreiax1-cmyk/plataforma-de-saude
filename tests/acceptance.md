@@ -64,3 +64,19 @@ Executar em ambiente de teste com usuários e agendamentos fictícios.
 - Confirmar que a fila separa os pacientes por situação e que registros finalizados não exibem ações de chamada ou finalização.
 - Em celular, confirmar que os indicadores aparecem em duas colunas, sem rolagem horizontal ou texto cortado.
 - Confirmar que cada ação registra evento de auditoria com o profissional responsável.
+
+
+## 8. Solicitações de atendimento do cidadão (nova etapa)
+Executar somente em ambiente de teste, com pacientes e unidades fictícios.
+- Entrar como paciente A e enviar uma solicitação de atendimento para uma unidade ativa.
+- Confirmar que o sistema informa que a solicitação foi recebida e que isso não representa consulta/agendamento confirmado.
+- Confirmar que a solicitação aparece em “Minhas solicitações” do paciente A.
+- Entrar como paciente B e tentar consultar a solicitação de A: a API deve responder 404/403 sem revelar dados.
+- Entrar como recepcionista vinculado à unidade escolhida e confirmar que a solicitação aparece na lista de triagem dessa unidade.
+- Entrar como recepcionista de outra unidade e confirmar que não consegue consultar nem alterar a solicitação.
+- Atualizar a solicitação para “em análise” e depois para um estado de encaminhamento, registrando a orientação e o profissional responsável.
+- Confirmar que o paciente A vê o novo estado e a orientação após atualizar a página.
+- Confirmar que a solicitação não cria Appointment, check-in, senha de fila nem reserva de capacidade médica.
+- Confirmar que CPF e Cartão SUS não são exibidos na lista de solicitações quando não forem necessários.
+- Confirmar que agendamentos já existentes, cancelamento, histórico, check-in, fila, chamada e finalização continuam funcionando.
+- Confirmar que campos de descrição têm limite de tamanho e que categorias/estados inválidos são rejeitados pela API.
