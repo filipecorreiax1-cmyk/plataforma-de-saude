@@ -99,7 +99,31 @@ if(currentUser.role==="NURSE"){$("#vaccine-area").hidden=false;$("#admin-view-va
 if(["RECEPTIONIST","PHARMACIST","COORDINATOR"].includes(currentUser.role)){const area=$("#professional-area");if(area){area.hidden=false;$("#professional-area-title").textContent=({RECEPTIONIST:"Área da recepção",PHARMACIST:"Área da farmácia",COORDINATOR:"Coordenação da unidade"})[currentUser.role];$("#professional-area-description").textContent="Acesso limitado às unidades vinculadas ao seu perfil."}if(currentUser.role==="RECEPTIONIST"){await loadReceptionUnits();$("#reception-tools").hidden=false}}
 if(currentUser.role==="ADMIN"&&currentUser.twoFactorOn)$("#vaccine-area").hidden=false;
 }catch{location.replace("/?login=required")}finally{finishAppLoading()}}
-function showAdminView(target){document.querySelectorAll("#admin-area .admin-view, #admin-view-vaccines").forEach(v=>v.hidden=v.id!=="admin-view-"+target);if(target==="units")setTimeout(()=>{ensureUnitMap();if(unitMap)unitMap.invalidateSize()},80);document.querySelectorAll("[data-admin-target]").forEach(a=>{const active=a.dataset.adminTarget===target;a.classList.toggle("active",active);if(active)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});if(target==="periods")loadPeriodDoctors();if(target==="vaccines")loadCampaigns()}
+function setAdminNavGroup(target){
+ const activeLink=document.querySelector('[data-admin-target="'+target+'"]');
+ const activeGroup=activeLink?.closest("[data-admin-group]");
+ if(!activeGroup)return;
+ document.querySelectorAll("[data-admin-group]").forEach(group=>{
+  const expanded=group===activeGroup;
+  const toggle=group.querySelector(".admin-nav-group-toggle");
+  const items=group.querySelector(".admin-nav-items");
+  group.classList.toggle("is-expanded",expanded);
+  toggle?.setAttribute("aria-expanded",String(expanded));
+  if(items)items.hidden=!expanded;
+ });
+}
+function showAdminView(target){document.querySelectorAll("#admin-area .admin-view, #admin-view-vaccines").forEach(v=>v.hidden=v.id!=="admin-view-"+target);if(target==="units")setTimeout(()=>{ensureUnitMap();if(unitMap)unitMap.invalidateSize()},80);document.querySelectorAll("[data-admin-target]").forEach(a=>{const active=a.dataset.adminTarget===target;a.classList.toggle("active",active);if(active)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});setAdminNavGroup(target);if(target==="periods")loadPeriodDoctors();if(target==="vaccines")loadCampaigns()}
+document.querySelectorAll(".admin-nav-group-toggle").forEach(toggle=>toggle.addEventListener("click",()=>{
+ const group=toggle.closest("[data-admin-group]");
+ const shouldOpen=toggle.getAttribute("aria-expanded")!=="true";
+ document.querySelectorAll("[data-admin-group]").forEach(item=>{
+  const open=item===group&&shouldOpen;
+  item.classList.toggle("is-expanded",open);
+  item.querySelector(".admin-nav-group-toggle")?.setAttribute("aria-expanded",String(open));
+  const items=item.querySelector(".admin-nav-items");
+  if(items)items.hidden=!open;
+ });
+}));
 const adminMenuToggle=$("#admin-menu-toggle"),adminSidebar=$("#admin-sidebar"),adminBackdrop=$("#admin-menu-backdrop");
 function closeAdminMenu({restoreFocus=true}={}){const wasOpen=adminSidebar?.classList.contains("open");adminSidebar?.classList.remove("open");adminBackdrop?.classList.remove("show");if(adminBackdrop)adminBackdrop.hidden=true;adminMenuToggle?.setAttribute("aria-expanded","false");if(adminMenuToggle){adminMenuToggle.innerHTML='<span aria-hidden="true">☰</span><span class="admin-menu-label">Menu</span>';adminMenuToggle.setAttribute("aria-label","Abrir menu administrativo");if(restoreFocus&&wasOpen)adminMenuToggle.focus()}}
 if(adminMenuToggle&&adminSidebar){adminMenuToggle.onclick=()=>{const open=!adminSidebar.classList.contains("open");if(open){adminSidebar.classList.add("open");adminBackdrop.hidden=false;requestAnimationFrame(()=>{adminBackdrop.classList.add("show");adminSidebar.querySelector("[data-admin-target]")?.focus()});adminMenuToggle.setAttribute("aria-expanded","true");adminMenuToggle.innerHTML='<span aria-hidden="true">×</span><span class="admin-menu-label">Fechar</span>';adminMenuToggle.setAttribute("aria-label","Fechar menu administrativo")}else closeAdminMenu()};adminBackdrop.onclick=()=>closeAdminMenu();adminSidebar.querySelectorAll("[data-admin-target]").forEach(link=>link.addEventListener("click",e=>{e.preventDefault();showAdminView(link.dataset.adminTarget);closeAdminMenu({restoreFocus:false});history.replaceState(null,"",link.getAttribute("href"))}));document.addEventListener("keydown",e=>{if(!adminSidebar.classList.contains("open"))return;if(e.key==="Escape"){e.preventDefault();closeAdminMenu();return}if(e.key==="Tab"){const focusable=[...adminSidebar.querySelectorAll('a[href],button:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter(el=>el.getClientRects().length);if(!focusable.length)return;const first=focusable[0],last=focusable[focusable.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}})}
