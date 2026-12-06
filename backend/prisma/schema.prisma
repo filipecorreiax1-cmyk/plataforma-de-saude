@@ -42,6 +42,11 @@ enum ServiceRequestStatus {
   REFERRED
   RESOLVED
   CLOSED
+  PROPOSAL_SENT
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+  COMPLETED
 }
 
 model User {
@@ -70,6 +75,7 @@ model User {
   receptionCheckIns ReceptionCheckIn[] @relation("ReceptionCheckIns")
   patientServiceRequests ServiceRequest[] @relation("PatientServiceRequests")
   handledServiceRequests ServiceRequest[] @relation("HandledServiceRequests")
+  proposedServiceRequests ServiceRequest[] @relation("ProposedServiceRequests")
 }
 
 model Appointment {
@@ -89,6 +95,7 @@ model Appointment {
   receptionCheckIn ReceptionCheckIn?
   patient     User              @relation("PatientAppointments", fields: [patientId], references: [id])
   doctor      User              @relation("DoctorAppointments", fields: [doctorId], references: [id])
+  serviceRequest ServiceRequest?
   @@index([doctorId, startsAt])
   @@index([periodScheduleId, status])
   @@index([patientId, startsAt])
@@ -204,6 +211,7 @@ model DoctorPeriodSchedule {
   doctor      User       @relation(fields: [doctorId], references: [id])
   healthUnit  HealthUnit @relation(fields: [healthUnitId], references: [id])
   appointments Appointment[]
+  serviceRequests ServiceRequest[]
   recurringPeriodId String?
   recurringPeriod DoctorRecurringPeriod? @relation(fields: [recurringPeriodId], references: [id], onDelete: SetNull)
   @@unique([doctorId, healthUnitId, date, period])
@@ -314,6 +322,15 @@ model ServiceRequest {
   orientation    String?               @db.VarChar(1000)
   handledById    String?
   handledAt      DateTime?
+  proposedDoctorId String?
+  proposedPeriodScheduleId String?
+  proposalSentAt DateTime?
+  responseDeadlineAt DateTime?
+  appointmentId String? @unique
+  cancellationReason String? @db.VarChar(240)
+  proposedDoctor User? @relation("ProposedServiceRequests", fields: [proposedDoctorId], references: [id], onDelete: SetNull)
+  proposedPeriodSchedule DoctorPeriodSchedule? @relation(fields: [proposedPeriodScheduleId], references: [id], onDelete: SetNull)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   createdAt      DateTime              @default(now())
   updatedAt      DateTime              @updatedAt
   patient        User                  @relation("PatientServiceRequests", fields: [patientId], references: [id], onDelete: Cascade)
@@ -322,4 +339,6 @@ model ServiceRequest {
   @@index([patientId, createdAt])
   @@index([healthUnitId, status, createdAt])
   @@index([handledById])
+  @@index([proposedPeriodScheduleId, status, responseDeadlineAt])
+  @@index([proposedDoctorId])
 }
