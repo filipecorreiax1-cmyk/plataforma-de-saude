@@ -57,5 +57,7 @@ Executar em ambiente de teste com usuários e agendamentos fictícios.
 - Tentar registrar ausência de um agendamento que já teve check-in; a API deve recusar.
 - Chamar um paciente e finalizar o atendimento; o agendamento deve ficar com status `COMPLETED` e continuar visível no histórico da fila do dia.
 - Tentar finalizar atendimento antes de chamar o paciente; a API deve recusar.
+- Depois de finalizar o atendimento, tentar alterar o estado da fila (por exemplo, voltar para aguardando); a API deve recusar e preservar o registro como atendido.
+- Repetir a mesma ação de chamar paciente sem mudança de estado; não deve gerar evento de auditoria duplicado.
 - Confirmar que usuário de outra unidade não consegue alterar check-in, fila ou ausência.
 - Confirmar que cada ação registra evento de auditoria com o profissional responsável.
