@@ -1912,7 +1912,10 @@ body.is-admin-layout .admin-user-logout:hover {
   border-radius:7px;
   background:transparent;
   color:#8fb2bf;
-  font:800 10px/1.35 inherit;
+  font-family:inherit;
+  font-size:10px;
+  font-weight:800;
+  line-height:1.35;
   letter-spacing:.12em;
   text-align:left;
   cursor:pointer;
