@@ -117,11 +117,10 @@ async function loadPatientServiceRequests(){
  list.innerHTML='<p class="muted">Carregando suas solicitações...</p>';
  try{
   const {requests}=await api("/api/patient/service-requests");
-  list.innerHTML=requests.length?requests.map(item=>{
-   const labels={CONSULTATION:"Consulta ou avaliação",VACCINATION:"Vacinação",GUIDANCE:"Orientação sobre serviços"};
-   const status=item.statusLabel||item.status;
-   return '<article class="appointment-row"><div class="reception-queue-person"><b>'+escapeHtml(labels[item.category]||item.category)+'</b><span class="reception-status">'+escapeHtml(status)+'</span></div><p><b>Unidade:</b> '+escapeHtml(item.healthUnit.name)+' · '+escapeHtml(item.healthUnit.municipality)+'</p><p>'+escapeHtml(item.description)+'</p>'+(item.orientation?'<div class="location-note"><b>Orientação da unidade</b><p>'+escapeHtml(item.orientation)+'</p></div>':'<p class="muted">A unidade ainda não enviou uma orientação.</p>')+'<small>Enviada em '+new Date(item.createdAt).toLocaleString("pt-BR")+'</small></article>';
-  }).join(""):'<p class="muted">Você ainda não enviou solicitações de atendimento.</p>';
+  const item=requests[0];
+  const labels={CONSULTATION:"Consulta ou avaliação",VACCINATION:"Vacinação",GUIDANCE:"Orientação sobre serviços"};
+  const status=item?(item.statusLabel||item.status):"";
+  list.innerHTML=item?'<article class="appointment-row"><div class="reception-queue-person"><b>'+escapeHtml(labels[item.category]||item.category)+'</b><span class="reception-status">'+escapeHtml(status)+'</span></div><p><b>Unidade:</b> '+escapeHtml(item.healthUnit.name)+' · '+escapeHtml(item.healthUnit.municipality)+'</p><p>'+escapeHtml(item.description)+'</p>'+(item.orientation?'<div class="location-note"><b>Orientação da unidade</b><p>'+escapeHtml(item.orientation)+'</p></div>':'<p class="muted">A unidade ainda não enviou uma orientação.</p>')+'<small>Enviada em '+new Date(item.createdAt).toLocaleString("pt-BR")+'</small><p><a class="link-button" href="/conta.html#solicitacoes">Acompanhar todas as solicitações</a></p></article>':'<p class="muted">Você ainda não enviou solicitações de atendimento.</p>';
  }catch(error){list.innerHTML='<p class="form-error">'+escapeHtml(error.message)+'</p>';}
 }
 async function openCitizenRequest(){
