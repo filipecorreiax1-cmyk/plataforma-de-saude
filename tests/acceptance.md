@@ -80,3 +80,6 @@ Executar somente em ambiente de teste, com pacientes e unidades fictícios.
 - Confirmar que CPF e Cartão SUS não são exibidos na lista de solicitações quando não forem necessários.
 - Confirmar que agendamentos já existentes, cancelamento, histórico, check-in, fila, chamada e finalização continuam funcionando.
 - Confirmar que campos de descrição têm limite de tamanho e que categorias/estados inválidos são rejeitados pela API.
+- Confirmar que a prévia desta branch usa somente a branch Neon isolada `test-patient-service-requests`, nunca a branch `production`.
+- Confirmar nos logs de build da prévia que não há execução de `prisma migrate deploy`; migrações de teste devem ser aplicadas explicitamente no banco isolado.
+- Confirmar que o build de produção só aplica migrações depois da aprovação e integração da alteração no fluxo oficial.
