@@ -29,6 +29,21 @@ enum ReceptionStatus {
   CALLED
 }
 
+enum ServiceRequestCategory {
+  CONSULTATION
+  VACCINATION
+  GUIDANCE
+}
+
+enum ServiceRequestStatus {
+  RECEIVED
+  IN_REVIEW
+  AWAITING_PATIENT
+  REFERRED
+  RESOLVED
+  CLOSED
+}
+
 model User {
   id              String        @id @default(uuid())
   name            String
@@ -53,6 +68,8 @@ model User {
   doctorSpecialties DoctorSpecialty[]
   unitAssignments HealthUnitStaff[]
   receptionCheckIns ReceptionCheckIn[] @relation("ReceptionCheckIns")
+  patientServiceRequests ServiceRequest[] @relation("PatientServiceRequests")
+  handledServiceRequests ServiceRequest[] @relation("HandledServiceRequests")
 }
 
 model Appointment {
@@ -155,6 +172,7 @@ model HealthUnit {
   closures HealthUnitClosure[]
   staffMembers HealthUnitStaff[]
   receptionCheckIns ReceptionCheckIn[]
+  serviceRequests ServiceRequest[]
   @@unique([name, municipality])
   @@index([municipality, active])
 }
@@ -284,4 +302,24 @@ model ReceptionCheckIn {
   checkedInBy    User            @relation("ReceptionCheckIns", fields: [checkedInById], references: [id])
   @@unique([healthUnitId, serviceDate, queueNumber])
   @@index([healthUnitId, serviceDate, status])
+}
+
+model ServiceRequest {
+  id             String                @id @default(uuid())
+  patientId      String
+  healthUnitId   String
+  category       ServiceRequestCategory
+  description    String                @db.VarChar(1000)
+  status         ServiceRequestStatus  @default(RECEIVED)
+  orientation    String?               @db.VarChar(1000)
+  handledById    String?
+  handledAt      DateTime?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  patient        User                  @relation("PatientServiceRequests", fields: [patientId], references: [id], onDelete: Cascade)
+  healthUnit     HealthUnit            @relation(fields: [healthUnitId], references: [id], onDelete: Restrict)
+  handledBy      User?                 @relation("HandledServiceRequests", fields: [handledById], references: [id], onDelete: SetNull)
+  @@index([patientId, createdAt])
+  @@index([healthUnitId, status, createdAt])
+  @@index([handledById])
 }
