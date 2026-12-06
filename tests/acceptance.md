@@ -45,3 +45,22 @@ Registrar ambiente, navegador, data, resultado esperado/obtido e evidência de c
 - Agendar até esgotar a capacidade do sábado; confirmar que o domingo continua com vagas próprias.
 - Registrar fechamento em sábado com atendimento marcado: deve ser recusado e nenhum agendamento pode ser perdido.
 - Confirmar que dias úteis continuam com os horários padrão e não são alterados ao habilitar o fim de semana.
+
+
+## 7. Fluxo de atendimento da recepção
+Executar em ambiente de teste com usuários e agendamentos fictícios.
+- Confirmar que a recepção vinculada à unidade consegue consultar somente os agendamentos e a fila daquela unidade.
+- Confirmar chegada de um agendamento de hoje; deve gerar uma única senha sequencial.
+- Repetir o check-in do mesmo agendamento; deve ser recusado sem gerar outra senha.
+- Tentar registrar ausência antes do horário do agendamento; a API deve recusar.
+- Após o horário, registrar não comparecimento de um agendamento sem check-in; ele deve deixar a lista de pendentes e ficar com status `NO_SHOW`.
+- Tentar registrar ausência de um agendamento que já teve check-in; a API deve recusar.
+- Chamar um paciente e finalizar o atendimento; o agendamento deve ficar com status `COMPLETED` e continuar visível no histórico da fila do dia.
+- Tentar finalizar atendimento antes de chamar o paciente; a API deve recusar.
+- Depois de finalizar o atendimento, tentar alterar o estado da fila (por exemplo, voltar para aguardando); a API deve recusar e preservar o registro como atendido.
+- Repetir a mesma ação de chamar paciente sem mudança de estado; não deve gerar evento de auditoria duplicado.
+- Confirmar que usuário de outra unidade não consegue alterar check-in, fila ou ausência.
+- Na tela da recepção, confirmar os indicadores de aguardando, chamados, atendidos e não comparecimentos.
+- Confirmar que a fila separa os pacientes por situação e que registros finalizados não exibem ações de chamada ou finalização.
+- Em celular, confirmar que os indicadores aparecem em duas colunas, sem rolagem horizontal ou texto cortado.
+- Confirmar que cada ação registra evento de auditoria com o profissional responsável.
