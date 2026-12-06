@@ -12,7 +12,7 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/saude-perto-192.png">
     <link rel="icon" type="image/svg+xml" href="/icons/saude-perto.svg">
     <link rel="apple-touch-icon" sizes="192x192" href="/icons/saude-perto-192.png">
-    <meta name="description" content="Acesse consultas, vacinação e informações da sua unidade de saúde.">
+    <meta name="description" content="Solicite atendimento, acompanhe orientações e consulte informações da sua unidade de saúde.">
     <title>Saúde Perto</title>
     <link rel="stylesheet" href="/styles.css">
     <script src="https://unpkg.com/lucide@0.468.0"></script>
@@ -24,7 +24,7 @@
         <a class="brand" href="#" aria-label="Saúde Perto - início"><span class="brand-mark"><i
                     data-lucide="heart-pulse"></i></span><span>Saúde <b>Perto</b><small>Portal do
                     cidadão</small></span></a>
-        <nav class="desktop-nav" aria-label="Navegação principal"><a href="#servicos">Serviços</a><a href="#vacinas">Vacinação</a><a href="#informacoes">Sobre o portal</a><a href="#servicos">Agendamentos</a></nav>
+        <nav class="desktop-nav" aria-label="Navegação principal"><a href="#servicos">Serviços</a><a href="#vacinas">Vacinação</a><a href="#informacoes">Sobre o portal</a></nav>
         <button class="unit-control" id="unit-open" type="button" aria-haspopup="dialog" aria-controls="unit-dialog">
             <i data-lucide="map-pin"></i><span><small>Minha unidade</small><b id="unit-label">Selecionar unidade</b></span>
             <i data-lucide="chevron-down"></i>
@@ -73,7 +73,7 @@
                 <h1>Cuidar da sua saúde ficou <span>mais perto.</span></h1>
                 <p>Consulte informações, acompanhe a vacinação e organize seu atendimento na unidade de saúde sem
                     precisar enfrentar filas desnecessárias.</p>
-                <div class="hero-actions"><button class="button button-primary" id="request-open"><i data-lucide="hand-heart"></i> Preciso de atendimento</button><button class="button button-light" id="schedule-open"><i data-lucide="calendar-days"></i> Agendar consulta</button></div>
+                <div class="hero-actions"><button class="button button-primary" id="request-open"><i data-lucide="hand-heart"></i> Preciso de atendimento</button></div>
                 <button class="hero-register-link" id="hero-register-open" type="button">Ainda não tem cadastro? <b>Crie sua conta gratuitamente</b> <i data-lucide="arrow-right"></i></button>
                 <p class="hero-note"><i data-lucide="info"></i> Em caso de urgência, procure atendimento presencial ou
                     ligue 192 (SAMU).</p>
@@ -103,10 +103,6 @@
                 <article class="service-card"><span class="service-icon teal"><i data-lucide="hand-heart"></i></span>
                     <h3>Preciso de atendimento</h3>
                     <p>Conte o que você precisa e envie uma solicitação para sua unidade de saúde.</p><button class="link-button" id="service-request-open">Começar solicitação <i data-lucide="arrow-right"></i></button>
-                </article>
-                <article class="service-card"><span class="service-icon blue"><i data-lucide="calendar-days"></i></span>
-                    <h3>Agendar consulta</h3>
-                    <p>Use esta opção complementar quando a unidade disponibilizar períodos para reserva.</p><button class="link-button" id="service-schedule">Consultar períodos <i data-lucide="arrow-right"></i></button>
                 </article>
                 <article class="service-card"><span class="service-icon blue"><i data-lucide="syringe"></i></span>
                     <h3>Vacinação</h3>
@@ -165,7 +161,7 @@
         <form id="auth-form"><button class="dialog-close" type="button" data-close aria-label="Fechar">×</button><span
                 class="eyebrow">Área do cidadão</span>
             <h2 id="auth-title">Acesse sua conta</h2>
-            <p class="muted">Entre para gerenciar seus agendamentos.</p><label for="auth-email">E-mail</label><input
+            <p class="muted">Entre para acompanhar suas solicitações e orientações da unidade.</p><label for="auth-email">E-mail</label><input
                 id="auth-email" type="email" autocomplete="email" required><label
                 for="auth-password">Senha</label><div class="password-field"><input id="auth-password" type="password"
                 autocomplete="current-password" required minlength="10"><button class="password-toggle" type="button" data-password-toggle="auth-password" aria-label="Mostrar senha" aria-pressed="false"><i data-lucide="eye"></i></button></div>
