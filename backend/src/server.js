@@ -532,6 +532,48 @@ app.post("/api/admin/staff",auth(),roles("ADMIN"),async(req,res)=>{
  }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível cadastrar o profissional."})}
 });
 const receptionUnitAccess=async(user,unitId)=>{if(user.role==="ADMIN")return true;return Boolean(await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:unitId,userId:user.id}}}));};
+
+const serviceRequestStatusLabels={RECEIVED:"Recebida",IN_REVIEW:"Em análise",AWAITING_PATIENT:"Aguardando você",REFERRED:"Encaminhada",RESOLVED:"Orientação concluída",CLOSED:"Encerrada"};
+const serviceRequestInclude={healthUnit:{select:{id:true,name:true,municipality:true}},handledBy:{select:{name:true}}};
+app.post("/api/patient/service-requests",auth(),roles("PATIENT"),async(req,res)=>{
+ try{
+  const d=z.object({healthUnitId:z.string().uuid(),category:z.enum(["CONSULTATION","VACCINATION","GUIDANCE"]),description:z.string().trim().min(5,"Explique brevemente o que você precisa.").max(1000)}).parse(req.body);
+  const unit=await prisma.healthUnit.findFirst({where:{id:d.healthUnitId,active:true},select:{id:true}});
+  if(!unit)return res.status(404).json({error:"Unidade não encontrada ou indisponível."});
+  const item=await prisma.serviceRequest.create({data:{patientId:req.user.id,healthUnitId:unit.id,category:d.category,description:d.description},include:serviceRequestInclude});
+  await log(req.user.id,"SERVICE_REQUEST_CREATED","ServiceRequest",item.id);
+  res.status(201).json({request:item,message:"Solicitação recebida. Isso ainda não é um agendamento; a unidade analisará o pedido e informará a orientação pelo portal."});
+ }catch(e){logError(e,req);res.status(e.code==="P2003"?404:400).json({error:validationMessage(e)||"Não foi possível enviar sua solicitação."})}
+});
+app.get("/api/patient/service-requests",auth(),roles("PATIENT"),async(req,res)=>{
+ try{
+  const requests=await prisma.serviceRequest.findMany({where:{patientId:req.user.id},include:serviceRequestInclude,orderBy:{createdAt:"desc"},take:100});
+  res.json({requests:requests.map(item=>({...item,statusLabel:serviceRequestStatusLabels[item.status]}))});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar suas solicitações."})}
+});
+app.get("/api/reception/service-requests",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
+ try{
+  const unitId=String(req.query.unitId||"");
+  if(!z.string().uuid().safeParse(unitId).success)return res.status(400).json({error:"Selecione uma unidade válida."});
+  if(!await receptionUnitAccess(req.user,unitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
+  const requests=await prisma.serviceRequest.findMany({where:{healthUnitId:unitId,status:{not:"CLOSED"}},include:{...serviceRequestInclude,patient:{select:{id:true,name:true}}},orderBy:{createdAt:"asc"},take:200});
+  res.json({requests:requests.map(item=>({...item,statusLabel:serviceRequestStatusLabels[item.status],patient:{id:item.patient.id,name:item.patient.name}}))});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar as solicitações da unidade."})}
+});
+app.patch("/api/reception/service-requests/:id",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({status:z.enum(["IN_REVIEW","AWAITING_PATIENT","REFERRED","RESOLVED","CLOSED"]),orientation:z.string().trim().max(1000).optional().nullable()}).parse(req.body);
+  const current=await prisma.serviceRequest.findUnique({where:{id:req.params.id},select:{id:true,healthUnitId:true,status:true}});
+  if(!current)return res.status(404).json({error:"Solicitação não encontrada."});
+  if(!await receptionUnitAccess(req.user,current.healthUnitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
+  if(current.status==="CLOSED")return res.status(409).json({error:"Esta solicitação já foi encerrada."});
+  if(d.status==="AWAITING_PATIENT"&&!d.orientation?.trim())return res.status(400).json({error:"Informe a orientação que o cidadão precisa receber."});
+  const item=await prisma.serviceRequest.update({where:{id:current.id},data:{status:d.status,orientation:d.orientation===undefined?undefined:d.orientation||null,handledById:req.user.id,handledAt:new Date()},include:{...serviceRequestInclude,patient:{select:{id:true,name:true}}}});
+  await log(req.user.id,"SERVICE_REQUEST_UPDATED","ServiceRequest",item.id);
+  res.json({request:{...item,statusLabel:serviceRequestStatusLabels[item.status],patient:{id:item.patient.id,name:item.patient.name}},message:"Solicitação atualizada. O cidadão poderá acompanhar a orientação no portal."});
+ }catch(e){logError(e,req);res.status(e.code==="P2025"?404:400).json({error:validationMessage(e)||"Não foi possível atualizar a solicitação."})}
+});
+
 app.get("/api/reception/units",auth(),roles("RECEPTIONIST"),async(req,res)=>{const assignments=await prisma.healthUnitStaff.findMany({where:{userId:req.user.id,healthUnit:{is:{active:true}}},include:{healthUnit:{select:{id:true,name:true,municipality:true}}},orderBy:{createdAt:"asc"}});res.json({units:assignments.map(x=>x.healthUnit)});});
 app.get("/api/reception/appointments",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{try{const unitId=String(req.query.unitId||"");if(!z.string().uuid().safeParse(unitId).success)return res.status(400).json({error:"Selecione uma unidade válida."});if(!await receptionUnitAccess(req.user,unitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});const day=saoPauloDate(),start=new Date(day+"T00:00:00-03:00"),end=new Date(start.getTime()+86400000);const appointments=await prisma.appointment.findMany({where:{status:"SCHEDULED",startsAt:{gte:start,lt:end},OR:[{periodSchedule:{is:{healthUnitId:unitId}}},{slot:{is:{healthUnitId:unitId}}}],receptionCheckIn:{is:null}},include:{patient:{select:{name:true,cpf:true,susCard:true}},doctor:{select:{name:true}}},orderBy:{startsAt:"asc"},take:200});res.json({appointments:appointments.map(a=>({id:a.id,startsAt:a.startsAt,patient:{name:a.patient.name,cpf:cpfMask(a.patient.cpf),susCard:susMask(a.patient.susCard)},doctor:a.doctor.name}))});}catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar os agendamentos da unidade."})}});
 app.patch("/api/reception/appointments/:id/no-show",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{try{
