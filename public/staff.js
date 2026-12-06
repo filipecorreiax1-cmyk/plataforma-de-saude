@@ -122,7 +122,7 @@ async function loadReceptionData(){
    renderGroup("Aguardando chamada",waiting,"Nenhum paciente aguardando.")+
    renderGroup("Em atendimento / chamados",called,"Nenhum paciente chamado no momento.")+
    renderGroup("Atendimentos finalizados",completed,"Nenhum atendimento finalizado hoje.")+
-   (noShows.length?renderGroup("Não comparecimentos",noShows.map(x=>({...x,status:"NO_SHOW"})),""):'');
+   (noShows.length?'<section class="reception-queue-group"><div class="reception-group-heading"><h4>Não comparecimentos</h4><span>'+noShows.length+'</span></div><div class="staff-list">'+noShows.map(x=>'<article class="appointment-row reception-queue-item"><div class="reception-queue-person"><b>'+esc(x.patient.name)+'</b><span class="reception-status reception-status-no-show">Não compareceu</span></div><p>'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(x.doctor)+'</p></article>').join("")+'</div></section>':'');
   $("#reception-message").textContent="Atendimento atualizado.";
  }catch(e){$("#reception-message").textContent=e.message}
 }
