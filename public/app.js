@@ -260,7 +260,7 @@ $("#logout-button").addEventListener("click", async () => {
     toast(error.message);
   }
 });
-$("#schedule-open").addEventListener("click", startSchedule);
+$("#schedule-open")?.addEventListener("click", startSchedule);
 $("#service-schedule")?.addEventListener("click", startSchedule);
 
 $("#register-open").addEventListener("click", () => {
