@@ -1909,3 +1909,5 @@ body.is-admin-layout .admin-user-logout:hover {
 .reception-empty{margin:0;padding:12px 14px;border:1px dashed #d7e4e8;border-radius:10px;font-size:13px}
 @media(max-width:760px){.reception-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.reception-stat{min-height:68px;padding:11px 12px}.reception-stat span{font-size:12px}.reception-stat strong{font-size:22px}.reception-queue-person{align-items:flex-start;flex-direction:column;gap:6px}}
 @media(prefers-reduced-motion:reduce){.reception-stat{transition:none}}
+
+.reception-status-no-show{background:#f8ecee;color:#8c4654}
