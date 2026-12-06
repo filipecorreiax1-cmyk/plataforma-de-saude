@@ -16,6 +16,7 @@ function saveSelectedUnit(unitId) {
   }
 }
 let scheduleSlots = [];
+let redirectToRequestsAfterLogin = false;
 
 function setAuthenticatedUser(user) {
   currentUser = user || null;
@@ -139,6 +140,18 @@ async function openCitizenRequest(){
 $("#request-open")?.addEventListener("click",openCitizenRequest);
 $("#service-request-open")?.addEventListener("click",openCitizenRequest);
 $("#requests-refresh")?.addEventListener("click",loadPatientServiceRequests);
+$("#track-requests-open")?.addEventListener("click", () => {
+  if (currentUser?.role === "PATIENT") {
+    window.location.href = "/conta.html#solicitacoes";
+    return;
+  }
+  if (currentUser && currentUser.role !== "PATIENT") {
+    window.location.href = "/staff.html";
+    return;
+  }
+  redirectToRequestsAfterLogin = true;
+  openDialog("#auth-dialog");
+});
 $("#citizen-request-form")?.addEventListener("submit",async event=>{
  event.preventDefault();
  const form=event.currentTarget;
@@ -325,7 +338,7 @@ $("#auth-form").addEventListener("submit", async (event) => {
       window.location.href = "/staff.html";
       return;
     }
-    window.location.href = "/";
+    window.location.href = redirectToRequestsAfterLogin ? "/conta.html#solicitacoes" : "/";
   } catch (error) {
     $("#auth-error").textContent = error.message;
     if (error.message.includes("Código de autenticação em duas etapas")) {
