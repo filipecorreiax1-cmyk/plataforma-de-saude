@@ -83,3 +83,15 @@ Executar somente em ambiente de teste, com pacientes e unidades fictícios.
 - Confirmar que a prévia desta branch usa somente a branch Neon isolada `test-patient-service-requests`, nunca a branch `production`.
 - Confirmar nos logs de build da prévia que não há execução de `prisma migrate deploy`; migrações de teste devem ser aplicadas explicitamente no banco isolado.
 - Confirmar que o build de produção só aplica migrações depois da aprovação e integração da alteração no fluxo oficial.
+
+
+## 9. Nova experiência do cidadão
+- Confirmar que a página inicial não oferece mais botão/cartão para iniciar agendamento como caminho de entrada.
+- Confirmar que o menu do cidadão leva a “Minhas solicitações”.
+- Enviar uma solicitação e verificar seu acompanhamento na página inicial e no painel da conta.
+- Confirmar que o campo de descrição mantém altura fixa durante a digitação e permite rolagem interna quando o texto ultrapassa o espaço.
+- Confirmar que a conta mostra solicitações e orientações antes de destacar atendimentos já confirmados.
+- Confirmar que agendamentos existentes continuam visíveis e podem ser cancelados pelo próprio cidadão.
+- Confirmar que a opção de alterar período não aparece mais na área segura do cidadão.
+- Confirmar que o histórico antigo permanece consultável e que nenhuma solicitação nova cria agendamento automaticamente.
+- Confirmar que a área interna da equipe e os fluxos administrativos de horários permanecem operacionais.
