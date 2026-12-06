@@ -24,6 +24,8 @@ function setAuthenticatedUser(user) {
   const mobileLogin = $("#mobile-login");
 
   const isPatient = Boolean(currentUser && currentUser.role === "PATIENT");
+  const requestsPanel = $("#patient-requests-panel");
+  if (requestsPanel) requestsPanel.hidden = !isPatient;
   loginButton.hidden = Boolean(currentUser);
   logoutButton.hidden = !currentUser;
   $("#mobile-dashboard-link").hidden = !isPatient;
@@ -143,7 +145,9 @@ $("#citizen-request-form")?.addEventListener("submit",async event=>{
  const restore=beginButtonLoading(button,"Enviando...");
  $("#citizen-request-error").textContent="";
  try{
-  const result=await api("/api/patient/service-requests",{method:"POST",body:JSON.stringify({healthUnitId:$("#citizen-request-unit").value,category:$("#citizen-request-category").value,description:$("#citizen-request-description").value})});
+  const unitId=$("#citizen-request-unit").value;
+  saveSelectedUnit(unitId);
+  const result=await api("/api/patient/service-requests",{method:"POST",body:JSON.stringify({healthUnitId:unitId,category:$("#citizen-request-category").value,description:$("#citizen-request-description").value})});
   event.currentTarget.reset();
   closeDialog("#citizen-request-dialog");
   toast(result.message);
