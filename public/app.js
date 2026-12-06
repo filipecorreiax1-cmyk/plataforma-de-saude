@@ -50,6 +50,7 @@ async function restoreSession() {
       return;
     }
     setAuthenticatedUser(session.user);
+    loadPatientServiceRequests();
   } catch {
     setAuthenticatedUser(null);
   }
@@ -105,6 +106,53 @@ function toast(message) {
 }
 
 function openDialog(selector) { $(selector).showModal(); }
+ 
+async function loadPatientServiceRequests(){
+ const panel=$("#patient-requests-panel"),list=$("#patient-service-requests");
+ if(!panel||!list||currentUser?.role!=="PATIENT")return;
+ panel.hidden=false;
+ list.innerHTML='<p class="muted">Carregando suas solicitações...</p>';
+ try{
+  const {requests}=await api("/api/patient/service-requests");
+  list.innerHTML=requests.length?requests.map(item=>{
+   const labels={CONSULTATION:"Consulta ou avaliação",VACCINATION:"Vacinação",GUIDANCE:"Orientação sobre serviços"};
+   const status=item.statusLabel||item.status;
+   return '<article class="appointment-row"><div class="reception-queue-person"><b>'+escapeHtml(labels[item.category]||item.category)+'</b><span class="reception-status">'+escapeHtml(status)+'</span></div><p><b>Unidade:</b> '+escapeHtml(item.healthUnit.name)+' · '+escapeHtml(item.healthUnit.municipality)+'</p><p>'+escapeHtml(item.description)+'</p>'+(item.orientation?'<div class="location-note"><b>Orientação da unidade</b><p>'+escapeHtml(item.orientation)+'</p></div>':'<p class="muted">A unidade ainda não enviou uma orientação.</p>')+'<small>Enviada em '+new Date(item.createdAt).toLocaleString("pt-BR")+'</small></article>';
+  }).join(""):'<p class="muted">Você ainda não enviou solicitações de atendimento.</p>';
+ }catch(error){list.innerHTML='<p class="form-error">'+escapeHtml(error.message)+'</p>';}
+}
+async function openCitizenRequest(){
+ if(currentUser?.role!=="PATIENT"){openDialog("#auth-dialog");return;}
+ const select=$("#citizen-request-unit");
+ select.innerHTML='<option value="">Carregando unidades...</option>';
+ try{
+  const {units}=await api("/api/units");
+  select.innerHTML=units.length?'<option value="">Selecione uma unidade</option>'+units.map(unit=>'<option value="'+unit.id+'">'+escapeHtml(unit.name+" — "+unit.municipality)+'</option>').join(""):'<option value="">Nenhuma unidade ativa disponível</option>';
+  if(selectedUnit&&units.some(unit=>unit.id===selectedUnit))select.value=selectedUnit;
+  if(!units.length)throw new Error("Não há unidades ativas disponíveis neste momento.");
+  $("#citizen-request-error").textContent="";
+  openDialog("#citizen-request-dialog");
+ }catch(error){toast(error.message);}
+}
+$("#request-open")?.addEventListener("click",openCitizenRequest);
+$("#service-request-open")?.addEventListener("click",openCitizenRequest);
+$("#requests-refresh")?.addEventListener("click",loadPatientServiceRequests);
+$("#citizen-request-form")?.addEventListener("submit",async event=>{
+ event.preventDefault();
+ const button=event.submitter||event.currentTarget.querySelector('[type="submit"]');
+ const restore=beginButtonLoading(button,"Enviando...");
+ $("#citizen-request-error").textContent="";
+ try{
+  const result=await api("/api/patient/service-requests",{method:"POST",body:JSON.stringify({healthUnitId:$("#citizen-request-unit").value,category:$("#citizen-request-category").value,description:$("#citizen-request-description").value})});
+  event.currentTarget.reset();
+  closeDialog("#citizen-request-dialog");
+  toast(result.message);
+  await loadPatientServiceRequests();
+  $("#patient-requests-panel").scrollIntoView({behavior:"smooth",block:"start"});
+ }catch(error){$("#citizen-request-error").textContent=error.message;}
+ finally{restore();}
+});
+
 function closeDialog(selector) { $(selector).close(); }
 
 function beginButtonLoading(button, label) {
@@ -208,7 +256,7 @@ $("#logout-button").addEventListener("click", async () => {
   }
 });
 $("#schedule-open").addEventListener("click", startSchedule);
-$("#service-schedule").addEventListener("click", startSchedule);
+$("#service-schedule")?.addEventListener("click", startSchedule);
 
 $("#register-open").addEventListener("click", () => {
   closeDialog("#auth-dialog");
