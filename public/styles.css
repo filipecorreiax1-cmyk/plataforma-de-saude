@@ -1884,3 +1884,100 @@ body.is-admin-layout .admin-user-logout:hover {
 @media(prefers-reduced-motion:reduce) {
   .staff-portal .admin-sidebar-nav a, .staff-portal .button { transition:none!important; }
 }
+
+
+/* Menu administrativo por categorias expansíveis */
+.admin-sidebar-nav{display:flex;flex-direction:column;gap:7px}
+.admin-nav-dropdown{border:1px solid transparent;border-radius:12px;overflow:hidden}
+.admin-nav-dropdown[open]{background:#f8fbfa;border-color:#e7efed}
+.admin-nav-dropdown>summary{list-style:none;display:flex;align-items:center;gap:11px;min-height:46px;padding:11px 12px;border-radius:11px;color:#35545d;font-size:13px;font-weight:750;cursor:pointer;user-select:none;transition:background .18s ease,color .18s ease}
+.admin-nav-dropdown>summary::-webkit-details-marker{display:none}
+.admin-nav-dropdown>summary:hover,.admin-nav-dropdown>summary:focus-visible{background:#edf6f4;color:#08777b;outline:none}
+.admin-nav-summary-icon{display:inline-grid;place-items:center;width:21px;height:21px;flex:0 0 21px;color:#438287;font-size:17px}
+.admin-nav-chevron{margin-left:auto;color:#789095;font-size:18px;transition:transform .2s ease}
+.admin-nav-dropdown[open]>.admin-nav-chevron{transform:rotate(180deg)}
+.admin-nav-dropdown[open]>summary .admin-nav-chevron{transform:rotate(180deg)}
+.admin-nav-submenu{display:grid;gap:4px;padding:2px 8px 9px 35px}
+.admin-nav-submenu a{display:flex;align-items:center;gap:9px;min-height:39px;padding:9px 10px;border-radius:9px;color:#61777d;text-decoration:none;font-size:12px;font-weight:650;transition:background .18s ease,color .18s ease}
+.admin-nav-submenu a span:first-child{display:inline-grid;place-items:center;width:18px;height:18px;flex:0 0 18px;color:#679195;font-size:14px}
+.admin-nav-submenu a:hover{background:#edf6f4;color:#08777b}
+.admin-nav-submenu a.active{background:#e2f1ed;color:#08777b;box-shadow:inset 3px 0 #0a8b87}
+.admin-nav-dropdown>summary:focus-visible,.admin-nav-submenu a:focus-visible{outline:3px solid #f2bd55;outline-offset:2px}
+@media(max-width:900px){.admin-sidebar-nav{display:flex;flex-direction:column;gap:7px}.admin-nav-dropdown>summary{min-height:48px}.admin-nav-submenu a{min-height:43px}}
+@media(prefers-reduced-motion:reduce){.admin-nav-dropdown>summary,.admin-nav-chevron,.admin-nav-submenu a{transition:none}}
+
+
+/* Navegação administrativa compacta: submenus discretos */
+.admin-sidebar-nav{display:flex;flex-direction:column;gap:5px;padding:12px 0}
+.admin-sidebar-nav .admin-nav-home{display:flex;align-items:center;gap:10px;min-height:40px;padding:9px 11px;border-radius:9px;text-decoration:none;font-size:12px;font-weight:700}
+.admin-sidebar-nav .admin-nav-home>span{width:18px;text-align:center;font-size:16px}
+.admin-nav-section{display:grid;gap:2px}
+.admin-nav-section-label{padding:9px 11px 3px;font-size:9px;font-weight:800;letter-spacing:.11em;color:#8a9b9f}
+.admin-nav-dropdown{border:0;border-radius:8px;overflow:visible;background:transparent}
+.admin-nav-dropdown>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;padding:8px 11px;border-radius:8px;list-style:none;cursor:pointer;user-select:none;font-size:12px;font-weight:650;transition:background .16s ease,color .16s ease}
+.admin-nav-dropdown>summary::-webkit-details-marker{display:none}
+.admin-nav-dropdown>summary:hover,.admin-nav-dropdown>summary:focus-visible{background:rgba(80,185,177,.10);outline:none}
+.admin-nav-chevron{margin-left:auto;font-size:14px;opacity:.7;transition:transform .16s ease}
+.admin-nav-dropdown[open]>summary .admin-nav-chevron{transform:rotate(180deg)}
+.admin-nav-submenu{display:grid;gap:2px;padding:2px 0 5px 12px;margin-left:11px;border-left:1px solid rgba(125,155,160,.28)}
+.admin-nav-submenu a{display:flex;align-items:center;min-height:32px;padding:7px 10px;border-radius:7px;text-decoration:none;font-size:11px;font-weight:550;transition:background .16s ease,color .16s ease}
+.admin-nav-submenu a:hover,.admin-nav-submenu a:focus-visible{background:rgba(80,185,177,.10);outline:none}
+.admin-nav-submenu a.active{background:rgba(80,185,177,.16);font-weight:750}
+@media(max-width:900px){
+ .admin-sidebar-nav{gap:4px}
+ .admin-nav-dropdown>summary{min-height:40px}
+ .admin-nav-submenu a{min-height:38px}
+}
+@media(prefers-reduced-motion:reduce){.admin-nav-dropdown>summary,.admin-nav-chevron,.admin-nav-submenu a{transition:none}}
+/* Contraste e hierarquia preservados no tema escuro do portal profissional */
+.staff-portal .admin-nav-section-label{color:#8fb2bf}
+.staff-portal .admin-nav-dropdown>summary{color:#d7e7ec}
+.staff-portal .admin-nav-dropdown>summary:hover,.staff-portal .admin-nav-dropdown>summary:focus-visible{color:#fff;background:rgba(80,185,177,.13)}
+.staff-portal .admin-nav-submenu{border-left-color:rgba(183,208,216,.28)}
+.staff-portal .admin-nav-submenu a{color:#c3d9df}
+.staff-portal .admin-nav-submenu a:hover,.staff-portal .admin-nav-submenu a:focus-visible{color:#fff;background:rgba(80,185,177,.13)}
+.staff-portal .admin-nav-submenu a.active{color:#fff;background:rgba(80,185,177,.22);box-shadow:inset 2px 0 #65c9c0}
+.staff-portal .admin-sidebar-nav .admin-nav-home{color:#d7e7ec}
+.staff-portal .admin-sidebar-nav .admin-nav-home>span{color:#70d0ca}
+.staff-portal .admin-sidebar-nav .admin-nav-home:hover{color:#fff;background:rgba(80,185,177,.13)}
+.staff-portal .admin-sidebar-nav .admin-nav-home.active{color:#123b4b;background:linear-gradient(110deg,#65c9c0,#72c9f3)}
+.staff-portal .admin-sidebar-nav .admin-nav-home.active>span{color:#123b4b}
+
+
+/* Menu administrativo: expansão simples, sem cartão ou seta */
+.staff-portal .admin-nav-dropdown,
+.staff-portal .admin-nav-dropdown[open]{
+  background:transparent!important;
+  border:0!important;
+  box-shadow:none!important;
+}
+.staff-portal .admin-nav-dropdown>summary{
+  justify-content:flex-start;
+  background:transparent!important;
+  border:0!important;
+  box-shadow:none!important;
+  padding-left:11px;
+}
+.staff-portal .admin-nav-dropdown[open]>summary{
+  color:#fff;
+}
+.staff-portal .admin-nav-dropdown>summary:hover,
+.staff-portal .admin-nav-dropdown>summary:focus-visible{
+  background:rgba(80,185,177,.08)!important;
+}
+.staff-portal .admin-nav-submenu{
+  margin-left:11px;
+  padding:2px 0 5px 12px;
+  border-left:1px solid rgba(183,208,216,.22);
+  background:transparent!important;
+}
+.staff-portal .admin-nav-submenu a{
+  background:transparent!important;
+  box-shadow:none!important;
+}
+.staff-portal .admin-nav-submenu a.active{
+  color:#fff;
+  background:rgba(80,185,177,.14)!important;
+  box-shadow:inset 2px 0 #65c9c0!important;
+}
+.staff-portal .admin-nav-chevron{display:none!important}
