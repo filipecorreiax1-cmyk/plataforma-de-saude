@@ -88,14 +88,19 @@ async function loadReceptionData(){
   $("#reception-appointments").innerHTML="";
   $("#reception-queue").innerHTML="";
   $("#reception-summary").innerHTML="";
+  $("#reception-service-requests").innerHTML="";
   $("#reception-message").textContent="Selecione uma unidade para consultar a fila.";
   return;
  }
  try{
-  const [a,q]=await Promise.all([
+  const [a,q,r]=await Promise.all([
    api("/api/reception/appointments?unitId="+encodeURIComponent(unitId)),
-   api("/api/reception/queue?unitId="+encodeURIComponent(unitId))
+   api("/api/reception/queue?unitId="+encodeURIComponent(unitId)),
+   api("/api/reception/service-requests?unitId="+encodeURIComponent(unitId))
   ]);
+  const requestCategories={CONSULTATION:"Consulta ou avaliação",VACCINATION:"Vacinação",GUIDANCE:"Orientação sobre serviços"};
+  const requestStatuses={RECEIVED:"Recebida",IN_REVIEW:"Em análise",AWAITING_PATIENT:"Aguardando cidadão",REFERRED:"Encaminhada",RESOLVED:"Orientação concluída",CLOSED:"Encerrada"};
+  $("#reception-service-requests").innerHTML=r.requests.length?r.requests.map(item=>'<article class="appointment-row reception-request-item" data-request-id="'+item.id+'"><div class="reception-queue-person"><b>'+esc(item.patient.name)+'</b><span class="reception-status">'+esc(requestStatuses[item.status]||item.status)+'</span></div><p><b>'+esc(requestCategories[item.category]||item.category)+'</b> · '+new Date(item.createdAt).toLocaleString("pt-BR")+'</p><p>'+esc(item.description)+'</p>'+(item.orientation?'<div class="location-note"><b>Orientação registrada</b><p>'+esc(item.orientation)+'</p></div>':'')+'<label>Status da solicitação<select data-request-status="'+item.id+'">'+["IN_REVIEW","AWAITING_PATIENT","REFERRED","RESOLVED","CLOSED"].map(status=>'<option value="'+status+'" '+(item.status===status?"selected":"")+'>'+requestStatuses[status]+'</option>').join("")+'</select></label><label>Orientação para o cidadão<textarea rows="2" maxlength="1000" data-request-orientation="'+item.id+'" placeholder="Escreva a orientação ou o encaminhamento">'+esc(item.orientation||"")+'</textarea></label><div class="staff-person-actions"><button class="button button-primary" type="button" data-save-service-request="'+item.id+'">Salvar atualização</button></div></article>').join(""):'<p class="muted">Não há solicitações pendentes para esta unidade.</p>';
   $("#reception-appointments").innerHTML=a.appointments.length?a.appointments.map(x=>{
    const canMarkNoShow=new Date(x.startsAt).getTime()<=Date.now();
    return '<article class="appointment-row"><b>'+esc(x.patient.name)+'</b><p>'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(x.doctor)+'</p><p>CPF: '+esc(x.patient.cpf)+' · Cartão SUS: '+esc(x.patient.susCard||"Não informado")+'</p><div class="staff-person-actions"><button class="button button-primary" type="button" data-reception-checkin="'+x.id+'">Confirmar chegada</button>'+(canMarkNoShow?'<button class="button button-outline" type="button" data-reception-no-show="'+x.id+'">Registrar não comparecimento</button>':'')+'</div></article>';
