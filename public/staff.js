@@ -84,19 +84,45 @@ function finishAppLoading(){
 async function loadReceptionUnits(){const d=await api("/api/reception/units");$("#reception-unit").innerHTML='<option value="">Selecione sua unidade</option>'+d.units.map(u=>'<option value="'+u.id+'">'+esc(u.name)+' · '+esc(u.municipality)+'</option>').join("");if(!d.units.length){$("#reception-appointments").innerHTML="";$("#reception-queue").innerHTML="";$("#reception-refresh").disabled=true;$("#reception-message").textContent="Nenhuma unidade está vinculada a este usuário. Solicite ao administrador o vínculo com a unidade correta.";return}$("#reception-refresh").disabled=false;if(d.units.length===1){$("#reception-unit").value=d.units[0].id;await loadReceptionData()}}
 async function loadReceptionData(){
  const unitId=$("#reception-unit").value;
- if(!unitId){$("#reception-appointments").innerHTML="";$("#reception-queue").innerHTML="";$("#reception-message").textContent="Selecione uma unidade para consultar a fila.";return}
+ if(!unitId){
+  $("#reception-appointments").innerHTML="";
+  $("#reception-queue").innerHTML="";
+  $("#reception-summary").innerHTML="";
+  $("#reception-message").textContent="Selecione uma unidade para consultar a fila.";
+  return;
+ }
  try{
-  const [a,q]=await Promise.all([api("/api/reception/appointments?unitId="+encodeURIComponent(unitId)),api("/api/reception/queue?unitId="+encodeURIComponent(unitId))]);
+  const [a,q]=await Promise.all([
+   api("/api/reception/appointments?unitId="+encodeURIComponent(unitId)),
+   api("/api/reception/queue?unitId="+encodeURIComponent(unitId))
+  ]);
   $("#reception-appointments").innerHTML=a.appointments.length?a.appointments.map(x=>{
    const canMarkNoShow=new Date(x.startsAt).getTime()<=Date.now();
    return '<article class="appointment-row"><b>'+esc(x.patient.name)+'</b><p>'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(x.doctor)+'</p><p>CPF: '+esc(x.patient.cpf)+' · Cartão SUS: '+esc(x.patient.susCard||"Não informado")+'</p><div class="staff-person-actions"><button class="button button-primary" type="button" data-reception-checkin="'+x.id+'">Confirmar chegada</button>'+(canMarkNoShow?'<button class="button button-outline" type="button" data-reception-no-show="'+x.id+'">Registrar não comparecimento</button>':'')+'</div></article>';
   }).join(""):'<p class="muted">Não há agendamentos pendentes de chegada hoje.</p>';
-  const queueHtml=q.queue.length?q.queue.map(x=>{
-   const completed=x.appointmentStatus==="COMPLETED";
-   return '<article class="appointment-row"><b>Senha '+String(x.queueNumber).padStart(3,"0")+' · '+esc(x.patient.name)+'</b><p>'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(x.doctor)+'</p><p>Status: '+(completed?"Atendido":x.status==="CALLED"?"Chamado":"Aguardando")+'</p>'+(completed?'':'<div class="staff-person-actions"><button class="button button-outline" type="button" data-reception-status="'+x.id+'" data-status="'+(x.status==="CALLED"?"WAITING":"CALLED")+'">'+(x.status==="CALLED"?"Voltar para fila":"Chamar paciente")+'</button>'+(x.status==="CALLED"?'<button class="button button-primary" type="button" data-reception-complete="'+x.id+'">Finalizar atendimento</button>':'')+'</div>')+'</article>';
-  }).join(""):'<p class="muted">A fila ainda está vazia.</p>';
-  const noShowHtml=q.noShows&&q.noShows.length?'<h4>Não comparecimentos registrados hoje</h4>'+q.noShows.map(x=>'<article class="appointment-row"><b>'+esc(x.patient.name)+'</b><p>'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(x.doctor)+'</p><p>Status: Não compareceu</p></article>').join(""):"";
-  $("#reception-queue").innerHTML=queueHtml+noShowHtml;
+  const items=q.queue||[];
+  const completed=items.filter(x=>x.appointmentStatus==="COMPLETED"||x.status==="ATTENDED");
+  const called=items.filter(x=>x.status==="CALLED"&&x.appointmentStatus!=="COMPLETED");
+  const waiting=items.filter(x=>x.status!=="CALLED"&&x.status!=="ATTENDED"&&x.appointmentStatus!=="COMPLETED");
+  const noShows=q.noShows||[];
+  $("#reception-summary").innerHTML=[
+   ["Aguardando",waiting.length,"waiting"],
+   ["Chamados",called.length,"called"],
+   ["Atendidos",completed.length,"completed"],
+   ["Não compareceram",noShows.length,"no-show"]
+  ].map(([label,count,kind])=>'<div class="reception-stat reception-stat-'+kind+'"><span>'+label+'</span><strong>'+count+'</strong></div>').join("");
+  const renderQueueItem=x=>{
+   const isDone=x.appointmentStatus==="COMPLETED"||x.status==="ATTENDED";
+   const isCalled=x.status==="CALLED";
+   const status=isDone?"Atendido":isCalled?"Chamado":"Aguardando";
+   return '<article class="appointment-row reception-queue-item"><div class="reception-queue-person"><b>Senha '+String(x.queueNumber).padStart(3,"0")+' · '+esc(x.patient.name)+'</b><span class="reception-status reception-status-'+(isDone?"completed":isCalled?"called":"waiting")+'">'+status+'</span></div><p>'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(x.doctor)+'</p>'+(isDone?'':'<div class="staff-person-actions"><button class="button button-outline" type="button" data-reception-status="'+x.id+'" data-status="'+(isCalled?"WAITING":"CALLED")+'">'+(isCalled?"Voltar para fila":"Chamar paciente")+'</button>'+(isCalled?'<button class="button button-primary" type="button" data-reception-complete="'+x.id+'">Finalizar atendimento</button>':'')+'</div>')+'</article>';
+  };
+  const renderGroup=(title,list,empty)=>'<section class="reception-queue-group"><div class="reception-group-heading"><h4>'+title+'</h4><span>'+list.length+'</span></div><div class="staff-list">'+(list.length?list.map(renderQueueItem).join(""):'<p class="muted reception-empty">'+empty+'</p>')+'</div></section>';
+  $("#reception-queue").innerHTML=
+   renderGroup("Aguardando chamada",waiting,"Nenhum paciente aguardando.")+
+   renderGroup("Em atendimento / chamados",called,"Nenhum paciente chamado no momento.")+
+   renderGroup("Atendimentos finalizados",completed,"Nenhum atendimento finalizado hoje.")+
+   (noShows.length?renderGroup("Não comparecimentos",noShows.map(x=>({...x,status:"NO_SHOW"})),""):'');
   $("#reception-message").textContent="Atendimento atualizado.";
  }catch(e){$("#reception-message").textContent=e.message}
 }
