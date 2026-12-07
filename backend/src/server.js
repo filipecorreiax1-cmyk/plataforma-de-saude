@@ -39,7 +39,7 @@ app.get("/api/internal/expire-service-requests",async(req,res)=>{
 });
 
 app.post("/api/auth/register",registerLimiter,async(req,res)=>{try{const d=z.object({name:z.string().trim().min(3).max(100),email:z.string().email().max(160),password:z.string().min(10).max(72),cpf:cpfSchema,phone:z.string().min(10).max(20),susCard:z.string().optional(),dateOfBirth:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),privacyNoticeAccepted:z.literal(true)}).parse(req.body);const email=d.email.toLowerCase();if(await prisma.user.findFirst({where:{OR:[{email},{cpf:d.cpf}]}}))return res.status(409).json({error:"Já existe cadastro com este e-mail ou CPF."});const u=await prisma.user.create({data:{name:d.name,email,cpf:d.cpf,phone:d.phone,susCard:d.susCard?d.susCard.replace(/\D/g,""):null,dateOfBirth:d.dateOfBirth?new Date(d.dateOfBirth+"T00:00:00.000Z"):null,privacyNoticeAcceptedAt:new Date(),passwordHash:await bcrypt.hash(d.password,12),role:"PATIENT"}});await log(u.id,"PATIENT_REGISTERED","User",u.id);res.status(201).json({message:"Cadastro realizado. Faça login para continuar.",user:safe(u)})}catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível realizar o cadastro."})}});
-app.post("/api/auth/login",loginLimiter,async(req,res)=>{try{const d=z.object({email:z.string().email(),password:z.string().min(1),otp:z.string().optional()}).parse(req.body);const u=await prisma.user.findUnique({where:{email:d.email.toLowerCase()}});if(!u||!u.active||!await bcrypt.compare(d.password,u.passwordHash))return res.status(401).json({error:"E-mail ou senha incorretos."});const requires2FA=["DOCTOR","NURSE","RECEPTIONIST","PHARMACIST","COORDINATOR"].includes(u.role)||(u.role==="ADMIN"&&u.twoFactorOn);if(requires2FA&&(!u.twoFactorOn||!u.twoFactorSecret))return res.status(403).json({error:"Esta conta profissional precisa ter a autenticação em duas etapas configurada e ativada pelo administrador antes do primeiro acesso."});if(requires2FA&&!d.otp)return res.json({requiresTwoFactor:true,message:"Senha confirmada. Informe o código de 6 dígitos do aplicativo autenticador e entre novamente."});if(requires2FA&&!speakeasy.totp.verify({secret:u.twoFactorSecret,encoding:"base32",token:d.otp,window:1}))return res.status(401).json({error:"Código de autenticação em duas etapas inválido. Confira o código atual do aplicativo autenticador."});res.cookie("saude_session",token(u),{httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"strict",maxAge:28800000,path:"/"});await log(u.id,"LOGIN","User",u.id);res.json({user:safe(u)})}catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Dados de acesso inválidos."})}});
+app.post("/api/auth/login",loginLimiter,async(req,res)=>{try{const d=z.object({email:z.string().email(),password:z.string().min(1),otp:z.string().optional()}).parse(req.body);const u=await prisma.user.findUnique({where:{email:d.email.toLowerCase()}});if(!u||!u.active||!u.passwordHash||!u.email||!await bcrypt.compare(d.password,u.passwordHash))return res.status(401).json({error:"E-mail ou senha incorretos."});const requires2FA=["DOCTOR","NURSE","RECEPTIONIST","PHARMACIST","COORDINATOR"].includes(u.role)||(u.role==="ADMIN"&&u.twoFactorOn);if(requires2FA&&(!u.twoFactorOn||!u.twoFactorSecret))return res.status(403).json({error:"Esta conta profissional precisa ter a autenticação em duas etapas configurada e ativada pelo administrador antes do primeiro acesso."});if(requires2FA&&!d.otp)return res.json({requiresTwoFactor:true,message:"Senha confirmada. Informe o código de 6 dígitos do aplicativo autenticador e entre novamente."});if(requires2FA&&!speakeasy.totp.verify({secret:u.twoFactorSecret,encoding:"base32",token:d.otp,window:1}))return res.status(401).json({error:"Código de autenticação em duas etapas inválido. Confira o código atual do aplicativo autenticador."});res.cookie("saude_session",token(u),{httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"strict",maxAge:28800000,path:"/"});await log(u.id,"LOGIN","User",u.id);res.json({user:safe(u)})}catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Dados de acesso inválidos."})}});
 app.post("/api/auth/logout",(q,s)=>s.clearCookie("saude_session",{httpOnly:true,sameSite:"strict",secure:process.env.NODE_ENV==="production",path:"/"}).json({message:"Sessão encerrada."}));
 app.get("/api/auth/me",auth(),(q,s)=>s.json({user:safe(q.user)}));
 // Provisionamento de 2FA: somente administrador pode iniciar; o profissional confirma o código no app autenticador.
@@ -551,6 +551,48 @@ app.post("/api/admin/staff",auth(),roles("ADMIN"),async(req,res)=>{
  }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível cadastrar o profissional."})}
 });
 const receptionUnitAccess=async(user,unitId)=>{if(user.role==="ADMIN")return true;return Boolean(await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:unitId,userId:user.id}}}));};
+
+app.post("/api/reception/patients",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({
+   unitId:z.string().uuid(),
+   name:z.string().trim().min(3).max(100),
+   dateOfBirth:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional().or(z.literal("")),
+   cpf:z.string().optional().or(z.literal("")),
+   susCard:z.string().optional().or(z.literal("")),
+   phone:z.string().trim().max(20).optional().or(z.literal("")),
+   email:z.string().email().max(160).optional().or(z.literal("")),
+   motherName:z.string().trim().max(100).optional().or(z.literal("")),
+   addressLine:z.string().trim().max(180).optional().or(z.literal("")),
+   neighborhood:z.string().trim().max(100).optional().or(z.literal(""))
+  }).parse(req.body);
+  if(!await receptionUnitAccess(req.user,d.unitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
+  const unit=await prisma.healthUnit.findFirst({where:{id:d.unitId,active:true},select:{id:true,name:true,municipality:true}});
+  if(!unit)return res.status(400).json({error:"Unidade não encontrada ou inativa."});
+  const cpf=d.cpf?d.cpf.replace(/\\D/g,""):null;
+  if(cpf&&!cpfOk(cpf))return res.status(400).json({error:"CPF inválido. Confira os números ou deixe o campo em branco."});
+  const susCard=d.susCard?d.susCard.replace(/\\D/g,""):null;
+  if(susCard&&susCard.length!==15)return res.status(400).json({error:"O Cartão SUS deve conter 15 números."});
+  const email=d.email?d.email.toLowerCase():null;
+  const phone=d.phone?d.phone.replace(/\\D/g,""):null;
+  const dob=d.dateOfBirth?new Date(d.dateOfBirth+"T00:00:00.000Z"):null;
+  const duplicateOr=[];
+  if(cpf)duplicateOr.push({cpf});
+  if(susCard)duplicateOr.push({susCard});
+  if(email)duplicateOr.push({email});
+  if(dob)duplicateOr.push({name:{equals:d.name,mode:"insensitive"},dateOfBirth:dob});
+  if(duplicateOr.length){
+   const duplicates=await prisma.user.findMany({where:{role:"PATIENT",active:true,OR:duplicateOr},select:{id:true,name:true,dateOfBirth:true,cpf:true,susCard:true,referenceHealthUnit:{select:{name:true}}},take:10});
+   if(duplicates.length)return res.status(409).json({error:"Encontramos possíveis cadastros existentes. Confira antes de criar outro registro.",possibleDuplicates:duplicates.map(p=>({id:p.id,name:p.name,dateOfBirth:p.dateOfBirth,cpf:cpfMask(p.cpf),susCard:susMask(p.susCard),referenceUnit:p.referenceHealthUnit?.name||"Não definida"}))});
+  }
+  const patient=await prisma.$transaction(async tx=>{
+   const created=await tx.user.create({data:{name:d.name,email,passwordHash:null,cpf,susCard,phone,dateOfBirth:dob,motherName:d.motherName||null,addressLine:d.addressLine||null,neighborhood:d.neighborhood||null,municipality:unit.municipality,referenceHealthUnitId:unit.id,registrationStatus:"PENDING",registrationSource:"RECEPTION",role:"PATIENT",active:true}});
+   await tx.auditEvent.create({data:{actorId:req.user.id,action:"RECEPTION_PATIENT_CREATED",entity:"User",entityId:created.id}});
+   return created;
+  });
+  res.status(201).json({message:"Cadastro iniciado. O cidadão foi registrado com pendências para complementação.",patient:{id:patient.id,name:patient.name,referenceUnit:unit.name,registrationStatus:patient.registrationStatus}});
+ }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível cadastrar o cidadão."})}
+});
 app.get("/api/reception/patients",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
  try{
   const unitId=String(req.query.unitId||""),term=String(req.query.q||"").trim();
