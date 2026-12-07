@@ -624,12 +624,15 @@ app.patch("/api/reception/service-requests/:id/proposal",auth(),roles("RECEPTION
   if(!["RECEIVED","IN_REVIEW","AWAITING_PATIENT","PROPOSAL_SENT"].includes(current.status))return res.status(409).json({error:"Esta solicitação não aceita uma nova proposta."});
   const now=new Date();
   const result=await prisma.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT "id" FROM "ServiceRequest" WHERE "id"=${current.id} FOR UPDATE`;
+   const lockedRequest=await tx.serviceRequest.findUnique({where:{id:current.id},select:{id:true,healthUnitId:true,status:true}});
+   if(!lockedRequest||!["RECEIVED","IN_REVIEW","AWAITING_PATIENT","PROPOSAL_SENT"].includes(lockedRequest.status))throw Object.assign(new Error("Esta solicitação não aceita uma nova proposta."),{status:409});
    await tx.$queryRaw`SELECT "id" FROM "DoctorPeriodSchedule" WHERE "id"=${d.periodScheduleId} FOR UPDATE`;
    const schedule=await tx.doctorPeriodSchedule.findUnique({where:{id:d.periodScheduleId},include:{doctor:{select:{id:true,active:true,role:true,twoFactorOn:true,twoFactorSecret:true}},healthUnit:{select:{id:true,name:true,active:true}},appointments:{where:{status:"SCHEDULED"},select:{id:true}}}});
-   if(!schedule||!schedule.active||schedule.healthUnitId!==current.healthUnitId||!schedule.healthUnit?.active)throw Object.assign(new Error("O período escolhido não pertence a esta unidade ou não está mais disponível."),{status:409});
+   if(!schedule||!schedule.active||schedule.healthUnitId!==lockedRequest.healthUnitId||!schedule.healthUnit?.active)throw Object.assign(new Error("O período escolhido não pertence a esta unidade ou não está mais disponível."),{status:409});
    if(!schedule.doctor?.active||schedule.doctor.role!=="DOCTOR"||!schedule.doctor.twoFactorOn||!schedule.doctor.twoFactorSecret)throw Object.assign(new Error("O médico não está habilitado para receber novos atendimentos."),{status:409});
-   const deadline=await nextUnitResponseDeadline(tx,current.healthUnitId,now);
-   if(!await isUnitOpenAt(tx,current.healthUnitId,now))throw Object.assign(new Error("As propostas só podem ser enviadas durante o horário de funcionamento da unidade."),{status:409});
+   const deadline=await nextUnitResponseDeadline(tx,lockedRequest.healthUnitId,now);
+   if(!await isUnitOpenAt(tx,lockedRequest.healthUnitId,now))throw Object.assign(new Error("As propostas só podem ser enviadas durante o horário de funcionamento da unidade."),{status:409});
    const proposedStartsAt=new Date(d.proposedStartsAt), proposedEndsAt=new Date(proposedStartsAt.getTime()+30*60000);
    if(proposedStartsAt<=deadline||proposedStartsAt<=now||proposedStartsAt<schedule.startsAt||proposedEndsAt>schedule.endsAt||saoPauloDate(proposedStartsAt)!==schedule.date.toISOString().slice(0,10))throw Object.assign(new Error("Escolha um horário de 30 minutos dentro do período e posterior ao prazo de resposta, que termina às 12h do próximo dia de funcionamento."),{status:400});
    const proposedTime=localTime(proposedStartsAt),proposedEnd=localTime(proposedEndsAt);
