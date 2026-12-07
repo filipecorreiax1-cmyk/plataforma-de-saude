@@ -357,3 +357,46 @@ model ServiceRequest {
   @@index([proposedPeriodScheduleId, status, responseDeadlineAt])
   @@index([proposedDoctorId])
 }
+
+
+// Estrutura territorial do trabalho dos Agentes Comunitários de Saúde.
+model Territory {
+  id           String      @id @default(uuid())
+  healthUnitId String
+  name         String
+  description  String?
+  active       Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  healthUnit   HealthUnit  @relation(fields: [healthUnitId], references: [id], onDelete: Cascade)
+  microAreas   MicroArea[]
+  @@unique([healthUnitId, name])
+  @@index([healthUnitId, active])
+}
+
+model MicroArea {
+  id          String                @id @default(uuid())
+  territoryId String
+  code        String
+  name        String
+  active      Boolean               @default(true)
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+  territory   Territory             @relation(fields: [territoryId], references: [id], onDelete: Cascade)
+  assignments MicroAreaAssignment[]
+  @@unique([territoryId, code])
+  @@index([territoryId, active])
+}
+
+model MicroAreaAssignment {
+  id          String    @id @default(uuid())
+  microAreaId String
+  userId      String
+  assignedAt  DateTime  @default(now())
+  endedAt     DateTime?
+  createdAt   DateTime  @default(now())
+  microArea   MicroArea @relation(fields: [microAreaId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, endedAt])
+  @@index([microAreaId, endedAt])
+}
