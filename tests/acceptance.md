@@ -157,6 +157,7 @@ Executar somente na prévia com banco isolado e cidadãos fictícios.
 - [ ] Pesquisa registra evento de auditoria; cidadão de outra área não pode ser tratado como morador local sem confirmação e atualização territorial.
 
 - [ ] Vincular cidadão à família exige cidadão ativo do município e família da microárea atribuída.
+- [ ] Impedir que um cidadão já vinculado a uma família ativa de outra microárea seja associado diretamente; exigir confirmação e atualização territorial para evitar duplicidade entre áreas.
 - [ ] Se a pesquisa não localizar cidadão, ACS pode iniciar cadastro municipal básico sem credenciais, com origem ACS e situação pendente.
 - [ ] Cadastro básico ACS valida CPF/CNS quando informados, verifica possíveis duplicidades e nunca une registros automaticamente.
 - [ ] Cadastro iniciado pelo ACS fica disponível à recepção para complementação e não permite login do cidadão sem credenciais.
