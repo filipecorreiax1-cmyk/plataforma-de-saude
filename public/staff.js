@@ -286,6 +286,39 @@ $("#unit-form").onsubmit=async e=>{e.preventDefault();$("#unit-message").textCon
 
 async function loadAcsTerritories(){const unitId=$("#acs-territory-unit")?.value;if(!unitId)return;try{const d=await api("/api/admin/acs/territories?unitId="+encodeURIComponent(unitId));const territories=d.territories||[];$("#acs-microarea-territory").innerHTML='<option value="">Selecione um território</option>'+territories.filter(t=>t.active).map(t=>'<option value="'+t.id+'">'+esc(t.name)+'</option>').join("");const areas=territories.flatMap(t=>(t.microAreas||[]).filter(a=>a.active).map(a=>({id:a.id,label:t.name+" · "+a.code+" — "+a.name})));$("#acs-assignment-area").innerHTML='<option value="">Selecione uma microárea</option>'+areas.map(a=>'<option value="'+a.id+'">'+esc(a.label)+'</option>').join("");$("#acs-territory-list").innerHTML=territories.length?territories.map(t=>'<article class="appointment-row"><b>'+esc(t.name)+'</b><p>'+esc(t.description||"Sem descrição")+(t.active?"":" · Inativo")+'</p>'+(t.microAreas||[]).map(a=>'<div class="unit-doctor-row"><span>'+esc(a.code)+' — '+esc(a.name)+(a.active?"":" · Inativa")+' · '+((a.assignments||[]).map(x=>esc(x.user.name)).join(", ")||"Sem ACS atribuído")+'</span>'+((a.assignments||[]).map(x=>'<button type="button" class="button button-outline button-small" data-acs-end-assignment="'+x.id+'">Encerrar atribuição</button>').join(""))+'</div>').join("")+'</article>').join(""):"<p class='muted'>Nenhum território cadastrado nesta unidade.</p>"}catch(e){$("#acs-territory-list").textContent=e.message}}
 $("#acs-territory-unit")?.addEventListener("change",loadAcsTerritories);
+
+async function loadAcsTransferDwellings(){
+ const unitId=$("#acs-transfer-unit")?.value,container=$("#acs-transfer-dwellings");
+ if(!unitId||!container)return;
+ container.innerHTML='<p class="muted">Carregando domicílios...</p>';
+ try{
+  const d=await api("/api/admin/acs/dwellings?unitId="+encodeURIComponent(unitId));
+  const destinations=d.destinations||[];
+  container.innerHTML=(d.dwellings||[]).length?d.dwellings.map(dw=>{
+   const current=dw.microArea;
+   const options=destinations.filter(a=>a.id!==current.id).map(a=>'<option value="'+a.id+'">'+esc(a.territory.healthUnit.name)+' · '+esc(a.territory.name)+' · '+esc(a.code)+' — '+esc(a.name)+'</option>').join("");
+   return '<article class="appointment-row"><b>'+esc(dw.addressLine)+'</b><p>'+esc(dw.neighborhood||"Bairro não informado")+' · '+esc(current.territory.healthUnit.name)+' · '+esc(current.territory.name)+' · Microárea '+esc(current.code)+' — '+esc(current.name)+'</p><p>'+dw._count.households+' família(s) · '+dw._count.visits+' visita(s) registrada(s) · Situação: '+esc(dw.status)+'</p><label>Nova microárea<select data-transfer-target="'+dw.id+'"><option value="">Selecione o destino</option>'+options+'</select></label><label>Justificativa<textarea rows="2" maxlength="500" minlength="5" data-transfer-reason="'+dw.id+'" placeholder="Explique o motivo da transferência"></textarea></label><div class="staff-person-actions"><button class="button button-primary" type="button" data-transfer-dwelling="'+dw.id+'" '+(!options?'disabled':'')+'>Transferir domicílio</button><button class="button button-outline" type="button" data-transfer-history="'+dw.id+'">Ver histórico</button></div><div data-transfer-history-result="'+dw.id+'" class="muted"></div></article>';
+  }).join(""):'<p class="muted">Não há domicílios cadastrados nesta unidade.</p>';
+ }catch(e){container.textContent=e.message}
+}
+$("#acs-transfer-unit")?.addEventListener("change",loadAcsTransferDwellings);
+$("#acs-transfer-dwellings")?.addEventListener("click",async e=>{
+ const transfer=e.target.closest("[data-transfer-dwelling]");
+ const history=e.target.closest("[data-transfer-history]");
+ if(history){
+  const id=history.dataset.transferHistory,node=$("[data-transfer-history-result=\""+id+"\"]");
+  node.textContent="Carregando histórico...";
+  try{const d=await api("/api/admin/acs/dwellings/"+id+"/transfers");node.innerHTML=(d.transfers||[]).length?d.transfers.map(x=>'<p><b>'+new Date(x.transferredAt).toLocaleString("pt-BR")+'</b> · '+esc(x.fromMicroArea.territory.healthUnit.name)+' / '+esc(x.fromMicroArea.territory.name)+' / '+esc(x.fromMicroArea.code)+' → '+esc(x.toMicroArea.territory.healthUnit.name)+' / '+esc(x.toMicroArea.territory.name)+' / '+esc(x.toMicroArea.code)+'<br>Responsável: '+esc(x.transferredBy.name)+' · Motivo: '+esc(x.reason)+'</p>').join(""):'Nenhuma transferência registrada.'}catch(err){node.textContent=err.message}
+  return;
+ }
+ if(!transfer)return;
+ const id=transfer.dataset.transferDwelling,target=$("[data-transfer-target=\""+id+"\"]").value,reason=$("[data-transfer-reason=\""+id+"\"]").value.trim();
+ if(!target||reason.length<5){toast("Selecione a microárea de destino e informe uma justificativa de pelo menos 5 caracteres.");return}
+ if(!confirm("Confirmar a transferência deste domicílio? As visitas anteriores permanecerão no histórico da microárea de origem."))return;
+ transfer.disabled=true;
+ try{const d=await api("/api/admin/acs/dwellings/"+id+"/transfer",{method:"POST",body:JSON.stringify({toMicroAreaId:target,reason})});toast(d.message);await loadAcsTransferDwellings();await loadAcsTerritories()}catch(err){toast(err.message);transfer.disabled=false}
+});
+
 $("#acs-territory-form")?.addEventListener("submit",async e=>{e.preventDefault();try{const unitId=$("#acs-territory-unit").value,d=await api("/api/admin/acs/territories",{method:"POST",body:JSON.stringify({healthUnitId:unitId,name:$("#acs-territory-name").value,description:$("#acs-territory-description").value})});$("#acs-territory-message").textContent=d.message;$("#acs-territory-name").value="";$("#acs-territory-description").value="";$("#acs-territory-unit").value=unitId;await loadAcsTerritories()}catch(x){$("#acs-territory-message").textContent=x.message}});
 $("#acs-microarea-form")?.addEventListener("submit",async e=>{e.preventDefault();try{const d=await api("/api/admin/acs/micro-areas",{method:"POST",body:JSON.stringify({territoryId:$("#acs-microarea-territory").value,code:$("#acs-microarea-code").value,name:$("#acs-microarea-name").value})});$("#acs-microarea-message").textContent=d.message;$("#acs-microarea-code").value="";$("#acs-microarea-name").value="";await loadAcsTerritories()}catch(x){$("#acs-microarea-message").textContent=x.message}});
 $("#acs-assignment-form")?.addEventListener("submit",async e=>{e.preventDefault();try{const d=await api("/api/admin/acs/assignments",{method:"POST",body:JSON.stringify({microAreaId:$("#acs-assignment-area").value,userId:$("#acs-assignment-user").value})});$("#acs-assignment-message").textContent=d.message;e.target.reset();await loadAcsTerritories()}catch(x){$("#acs-assignment-message").textContent=x.message}});
