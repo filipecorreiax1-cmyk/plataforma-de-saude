@@ -509,7 +509,24 @@ app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(
   try{const d=z.object({territoryId:z.string().uuid(),code:z.string().trim().min(1).max(20),name:z.string().trim().min(2).max(100)}).parse(req.body);const territory=await prisma.territory.findFirst({where:{id:d.territoryId,active:true,healthUnit:{is:{active:true}}}});if(!territory)return res.status(404).json({error:"Território não encontrado ou unidade inativa."});const microArea=await prisma.microArea.create({data:d});await log(req.user.id,"ACS_MICRO_AREA_CREATED","MicroArea",microArea.id);res.status(201).json({microArea,message:"Microárea cadastrada."})}catch(e){logError(e,req);res.status(e.code==="P2002"?409:400).json({error:e.code==="P2002"?"Já existe uma microárea com esse código neste território.":validationMessage(e)||"Não foi possível cadastrar a microárea."})}
  });
  app.post("/api/admin/acs/assignments",auth(),roles("ADMIN"),async(req,res)=>{
-  try{const d=z.object({microAreaId:z.string().uuid(),userId:z.string().uuid()}).parse(req.body);const [area,acs,unitAssignment]=await Promise.all([prisma.microArea.findFirst({where:{id:d.microAreaId,active:true,territory:{is:{active:true,healthUnit:{is:{active:true}}}}},include:{territory:true}}),prisma.user.findFirst({where:{id:d.userId,role:"ACS",active:true}}),prisma.healthUnitStaff.findFirst({where:{userId:d.userId}})]);if(!area)return res.status(404).json({error:"Microárea não encontrada ou inativa."});if(!acs)return res.status(404).json({error:"ACS não encontrado ou inativo."});if(!unitAssignment||unitAssignment.healthUnitId!==area.territory.healthUnitId)return res.status(400).json({error:"O ACS precisa estar vinculado à mesma unidade da microárea."});const current=await prisma.microAreaAssignment.findFirst({where:{userId:acs.id,endedAt:null}});if(current&&current.microAreaId!==area.id)return res.status(409).json({error:"Este ACS já possui uma microárea ativa. Encerre a atribuição atual antes de transferi-lo."});const occupied=await prisma.microAreaAssignment.findFirst({where:{microAreaId:area.id,endedAt:null,userId:{not:acs.id}}});if(occupied)return res.status(409).json({error:"Esta microárea já possui um ACS responsável."});const assignment=current||await prisma.microAreaAssignment.create({data:{microAreaId:area.id,userId:acs.id}});await log(req.user.id,"ACS_MICRO_AREA_ASSIGNED","MicroAreaAssignment",assignment.id);res.status(201).json({assignment,message:"ACS atribuído à microárea."})}catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível atribuir o ACS."})}
+  try{
+   const d=z.object({microAreaId:z.string().uuid(),userId:z.string().uuid()}).parse(req.body);
+   const assignment=await prisma.$transaction(async tx=>{
+    const area=await tx.microArea.findFirst({where:{id:d.microAreaId,active:true,territory:{is:{active:true,healthUnit:{is:{active:true}}}}},include:{territory:true}});
+    const acs=await tx.user.findFirst({where:{id:d.userId,role:"ACS",active:true}});
+    const unitAssignment=await tx.healthUnitStaff.findFirst({where:{userId:d.userId}});
+    if(!area)throw Object.assign(new Error("Microárea não encontrada ou inativa."),{status:404});
+    if(!acs)throw Object.assign(new Error("ACS não encontrado ou inativo."),{status:404});
+    if(!unitAssignment||unitAssignment.healthUnitId!==area.territory.healthUnitId)throw Object.assign(new Error("O ACS precisa estar vinculado à mesma unidade da microárea."),{status:400});
+    const current=await tx.microAreaAssignment.findFirst({where:{userId:acs.id,endedAt:null}});
+    if(current&&current.microAreaId!==area.id)throw Object.assign(new Error("Este ACS já possui uma microárea ativa. Encerre a atribuição atual antes de transferi-lo."),{status:409});
+    const occupied=await tx.microAreaAssignment.findFirst({where:{microAreaId:area.id,endedAt:null,userId:{not:acs.id}}});
+    if(occupied)throw Object.assign(new Error("Esta microárea já possui um ACS responsável."),{status:409});
+    return current||await tx.microAreaAssignment.create({data:{microAreaId:area.id,userId:acs.id}});
+   },{isolationLevel:"Serializable"});
+   await log(req.user.id,"ACS_MICRO_AREA_ASSIGNED","MicroAreaAssignment",assignment.id);
+   res.status(201).json({assignment,message:"ACS atribuído à microárea."});
+  }catch(e){logError(e,req);res.status(e.status|| (e.code==="P2034"?409:400)).json({error:e.status?e.message:e.code==="P2034"?"Outra atribuição foi registrada simultaneamente. Atualize a tela e tente novamente.":validationMessage(e)||"Não foi possível atribuir o ACS."})}
  });
  app.delete("/api/admin/acs/assignments/:id",auth(),roles("ADMIN"),async(req,res)=>{
   const assignment=await prisma.microAreaAssignment.findFirst({where:{id:req.params.id,endedAt:null}});if(!assignment)return res.status(404).json({error:"Atribuição ativa não encontrada."});await prisma.microAreaAssignment.update({where:{id:assignment.id},data:{endedAt:new Date()}});await log(req.user.id,"ACS_MICRO_AREA_ASSIGNMENT_ENDED","MicroAreaAssignment",assignment.id);res.json({message:"Atribuição encerrada. O histórico foi preservado."});
