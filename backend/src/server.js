@@ -889,17 +889,18 @@ async function expireServiceRequestProposals(db, where = {}) {
    select:{id:true}
   });
   if(!due.length)return 0;
-  const ids=due.map(item=>item.id);
-  const expired=await tx.serviceRequest.updateMany({
-   where:{...where,id:{in:ids},status:"PROPOSAL_SENT",responseDeadlineAt:{lte:now}},
-   data:{status:"EXPIRED",cancellationReason:"Prazo encerrado sem resposta do cidadão.",handledAt:now}
-  });
-  if(expired.count){
-   await tx.auditEvent.createMany({
-    data:ids.slice(0,expired.count).map(id=>({actorId:null,action:"SERVICE_REQUEST_PROPOSAL_EXPIRED",entity:"ServiceRequest",entityId:id}))
+  let count=0;
+  for(const item of due){
+   const changed=await tx.serviceRequest.updateMany({
+    where:{...where,id:item.id,status:"PROPOSAL_SENT",responseDeadlineAt:{lte:now}},
+    data:{status:"EXPIRED",cancellationReason:"Prazo encerrado sem resposta do cidadão.",handledAt:now}
    });
+   if(changed.count){
+    await tx.auditEvent.create({data:{actorId:null,action:"SERVICE_REQUEST_PROPOSAL_EXPIRED",entity:"ServiceRequest",entityId:item.id}});
+    count+=changed.count;
+   }
   }
-  return expired.count;
+  return count;
  };
  return typeof db.$transaction==="function"?db.$transaction(run):run(db);
 }
