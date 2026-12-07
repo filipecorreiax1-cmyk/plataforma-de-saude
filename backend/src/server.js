@@ -557,7 +557,7 @@ app.post("/api/reception/patients",auth(),roles("RECEPTIONIST","ADMIN"),async(re
   const d=z.object({
    unitId:z.string().uuid(),
    name:z.string().trim().min(3).max(100),
-   dateOfBirth:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional().or(z.literal("")),
+   dateOfBirth:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).refine(v=>!v||(!Number.isNaN(Date.parse(v+"T00:00:00.000Z"))&&new Date(v+"T00:00:00.000Z").toISOString().slice(0,10)===v),"Data de nascimento inválida.").optional().or(z.literal("")),
    cpf:z.string().optional().or(z.literal("")),
    susCard:z.string().optional().or(z.literal("")),
    phone:z.string().trim().max(20).optional().or(z.literal("")),
@@ -607,11 +607,11 @@ app.get("/api/reception/patients",auth(),roles("RECEPTIONIST","ADMIN"),async(req
   if(digits.length===15)or.push({susCard:digits});
   const patients=await prisma.user.findMany({
    where:{role:"PATIENT",active:true,OR:or,AND:[{OR:[{referenceHealthUnit:{is:{municipality:{equals:unit.municipality,mode:"insensitive"}}}},{referenceHealthUnitId:null}]}]},
-   select:{id:true,name:true,dateOfBirth:true,cpf:true,susCard:true,referenceHealthUnit:{select:{id:true,name:true}},createdAt:true},
+   select:{id:true,name:true,dateOfBirth:true,cpf:true,susCard:true,registrationStatus:true,referenceHealthUnit:{select:{id:true,name:true}},createdAt:true},
    orderBy:{name:"asc"},take:30
   });
   await prisma.auditEvent.create({data:{actorId:req.user.id,action:"RECEPTION_PATIENT_DIRECTORY_SEARCH",entity:"PatientDirectory"}});
-  res.json({patients:patients.map(p=>({id:p.id,name:p.name,dateOfBirth:p.dateOfBirth,cpf:cpfMask(p.cpf),susCard:susMask(p.susCard),referenceUnit:p.referenceHealthUnit?.name||"Unidade de referência não definida",registeredAt:p.createdAt}))});
+  res.json({patients:patients.map(p=>({id:p.id,name:p.name,dateOfBirth:p.dateOfBirth,cpf:cpfMask(p.cpf),susCard:susMask(p.susCard),referenceUnit:p.referenceHealthUnit?.name||"Unidade de referência não definida",registrationStatus:p.registrationStatus,registeredAt:p.createdAt}))});
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível pesquisar os cidadãos. Tente novamente."})}
 });
 app.get("/api/reception/patients/:id",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
