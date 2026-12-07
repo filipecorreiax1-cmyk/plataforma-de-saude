@@ -542,7 +542,7 @@ app.post("/api/admin/staff",auth(),roles("ADMIN"),async(req,res)=>{
 const receptionUnitAccess=async(user,unitId)=>{if(user.role==="ADMIN")return true;return Boolean(await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:unitId,userId:user.id}}}));};
 
 const serviceRequestStatusLabels={RECEIVED:"Recebida",IN_REVIEW:"Em análise",AWAITING_PATIENT:"Aguardando você",REFERRED:"Encaminhada",RESOLVED:"Orientação concluída",CLOSED:"Encerrada",PROPOSAL_SENT:"Aguardando sua confirmação",CONFIRMED:"Atendimento confirmado",CANCELLED:"Cancelada",EXPIRED:"Expirada por falta de resposta",COMPLETED:"Atendimento concluído"};
-const serviceRequestInclude={healthUnit:{select:{id:true,name:true,municipality:true}},handledBy:{select:{name:true}},proposedDoctor:{select:{id:true,name:true}},proposedPeriodSchedule:{select:{id:true,date:true,startsAt:true,endsAt:true,period:true,specialty:true,healthUnitId:true,doctorId:true}},appointment:{select:{id:true,startsAt:true,status:true,unit:true,specialty:true,doctor:{select:{name:true}}}}};
+const serviceRequestInclude={healthUnit:{select:{id:true,name:true,municipality:true}},handledBy:{select:{name:true}},proposedDoctor:{select:{id:true,name:true}},proposedPeriodSchedule:{select:{id:true,date:true,startsAt:true,endsAt:true,period:true,specialty:true,healthUnitId:true,doctorId:true}},proposedStartsAt:true,appointment:{select:{id:true,startsAt:true,status:true,unit:true,specialty:true,doctor:{select:{name:true}}}}};
 async function expireServiceRequestProposals(db, where = {}) {
  const now=new Date();
  const expired=await db.serviceRequest.updateMany({where:{...where,status:"PROPOSAL_SENT",responseDeadlineAt:{lte:now}},data:{status:"EXPIRED",cancellationReason:"Prazo encerrado sem resposta do cidadão.",handledAt:now}});
@@ -617,7 +617,7 @@ app.patch("/api/reception/service-requests/:id",auth(),roles("RECEPTIONIST","ADM
 });
 app.patch("/api/reception/service-requests/:id/proposal",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
  try{
-  const d=z.object({periodScheduleId:z.string().uuid(),orientation:z.string().trim().max(1000).optional().nullable()}).parse(req.body);
+  const d=z.object({periodScheduleId:z.string().uuid(),proposedStartsAt:z.string().datetime(),orientation:z.string().trim().max(1000).optional().nullable()}).parse(req.body);
   const current=await prisma.serviceRequest.findUnique({where:{id:req.params.id},select:{id:true,healthUnitId:true,patientId:true,status:true}});
   if(!current)return res.status(404).json({error:"Solicitação não encontrada."});
   if(!await receptionUnitAccess(req.user,current.healthUnitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
@@ -630,7 +630,15 @@ app.patch("/api/reception/service-requests/:id/proposal",auth(),roles("RECEPTION
    if(!schedule.doctor?.active||schedule.doctor.role!=="DOCTOR"||!schedule.doctor.twoFactorOn||!schedule.doctor.twoFactorSecret)throw Object.assign(new Error("O médico não está habilitado para receber novos atendimentos."),{status:409});
    const deadline=await nextUnitResponseDeadline(tx,current.healthUnitId,now);
    if(!await isUnitOpenAt(tx,current.healthUnitId,now))throw Object.assign(new Error("As propostas só podem ser enviadas durante o horário de funcionamento da unidade."),{status:409});
-   if(schedule.startsAt<=deadline||schedule.startsAt<=now)throw Object.assign(new Error("Escolha um atendimento posterior ao prazo de resposta, que termina às 12h do próximo dia de funcionamento."),{status:400});
+   const proposedStartsAt=new Date(d.proposedStartsAt), proposedEndsAt=new Date(proposedStartsAt.getTime()+30*60000);
+   if(proposedStartsAt<=deadline||proposedStartsAt<=now||proposedStartsAt<schedule.startsAt||proposedEndsAt>schedule.endsAt||saoPauloDate(proposedStartsAt)!==schedule.date.toISOString().slice(0,10))throw Object.assign(new Error("Escolha um horário de 30 minutos dentro do período e posterior ao prazo de resposta, que termina às 12h do próximo dia de funcionamento."),{status:400});
+   const proposedTime=localTime(proposedStartsAt),proposedEnd=localTime(proposedEndsAt);
+   if(!isWithinPeriodTimes(schedule.period,proposedTime,proposedEnd))throw Object.assign(new Error("O horário escolhido precisa ficar dentro do período de manhã ou tarde."),{status:400});
+   const [appointmentConflict,proposalConflict]=await Promise.all([
+    tx.appointment.findFirst({where:{doctorId:schedule.doctorId,status:"SCHEDULED",startsAt:{lt:proposedEndsAt,gt:new Date(proposedStartsAt.getTime()-30*60000)}},select:{id:true}}),
+    tx.serviceRequest.findFirst({where:{id:{not:current.id},proposedDoctorId:schedule.doctorId,status:"PROPOSAL_SENT",responseDeadlineAt:{gt:now},proposedStartsAt:{lt:proposedEndsAt,gt:new Date(proposedStartsAt.getTime()-30*60000)}},select:{id:true}})
+   ]);
+   if(appointmentConflict||proposalConflict)throw Object.assign(new Error("Este horário já está reservado para outro atendimento. Escolha outro horário."),{status:409});
    if(!isAllowedOperatingSchedule(schedule.date.toISOString().slice(0,10),schedule.period)||!await isUnitOpenForSchedule(tx,schedule.healthUnitId,schedule.date.toISOString().slice(0,10),schedule.period,schedule.startsAt,schedule.endsAt))throw Object.assign(new Error("O período está fora do expediente da unidade ou possui um fechamento cadastrado."),{status:409});
    const assignment=await tx.healthUnitDoctor.findUnique({where:{healthUnitId_doctorId:{healthUnitId:schedule.healthUnitId,doctorId:schedule.doctorId}}});
    if(!assignment)throw Object.assign(new Error("O médico não está vinculado a esta unidade."),{status:409});
@@ -640,7 +648,7 @@ app.patch("/api/reception/service-requests/:id/proposal",auth(),roles("RECEPTION
     tx.serviceRequest.count({where:{proposedPeriodScheduleId:schedule.id,status:"PROPOSAL_SENT",responseDeadlineAt:{gt:now},id:{not:current.id}}})
    ]);
    if(booked+held>=schedule.capacity)throw Object.assign(new Error("Este período já atingiu sua capacidade, considerando as propostas aguardando resposta."),{status:409});
-   return tx.serviceRequest.update({where:{id:current.id},data:{status:"PROPOSAL_SENT",orientation:d.orientation===undefined?undefined:d.orientation||null,handledById:req.user.id,handledAt:now,proposedDoctorId:schedule.doctorId,proposedPeriodScheduleId:schedule.id,proposalSentAt:now,responseDeadlineAt:deadline,appointmentId:null,cancellationReason:null},include:serviceRequestInclude});
+   return tx.serviceRequest.update({where:{id:current.id},data:{status:"PROPOSAL_SENT",orientation:d.orientation===undefined?undefined:d.orientation||null,handledById:req.user.id,handledAt:now,proposedDoctorId:schedule.doctorId,proposedPeriodScheduleId:schedule.id,proposedStartsAt,proposalSentAt:now,responseDeadlineAt:deadline,appointmentId:null,cancellationReason:null},include:serviceRequestInclude});
   },{maxWait:10000,timeout:15000});
   await log(req.user.id,"SERVICE_REQUEST_PROPOSAL_SENT","ServiceRequest",result.id);
   res.json({request:{...result,statusLabel:serviceRequestStatusLabels[result.status]},message:"Proposta enviada. O cidadão poderá aceitar ou recusar até às 12h do próximo dia de funcionamento da unidade."});
@@ -663,8 +671,8 @@ app.patch("/api/patient/service-requests/:id/respond",auth(),roles("PATIENT"),as
     const item=await tx.serviceRequest.update({where:{id:current.id},data:{status:"CANCELLED",cancellationReason:"Proposta recusada pelo cidadão.",handledAt:now},include:serviceRequestInclude});
     return {item};
    }
-   const schedule=current.proposedPeriodSchedule;
-   if(!schedule||!schedule.active||schedule.startsAt<=now||schedule.startsAt<=current.responseDeadlineAt)throw Object.assign(new Error("O período proposto não está mais disponível. Entre em contato com a unidade."),{status:409});
+   const schedule=current.proposedPeriodSchedule, proposedStartsAt=current.proposedStartsAt;
+   if(!schedule||!proposedStartsAt||!schedule.active||proposedStartsAt<=now||proposedStartsAt<=current.responseDeadlineAt)throw Object.assign(new Error("O período proposto não está mais disponível. Entre em contato com a unidade."),{status:409});
    await tx.$queryRaw`SELECT "id" FROM "DoctorPeriodSchedule" WHERE "id"=${schedule.id} FOR UPDATE`;
    const [unit,doctor,assignment,booked,held]=await Promise.all([
     tx.healthUnit.findFirst({where:{id:schedule.healthUnitId,active:true}}),
@@ -675,7 +683,13 @@ app.patch("/api/patient/service-requests/:id/respond",auth(),roles("PATIENT"),as
    ]);
    if(!unit||!doctor||!assignment||!isAllowedOperatingSchedule(schedule.date.toISOString().slice(0,10),schedule.period)||!await isUnitOpenForSchedule(tx,schedule.healthUnitId,schedule.date.toISOString().slice(0,10),schedule.period,schedule.startsAt,schedule.endsAt))throw Object.assign(new Error("A unidade, o médico ou o período não está mais habilitado para este atendimento."),{status:409});
    if(booked+held>schedule.capacity)throw Object.assign(new Error("A capacidade deste período foi alterada. A unidade precisa revisar a proposta."),{status:409});
-   const appointment=await tx.appointment.create({data:{patientId:req.user.id,doctorId:schedule.doctorId,startsAt:schedule.startsAt,specialty:schedule.specialty,unit:unit.name,periodScheduleId:schedule.id}});
+   const proposedEndsAt=new Date(proposedStartsAt.getTime()+30*60000);
+   const [appointmentConflict,proposalConflict]=await Promise.all([
+    tx.appointment.findFirst({where:{doctorId:schedule.doctorId,status:"SCHEDULED",startsAt:{lt:proposedEndsAt,gt:new Date(proposedStartsAt.getTime()-30*60000)},id:{not:current.appointmentId||"__none__"}},select:{id:true}}),
+    tx.serviceRequest.findFirst({where:{id:{not:current.id},proposedDoctorId:schedule.doctorId,status:"PROPOSAL_SENT",responseDeadlineAt:{gt:now},proposedStartsAt:{lt:proposedEndsAt,gt:new Date(proposedStartsAt.getTime()-30*60000)}},select:{id:true}})
+   ]);
+   if(appointmentConflict||proposalConflict)throw Object.assign(new Error("O horário proposto acabou de ser reservado. A unidade precisará enviar outra proposta."),{status:409});
+   const appointment=await tx.appointment.create({data:{patientId:req.user.id,doctorId:schedule.doctorId,startsAt:proposedStartsAt,specialty:schedule.specialty,unit:unit.name,periodScheduleId:schedule.id}});
    const item=await tx.serviceRequest.update({where:{id:current.id},data:{status:"CONFIRMED",appointmentId:appointment.id,handledAt:now,cancellationReason:null},include:serviceRequestInclude});
    return {item,appointment};
   },{maxWait:10000,timeout:15000});
