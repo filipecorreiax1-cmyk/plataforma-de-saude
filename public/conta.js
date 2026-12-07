@@ -2,10 +2,32 @@ const $=s=>document.querySelector(s);
 async function api(url,options={}){const r=await fetch(url,{...options,credentials:"same-origin",headers:{"Content-Type":"application/json",...(options.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Não foi possível concluir.");return d}
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function toast(m){const e=$("#toast");e.textContent=m;e.classList.add("show");setTimeout(()=>e.classList.remove("show"),3000)}
-function statusLabel(s){return ({RECEIVED:"Recebida",IN_REVIEW:"Em análise",AWAITING_PATIENT:"Aguardando você",REFERRED:"Encaminhada",RESOLVED:"Resolvida",CLOSED:"Encerrada"})[s]||s}
+function statusLabel(s){return ({RECEIVED:"Recebida",IN_REVIEW:"Em análise",AWAITING_PATIENT:"Aguardando você",REFERRED:"Encaminhada",RESOLVED:"Orientação concluída",CLOSED:"Encerrada",PROPOSAL_SENT:"Aguardando sua confirmação",CONFIRMED:"Atendimento confirmado",CANCELLED:"Cancelada",EXPIRED:"Expirada por falta de resposta",COMPLETED:"Atendimento concluído"})[s]||s}
+function requestCard(x){
+ const category=({CONSULTATION:"Consulta ou avaliação",VACCINATION:"Vacinação",GUIDANCE:"Orientação sobre serviços"})[x.category]||x.category;
+ const unit=x.healthUnit?.name||"Unidade de saúde";
+ const proposal=x.proposedPeriodSchedule;
+ const appointment=x.appointment;
+ const proposalDetails=x.status==="PROPOSAL_SENT"&&proposal?'<div class="location-note"><b>Proposta da unidade</b><p><i data-lucide="user-round"></i>'+esc(x.proposedDoctor?.name||"Médico não informado")+'</p><p><i data-lucide="calendar-clock"></i>'+esc(new Date(proposal.startsAt).toLocaleString("pt-BR"))+' · '+esc(proposal.specialty||"Atendimento")+'</p><p><i data-lucide="map-pin"></i>'+esc(unit)+'</p><p><b>Responda até:</b> '+esc(new Date(x.responseDeadlineAt).toLocaleString("pt-BR"))+'</p></div><div class="staff-person-actions"><button class="button button-primary" type="button" data-request-response="ACCEPT" data-request-id="'+esc(x.id)+'">Aceitar proposta</button><button class="button button-outline" type="button" data-request-response="DECLINE" data-request-id="'+esc(x.id)+'">Recusar proposta</button></div>':'';
+ const confirmedDetails=x.status==="CONFIRMED"&&appointment?'<div class="location-note"><b>Atendimento confirmado</b><p><i data-lucide="user-round"></i>'+esc(appointment.doctor?.name||x.proposedDoctor?.name||"Médico")+'</p><p><i data-lucide="calendar-clock"></i>'+esc(new Date(appointment.startsAt).toLocaleString("pt-BR"))+'</p><p><i data-lucide="map-pin"></i>'+esc(appointment.unit||unit)+'</p></div>':'';
+ return '<article class="dashboard-appointment"><div class="dashboard-appointment-top"><b>'+esc(category)+'</b><span class="status-pill">'+esc(x.statusLabel||statusLabel(x.status))+'</span></div><p><i data-lucide="map-pin"></i>'+esc(unit)+'</p><p>'+esc(x.description)+'</p>'+proposalDetails+confirmedDetails+(x.orientation?'<div class="location-note"><b>Orientação da unidade</b><p>'+esc(x.orientation)+'</p></div>':'')+(x.cancellationReason?'<small class="muted">'+esc(x.cancellationReason)+'</small>':'')+'<small>Solicitada em '+esc(new Date(x.createdAt).toLocaleString("pt-BR"))+'</small></article>';
+}
 async function loadRequests(){
  const box=$("#account-requests");box.innerHTML='<p class="muted">Carregando solicitações...</p>';
- try{const r=await api("/api/patient/service-requests");box.innerHTML=r.requests.length?r.requests.map(x=>'<article class="dashboard-appointment"><div class="dashboard-appointment-top"><b>'+esc(({CONSULTATION:"Consulta ou avaliação",VACCINATION:"Vacinação",GUIDANCE:"Orientação sobre serviços"})[x.category]||x.category)+'</b><span class="status-pill">'+esc(x.statusLabel||statusLabel(x.status))+'</span></div><p><i data-lucide="map-pin"></i>'+esc(x.healthUnit?.name||"Unidade de saúde")+'</p><p>'+esc(x.description)+'</p>'+(x.orientation?'<div class="location-note"><b>Orientação da unidade</b><p>'+esc(x.orientation)+'</p></div>':'<small class="muted">A unidade ainda não enviou uma orientação.</small>')+'<small>Enviada em '+esc(new Date(x.createdAt).toLocaleString("pt-BR"))+'</small></article>').join(""):'<div class="dashboard-empty"><i data-lucide="clipboard-list"></i><p>Você ainda não enviou solicitações.</p><small>Quando precisar, use “Fazer uma solicitação”.</small></div>';if(window.lucide)lucide.createIcons()}catch(e){box.innerHTML='<p class="form-error">'+esc(e.message)+'</p>'}
+ try{
+  const r=await api("/api/patient/service-requests");
+  box.innerHTML=r.requests.length?r.requests.map(requestCard).join(""):'<div class="dashboard-empty"><i data-lucide="clipboard-list"></i><p>Você ainda não enviou solicitações.</p><small>Quando precisar, use “Fazer uma solicitação”.</small></div>';
+  box.querySelectorAll("[data-request-response]").forEach(button=>button.addEventListener("click",async()=>{
+   const decision=button.dataset.requestResponse,id=button.dataset.requestId;
+   const prompt=decision==="ACCEPT"?"Deseja confirmar este atendimento?":"Deseja recusar esta proposta? A vaga será liberada para outra pessoa.";
+   if(!confirm(prompt))return;
+   const card=button.closest(".dashboard-appointment");
+   card?.querySelectorAll("button[data-request-response]").forEach(item=>item.disabled=true);
+   try{const result=await api("/api/patient/service-requests/"+encodeURIComponent(id)+"/respond",{method:"PATCH",body:JSON.stringify({decision})});toast(result.message);await Promise.all([loadRequests(),loadAppointments()])}
+   catch(error){toast(error.message);card?.querySelectorAll("button[data-request-response]").forEach(item=>item.disabled=false);await loadRequests()}
+  }));
+  if(window.lucide)lucide.createIcons();
+ }catch(e){box.innerHTML='<p class="form-error">'+esc(e.message)+'</p>'}
 }
 function appointmentCard(a,allowCancel){
  const d=new Date(a.startsAt),p=a.periodSchedule,period=p?({MORNING:"Manhã",AFTERNOON:"Tarde",EVENING:"Noite"}[p.period]||p.period):d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
