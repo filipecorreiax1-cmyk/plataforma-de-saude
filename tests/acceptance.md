@@ -159,6 +159,10 @@ Executar somente na prévia com banco isolado e cidadãos fictícios.
 - [ ] Registrar visita valida domicílio e família pertencentes à mesma microárea.
 - [ ] Resultado da visita aceita somente realizada, morador ausente, recusada, retorno necessário ou endereço não localizado.
 - [ ] Pendência de retorno exige data prevista; histórico preserva observações e autor da visita.
+- [ ] Retornos pendentes, inclusive os agendados para datas futuras, aparecem na contagem até serem resolvidos.
+- [ ] ACS consegue marcar retorno como resolvido somente em visita própria da microárea ativa; a ação gera auditoria e preserva a visita original.
+- [ ] Retorno resolvido deixa de ser contado como pendente e permanece identificado no histórico com data/hora da resolução.
+- [ ] Repetir a resolução ou tentar resolver visita de outro ACS/microárea deve ser recusado sem alterar o histórico.
 - [ ] Histórico mostra somente visitas registradas pelo ACS na microárea ativa.
 - [ ] Desativar/transferir ACS não apaga domicílios, famílias, vínculos ou visitas anteriores.
 - [ ] Ações de cadastro, vínculo familiar, pesquisa e visita geram auditoria.
