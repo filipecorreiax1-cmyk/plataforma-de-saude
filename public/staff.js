@@ -120,26 +120,31 @@ async function loadReceptionData(){
   }).join(""):'<p class="muted">Não há agendamentos pendentes de chegada hoje.</p>';
   const items=q.queue||[];
   const completed=items.filter(x=>x.appointmentStatus==="COMPLETED"||x.status==="ATTENDED");
+  const referred=items.filter(x=>x.status==="REFERRED"&&x.appointmentStatus!=="COMPLETED");
   const called=items.filter(x=>x.status==="CALLED"&&x.appointmentStatus!=="COMPLETED");
-  const waiting=items.filter(x=>x.status!=="CALLED"&&x.status!=="ATTENDED"&&x.appointmentStatus!=="COMPLETED");
+  const waiting=items.filter(x=>x.status==="WAITING"&&x.appointmentStatus!=="COMPLETED");
   const noShows=q.noShows||[];
   $("#reception-summary").innerHTML=[
    ["Aguardando",waiting.length,"waiting"],
    ["Chamados",called.length,"called"],
+   ["Encaminhados",referred.length,"referred"],
    ["Atendidos",completed.length,"completed"],
    ["Não compareceram",noShows.length,"no-show"]
   ].map(([label,count,kind])=>'<div class="reception-stat reception-stat-'+kind+'"><span>'+label+'</span><strong>'+count+'</strong></div>').join("");
   const renderQueueItem=x=>{
    const isDone=x.appointmentStatus==="COMPLETED"||x.status==="ATTENDED";
+   const isReferred=x.status==="REFERRED"&&!isDone;
    const isCalled=x.status==="CALLED";
-   const status=isDone?"Atendido":isCalled?"Chamado":"Aguardando";
-   return '<article class="appointment-row reception-queue-item"><div class="reception-queue-person"><b>Senha '+String(x.queueNumber).padStart(3,"0")+' · '+esc(x.patient.name)+'</b><span class="reception-status reception-status-'+(isDone?"completed":isCalled?"called":"waiting")+'">'+status+'</span></div><p>'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(x.doctor)+'</p>'+(isDone?'':'<div class="staff-person-actions"><button class="button button-outline" type="button" data-reception-status="'+x.id+'" data-status="'+(isCalled?"WAITING":"CALLED")+'">'+(isCalled?"Voltar para fila":"Chamar paciente")+'</button>'+(isCalled?'<button class="button button-primary" type="button" data-reception-complete="'+x.id+'">Finalizar atendimento</button>':'')+'</div>')+'</article>';
+   const status=isDone?"Atendido":isReferred?"Encaminhado ao profissional":isCalled?"Chamado":"Aguardando";
+   const actions=isDone||isReferred?'':'<div class="staff-person-actions"><button class="button button-outline" type="button" data-reception-status="'+x.id+'" data-status="'+(isCalled?"WAITING":"CALLED")+'">'+(isCalled?"Voltar para fila":"Chamar paciente")+'</button>'+(isCalled?'<button class="button button-primary" type="button" data-reception-status="'+x.id+'" data-status="REFERRED">Encaminhar ao profissional</button>':'')+'</div>';
+   return '<article class="appointment-row reception-queue-item"><div class="reception-queue-person"><b>Senha '+String(x.queueNumber).padStart(3,"0")+' · '+esc(x.patient.name)+'</b><span class="reception-status reception-status-'+(isDone?"completed":isReferred?"referred":isCalled?"called":"waiting")+'">'+status+'</span></div><p>'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(x.doctor)+'</p>'+actions+'</article>';
   };
   const renderGroup=(title,list,empty)=>'<section class="reception-queue-group"><div class="reception-group-heading"><h4>'+title+'</h4><span>'+list.length+'</span></div><div class="staff-list">'+(list.length?list.map(renderQueueItem).join(""):'<p class="muted reception-empty">'+empty+'</p>')+'</div></section>';
   $("#reception-queue").innerHTML=
    renderGroup("Aguardando chamada",waiting,"Nenhum paciente aguardando.")+
-   renderGroup("Em atendimento / chamados",called,"Nenhum paciente chamado no momento.")+
-   renderGroup("Atendimentos finalizados",completed,"Nenhum atendimento finalizado hoje.")+
+   renderGroup("Chamados",called,"Nenhum paciente chamado no momento.")+
+   renderGroup("Encaminhados ao profissional",referred,"Nenhum cidadão encaminhado.")+
+   renderGroup("Atendimentos concluídos",completed,"Nenhum atendimento concluído hoje.")+
    (noShows.length?'<section class="reception-queue-group"><div class="reception-group-heading"><h4>Não comparecimentos</h4><span>'+noShows.length+'</span></div><div class="staff-list">'+noShows.map(x=>'<article class="appointment-row reception-queue-item"><div class="reception-queue-person"><b>'+esc(x.patient.name)+'</b><span class="reception-status reception-status-no-show">Não compareceu</span></div><p>'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(x.doctor)+'</p></article>').join("")+'</div></section>':'');
   $("#reception-message").textContent="Atendimento atualizado.";
  }catch(e){$("#reception-message").textContent=e.message}
@@ -303,7 +308,7 @@ $("#reception-service-requests").addEventListener("click",async e=>{
 });
 $("#reception-unit").addEventListener("change",loadReceptionData);$("#reception-refresh").addEventListener("click",loadReceptionData);
 $("#reception-appointments").addEventListener("click",async e=>{const checkIn=e.target.closest("[data-reception-checkin]"),noShow=e.target.closest("[data-reception-no-show]");if(!checkIn&&!noShow)return;try{const unitId=$("#reception-unit").value;const d=checkIn?await api("/api/reception/check-in",{method:"POST",body:JSON.stringify({appointmentId:checkIn.dataset.receptionCheckin,unitId})}):await api("/api/reception/appointments/"+noShow.dataset.receptionNoShow+"/no-show",{method:"PATCH",body:JSON.stringify({unitId})});$("#reception-message").textContent=d.message;await loadReceptionData()}catch(x){$("#reception-message").textContent=x.message}});
-$("#reception-queue").addEventListener("click",async e=>{const statusButton=e.target.closest("[data-reception-status]"),completeButton=e.target.closest("[data-reception-complete]");if(!statusButton&&!completeButton)return;try{const d=completeButton?await api("/api/reception/check-ins/"+completeButton.dataset.receptionComplete+"/complete",{method:"PATCH"}):await api("/api/reception/check-ins/"+statusButton.dataset.receptionStatus+"/status",{method:"PATCH",body:JSON.stringify({status:statusButton.dataset.status})});$("#reception-message").textContent=d.message;await loadReceptionData()}catch(x){$("#reception-message").textContent=x.message}});
+$("#reception-queue").addEventListener("click",async e=>{const statusButton=e.target.closest("[data-reception-status]");if(!statusButton)return;statusButton.disabled=true;try{const d=await api("/api/reception/check-ins/"+statusButton.dataset.receptionStatus+"/status",{method:"PATCH",body:JSON.stringify({status:statusButton.dataset.status})});$("#reception-message").textContent=d.message;await loadReceptionData()}catch(x){$("#reception-message").textContent=x.message;statusButton.disabled=false}});
 $("#staff-form").onsubmit=async e=>{e.preventDefault();$("#staff-error").textContent="";try{const password=$("#new-password").value,confirmation=$("#new-password-confirm").value;if(password!==confirmation)throw Error("As senhas não coincidem. Confira os dois campos.");const role=$("#new-role").value,specialties=$("#new-specialties").value.split(",").map(x=>x.trim()).filter(Boolean),unitId=$("#new-unit").value;if(role==="RECEPTIONIST"&&!unitId)throw Error("Selecione a unidade onde o recepcionista vai trabalhar.");const d=await api("/api/admin/staff",{method:"POST",body:JSON.stringify({name:$("#new-name").value,email:$("#new-email").value,cpf:$("#new-cpf").value,phone:$("#new-phone").value,password,role,specialties,unitId:role==="RECEPTIONIST"?unitId:undefined})});toast(d.message);e.target.reset();$("#new-role").dispatchEvent(new Event("change"));await Promise.all([loadStaff(),loadDoctors(),loadUnits()])}catch(x){$("#staff-error").textContent=x.message}};
 $("#setup-2fa").onclick=async()=>{try{const id=$("#staff-select").value;if(!id)throw Error("Selecione um profissional.");const d=await api("/api/admin/staff/"+id+"/2fa/setup",{method:"POST"});pending2faId=id;$("#twofa-key").hidden=false;$("#twofa-key").textContent="Chave de configuração: "+d.manualKey+" · Entregue ao profissional por canal seguro.";$("#confirm-2fa").hidden=false;$("#twofa-message").textContent=d.instructions}catch(x){$("#twofa-message").textContent=x.message}};
 $("#confirm-2fa").onsubmit=async e=>{e.preventDefault();try{await api("/api/admin/staff/"+pending2faId+"/2fa/confirm",{method:"POST",body:JSON.stringify({otp:$("#twofa-code").value})});$("#twofa-message").textContent="2FA ativado com sucesso. Atualizando sua sessão...";$("#confirm-2fa").hidden=true;$("#twofa-key").hidden=true;setTimeout(()=>location.reload(),900)}catch(x){$("#twofa-message").textContent=x.message}};
