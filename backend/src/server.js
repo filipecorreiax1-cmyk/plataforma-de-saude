@@ -658,6 +658,19 @@ app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(
   }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível atualizar a pendência de retorno."})}
  });
 
+ app.get("/api/admin/acs/dwellings",auth(),roles("ADMIN"),async(req,res)=>{
+  try{
+   const {unitId}=z.object({unitId:z.string().uuid()}).parse(req.query);
+   const unit=await prisma.healthUnit.findUnique({where:{id:unitId},select:{id:true,municipality:true}});
+   if(!unit)return res.status(404).json({error:"Unidade não encontrada."});
+   const municipality=(unit.municipality||"").trim();
+   const [dwellings,destinations]=await Promise.all([
+    prisma.dwelling.findMany({where:{microArea:{territory:{healthUnitId:unitId}}},include:{microArea:{select:{id:true,code:true,name:true,territory:{select:{id:true,name:true,healthUnit:{select:{id:true,name:true}}}}}},_count:{select:{households:true,visits:true}}},orderBy:{addressLine:"asc"},take:500}),
+    prisma.microArea.findMany({where:{active:true,territory:{is:{active:true,healthUnit:{is:{active:true,municipality:{equals:municipality,mode:"insensitive"}}}}}},include:{territory:{select:{name:true,healthUnit:{select:{name:true,municipality:true}}}}},orderBy:[{code:"asc"},{name:"asc"}]})
+   ]);
+   res.json({dwellings,destinations});
+  }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível carregar os domicílios para transferência."})}
+ });
  app.post("/api/admin/acs/dwellings/:id/transfer",auth(),roles("ADMIN"),async(req,res)=>{
   try{
    const d=z.object({toMicroAreaId:z.string().uuid(),reason:z.string().trim().min(5).max(500)}).parse(req.body);
