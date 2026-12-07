@@ -167,3 +167,15 @@ Executar somente na prévia com banco isolado e cidadãos fictícios.
 - [ ] Desativar/transferir ACS não apaga domicílios, famílias, vínculos ou visitas anteriores.
 - [ ] Ações de cadastro, vínculo familiar, pesquisa e visita geram auditoria.
 - [ ] Interface funciona em celular e desktop; formulários e listas sem rolagem horizontal.
+
+
+## 16. Situação e histórico dos domicílios ACS
+- [ ] ACS atribuído consegue atualizar situação de domicílio da própria microárea para ativo, não localizado, desocupado ou mudança de endereço.
+- [ ] A API rejeita qualquer situação fora da lista permitida.
+- [ ] ACS não consegue alterar situação de domicílio de outra microárea, mesmo informando o ID diretamente.
+- [ ] Alterar a situação gera auditoria com o ACS responsável e o domicílio afetado.
+- [ ] Repetir a situação atual não cria evento de auditoria desnecessário.
+- [ ] Alterar situação não apaga nem modifica visitas anteriores, famílias ou vínculos de cidadãos.
+- [ ] Domicílio não ativo não pode receber novas famílias; confirmar que a regra existente continua aplicada.
+- [ ] Após atualizar a página, a situação salva continua visível no painel do ACS em celular e desktop.
+- [ ] Reativar um domicílio preserva os registros anteriores e permite novas operações conforme as regras vigentes.
