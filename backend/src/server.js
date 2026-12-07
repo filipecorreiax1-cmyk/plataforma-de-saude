@@ -553,6 +553,70 @@ app.post("/api/admin/staff",auth(),roles("ADMIN"),async(req,res)=>{
 });
 const receptionUnitAccess=async(user,unitId)=>{if(user.role==="ADMIN")return true;return Boolean(await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:unitId,userId:user.id}}}));};
 
+async function receptionUnitIsOpenNow(unitId,now=new Date()){
+ const date=saoPauloDate(now),time=localTime(now);
+ const unit=await prisma.healthUnit.findUnique({where:{id:unitId},select:{active:true,municipality:true}});
+ if(!unit?.active)return false;
+ const weekday=new Date(date+"T00:00:00.000Z").getUTCDay();
+ const closure=await prisma.healthUnitClosure.findFirst({where:{date:new Date(date+"T00:00:00.000Z"),OR:[{healthUnitId:unitId},{municipality:unit.municipality},{healthUnitId:null,municipality:null}]},select:{id:true}});
+ if(closure)return false;
+ const hours=await prisma.healthUnitOperatingHour.findMany({where:{healthUnitId:unitId,weekday,active:true},select:{startsAtTime:true,endsAtTime:true}});
+ return hours.some(h=>time>=h.startsAtTime&&time<h.endsAtTime);
+}
+const receptionEncounterPatientSelect={id:true,name:true,cpfLast4:true,susLast4:true};
+app.get("/api/reception/units",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
+ try{
+  const where=req.user.role==="ADMIN"?{active:true}:{active:true,staff:{some:{userId:req.user.id}}};
+  const units=await prisma.healthUnit.findMany({where,select:{id:true,name:true,municipality:true,address:true},orderBy:[{municipality:"asc"},{name:"asc"}]});
+  res.json({units});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar as unidades vinculadas."})}
+});
+app.post("/api/reception/encounters",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({
+   unitId:z.string().uuid(),patientRecordId:z.string().uuid(),
+   serviceType:z.enum(["CONSULTATION","VACCINATION","OTHER"]),
+   reason:z.string().trim().min(3).max(1000)
+  }).parse(req.body);
+  if(!await receptionUnitAccess(req.user,d.unitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
+  if(!await receptionUnitIsOpenNow(d.unitId))return res.status(403).json({error:"A unidade está fora do horário de atendimento ou fechada nesta data."});
+  const patient=await prisma.patientRecord.findUnique({where:{id:d.patientRecordId},select:{id:true}});
+  if(!patient)return res.status(404).json({error:"Cadastro do cidadão não encontrado."});
+  const encounter=await prisma.$transaction(async tx=>{
+   const created=await tx.inPersonEncounter.create({data:{
+    patientRecordId:d.patientRecordId,healthUnitId:d.unitId,serviceType:d.serviceType,
+    reason:d.reason,status:"WAITING",triageDecision:"PENDING",checkedInById:req.user.id
+   },include:{patientRecord:{select:receptionEncounterPatientSelect},healthUnit:{select:{id:true,name:true}}}});
+   await tx.encounterEvent.create({data:{encounterId:created.id,actorId:req.user.id,eventType:"CHECKED_IN",note:"Chegada registrada pela recepção."}});
+   return created;
+  },{maxWait:10000,timeout:15000});
+  await log(req.user.id,"IN_PERSON_ENCOUNTER_CREATED","InPersonEncounter",encounter.id);
+  res.status(201).json({encounter,message:"Chegada registrada. O cidadão entrou na fila da unidade."});
+ }catch(e){logError(e,req);res.status(e.code==="P2003"?404:400).json({error:validationMessage(e)||"Não foi possível registrar a chegada."})}
+});
+app.get("/api/reception/encounters",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
+ try{
+  const unitId=String(req.query.unitId||"");
+  if(!z.string().uuid().safeParse(unitId).success)return res.status(400).json({error:"Selecione uma unidade válida."});
+  if(!await receptionUnitAccess(req.user,unitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
+  const serviceType=req.query.serviceType?String(req.query.serviceType):undefined;
+  if(serviceType&&!["CONSULTATION","VACCINATION","OTHER"].includes(serviceType))return res.status(400).json({error:"Tipo de atendimento inválido."});
+  const status=req.query.status?String(req.query.status):undefined;
+  const allowedStatuses=["WAITING","TRIAGE_PENDING","TRIAGE_IN_PROGRESS","RETURNED_TO_RECEPTION","WAITING_FOR_SERVICE","IN_SERVICE"];
+  if(status&&!allowedStatuses.includes(status))return res.status(400).json({error:"Situação de fila inválida."});
+  const encounters=await prisma.inPersonEncounter.findMany({
+   where:{healthUnitId:unitId, ...(serviceType?{serviceType}:{}), ...(status?{status}:{status:{in:allowedStatuses}})},
+   orderBy:[{arrivalAt:"asc"}],take:100,
+   select:{id:true,serviceType:true,status:true,triageDecision:true,reason:true,arrivalAt:true,
+    patientRecord:{select:receptionEncounterPatientSelect},
+    events:{orderBy:{createdAt:"desc"},take:1,select:{eventType:true,createdAt:true}}
+   }
+  });
+  res.json({encounters});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar a fila de atendimento."})}
+});
+
+
 const patientRecordView=record=>({
  id:record.id,name:record.name,cpfLast4:record.cpfLast4,susLast4:record.susLast4,
  phone:record.phone,birthDate:record.birthDate,addressLine:record.addressLine,
@@ -561,11 +625,11 @@ const patientRecordView=record=>({
  addressStatus:record.addressStatus
 });
 const patientIdentityInput=z.object({
- cpf:z.string().optional().transform(v=>v?String(v).replace(/\\D/g,""):undefined),
- susCard:z.string().optional().transform(v=>v?String(v).replace(/\\D/g,""):undefined)
+ cpf:z.string().optional().transform(v=>v?String(v).replace(/\D/g,""):undefined),
+ susCard:z.string().optional().transform(v=>v?String(v).replace(/\D/g,""):undefined)
 }).refine(v=>Boolean(v.cpf||v.susCard),"Informe CPF ou Cartão SUS.")
  .refine(v=>!v.cpf||cpfOk(v.cpf),"CPF inválido.")
- .refine(v=>!v.susCard||/^\\d{15}$/.test(v.susCard),"Cartão SUS deve conter 15 dígitos.");
+ .refine(v=>!v.susCard||/^\d{15}$/.test(v.susCard),"Cartão SUS deve conter 15 dígitos.");
 
 app.get("/api/reception/patient-records/lookup",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
  try{
@@ -594,19 +658,19 @@ app.post("/api/reception/patient-records",auth(),roles("RECEPTIONIST","ADMIN"),a
   const d=z.object({
    unitId:z.string().uuid(),
    name:z.string().trim().min(3).max(120),
-   cpf:z.string().optional().transform(v=>v?String(v).replace(/\\D/g,""):undefined),
-   susCard:z.string().optional().transform(v=>v?String(v).replace(/\\D/g,""):undefined),
+   cpf:z.string().optional().transform(v=>v?String(v).replace(/\D/g,""):undefined),
+   susCard:z.string().optional().transform(v=>v?String(v).replace(/\D/g,""):undefined),
    phone:z.string().trim().min(8).max(20).optional().nullable(),
-   birthDate:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional().nullable(),
+   birthDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
    addressLine:z.string().trim().max(160).optional().nullable(),
    addressNumber:z.string().trim().max(30).optional().nullable(),
    addressComplement:z.string().trim().max(100).optional().nullable(),
    neighborhood:z.string().trim().max(100).optional().nullable(),
    municipality:z.string().trim().max(100).optional().nullable(),
-   postalCode:z.string().transform(v=>v?String(v).replace(/\\D/g,""):undefined).optional().nullable()
+   postalCode:z.string().transform(v=>v?String(v).replace(/\D/g,""):undefined).optional().nullable()
   }).refine(v=>Boolean(v.cpf||v.susCard),"Informe CPF ou Cartão SUS.")
     .refine(v=>!v.cpf||cpfOk(v.cpf),"CPF inválido.")
-    .refine(v=>!v.susCard||/^\\d{15}$/.test(v.susCard),"Cartão SUS deve conter 15 dígitos.")
+    .refine(v=>!v.susCard||/^\d{15}$/.test(v.susCard),"Cartão SUS deve conter 15 dígitos.")
     .refine(v=>!v.postalCode||v.postalCode.length===8,"CEP deve conter 8 dígitos.")
     .parse(req.body);
   if(!await receptionUnitAccess(req.user,d.unitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
