@@ -99,3 +99,35 @@ Não forçar cidadão sem conta a criar credencial de portal nem armazenar senha
 - Branch de trabalho: feat/reception-triage-workflow
 - Base: feat/patient-service-request-flow
 - Nenhuma alteração foi feita no ambiente oficial ou no banco de produção nesta fase.
+
+## Confirmação do atendimento, liberação de novos pedidos e avaliação
+
+Decisões aprovadas pelo responsável pelo projeto:
+
+- A recepção registra a **chegada confirmada** do cidadão. Esse registro não significa que a consulta já foi realizada.
+- O atendimento percorre suas etapas (recepção, triagem quando indicada e atendimento profissional).
+- A conclusão é registrada separadamente por profissional/equipe autorizada, com autoria e data/hora. Não permitir que o próprio cidadão marque o atendimento como concluído.
+- Estados operacionais devem distinguir, no mínimo: aguardando, em atendimento, concluído, não compareceu e cancelado. A modelagem final deve evitar sobrepor esses estados aos estados da solicitação digital.
+- Uma solicitação digital aceita só pode ser considerada atendimento concluído depois da conclusão real do atendimento vinculado; a aceitação da proposta, por si só, não conclui o atendimento.
+- Para evitar duplicidade, o cidadão pode manter **uma solicitação ativa por categoria de serviço**. Uma solicitação de consulta em andamento não bloqueia uma solicitação de vacinação, por exemplo. A regra deve ser aplicada no servidor, com proteção transacional contra envios simultâneos; não depender apenas de validação no navegador.
+- Quando a solicitação deixa de estar ativa por conclusão, recusa ou expiração, o cidadão pode fazer novo pedido daquela categoria. O histórico permanece acessível e não é apagado.
+- A avaliação é opcional e só é oferecida depois de atendimento efetivamente concluído. Não é solicitada após simples chegada, proposta aceita, falta ou cancelamento.
+- A avaliação será vinculada a um atendimento real e à unidade correspondente, com nota de 1 a 5 e comentário opcional. Deve ser permitida no máximo uma avaliação por atendimento.
+- A avaliação não bloqueia novos pedidos. A publicação pública deve ocultar a identidade e qualquer dado clínico, validar/moderar texto e impedir que a unidade altere ou apague avaliações negativas. Regras de resposta institucional e denúncia poderão ser planejadas separadamente.
+- As avaliações públicas medem a experiência na unidade (acolhimento, organização e orientação), não substituem avaliação clínica e não devem expor ou ranquear profissionais individualmente.
+
+## Separação entre os dois caminhos de entrada
+
+- **Solicitação digital:** começa no portal e permanece na área de acompanhamento. Só gera agendamento quando o cidadão aceita uma proposta válida. Não é chegada presencial.
+- **Atendimento presencial espontâneo:** começa na recepção da unidade e gera ficha/episódio presencial próprio. Não cria automaticamente solicitação digital nem agendamento.
+- Os dois caminhos podem estar vinculados ao mesmo cadastro administrativo de cidadão, mas suas filas, estados e registros não devem ser misturados.
+- Se o cidadão chegar à unidade enquanto tiver uma solicitação digital em aberto, a interface poderá alertar a equipe para verificar e relacionar os registros; não converter, fechar ou duplicar automaticamente.
+
+## Próxima sequência técnica
+
+1. Fechar o modelo aditivo que separa cadastro administrativo de paciente, conta de acesso, atendimento presencial, chegada, triagem, conclusão e avaliação.
+2. Definir transições válidas de estado e autorização por função/unidade antes de criar endpoints.
+3. Criar migração aditiva apenas no banco isolado de testes; manter os modelos e registros existentes.
+4. Implementar APIs com transações, idempotência, auditoria e controle de acesso por unidade.
+5. Construir telas separadas para recepção, enfermagem e acompanhamento/avaliação do cidadão.
+6. Testar duplicidade, concorrência, isolamento entre cidadãos, estados inválidos, privacidade e elegibilidade de avaliação.
