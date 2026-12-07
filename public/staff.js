@@ -272,6 +272,34 @@ function applyReceptionRequestFilter(){
   button.classList.toggle("is-active",active);button.setAttribute("aria-pressed",String(active));
  });
 }
+
+const patientSearchForm=$("#reception-patient-search");
+if(patientSearchForm)patientSearchForm.addEventListener("submit",async e=>{
+ e.preventDefault();
+ const query=$("#reception-patient-query").value.trim(),unitId=$("#reception-unit").value;
+ const message=$("#reception-patient-search-message"),results=$("#reception-patient-results"),record=$("#reception-patient-record");
+ record.hidden=true;record.innerHTML="";results.innerHTML="";
+ if(!unitId){message.textContent="Selecione a unidade antes de pesquisar.";return}
+ message.textContent="Pesquisando...";
+ try{
+  const d=await api("/api/reception/patients?unitId="+encodeURIComponent(unitId)+"&q="+encodeURIComponent(query));
+  message.textContent=d.patients.length?d.patients.length+" cidadão(s) encontrado(s).":"Nenhum cidadão encontrado.";
+  results.innerHTML=d.patients.map(p=>'<article class="appointment-row"><div class="reception-queue-person"><b>'+esc(p.name)+'</b><span>'+esc(p.referenceUnit)+'</span></div><p>Nascimento: '+(p.dateOfBirth?new Date(p.dateOfBirth).toLocaleDateString("pt-BR",{timeZone:"UTC"}):"Não informado")+' · CPF: '+esc(p.cpf)+' · CNS: '+esc(p.susCard)+'</p><button type="button" class="button button-outline" data-open-patient-record="'+p.id+'">Abrir ficha administrativa</button></article>').join("");
+ }catch(x){message.textContent=x.message}
+});
+$("#reception-patient-results")?.addEventListener("click",async e=>{
+ const button=e.target.closest("[data-open-patient-record]");if(!button)return;
+ button.disabled=true;
+ try{
+  const unitId=$("#reception-unit").value,d=await api("/api/reception/patients/"+encodeURIComponent(button.dataset.openPatientRecord)+"?unitId="+encodeURIComponent(unitId)),p=d.patient,record=$("#reception-patient-record");
+  const requests=p.requests||[],appointments=p.appointments||[];
+  record.innerHTML='<div class="reception-panel-heading"><div><span class="eyebrow">FICHA ADMINISTRATIVA</span><h3>'+esc(p.name)+'</h3><p class="muted">Dados administrativos; não inclui prontuário clínico.</p></div></div><p><b>CPF:</b> '+esc(p.cpf)+' · <b>CNS:</b> '+esc(p.susCard)+'</p><p><b>Nascimento:</b> '+(p.dateOfBirth?new Date(p.dateOfBirth).toLocaleDateString("pt-BR",{timeZone:"UTC"}):"Não informado")+'</p><p><b>Contato:</b> '+esc(p.phone||"Não informado")+' · '+esc(p.email)+'</p><p><b>Unidade de referência:</b> '+esc(p.referenceUnit)+'</p><h4>Solicitações recentes</h4>'+(requests.length?'<ul>'+requests.map(x=>'<li>'+esc(x.category)+' · '+esc(x.status)+' · '+esc(x.healthUnit.name)+' · '+new Date(x.createdAt).toLocaleDateString("pt-BR")+'</li>').join("")+'</ul>':'<p class="muted">Nenhuma solicitação registrada.</p>')+'<h4>Histórico administrativo de agendamentos</h4>'+(appointments.length?'<ul>'+appointments.map(x=>'<li>'+new Date(x.startsAt).toLocaleString("pt-BR")+' · '+esc(x.specialty)+' · '+esc(x.unit)+' · '+esc(x.doctor.name)+' · '+esc(x.status)+'</li>').join("")+'</ul>':'<p class="muted">Nenhum agendamento registrado.</p>')+'<button type="button" class="button button-outline" data-close-patient-record>Fechar ficha</button>';
+  record.hidden=false;record.scrollIntoView({behavior:"smooth",block:"start"});
+ }catch(x){$("#reception-patient-search-message").textContent=x.message}
+ finally{button.disabled=false}
+});
+$("#reception-patient-record")?.addEventListener("click",e=>{if(e.target.closest("[data-close-patient-record]")){$("#reception-patient-record").hidden=true;$("#reception-patient-record").innerHTML=""}});
+
 document.querySelectorAll("[data-reception-area]").forEach(button=>button.addEventListener("click",()=>{
  const target=button.dataset.receptionArea;
  document.querySelectorAll("[data-reception-area]").forEach(tab=>{const active=tab===button;tab.classList.toggle("is-active",active);tab.setAttribute("aria-pressed",String(active))});
