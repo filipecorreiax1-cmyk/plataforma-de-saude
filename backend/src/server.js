@@ -621,13 +621,15 @@ app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(
    const patient=await prisma.user.findFirst({where:{id:d.patientId,role:"PATIENT",active:true,municipality:{equals:assignment.microArea.territory.healthUnit.municipality,mode:"insensitive"}}});
    if(!patient)return res.status(404).json({error:"Cidadão não encontrado no cadastro municipal."});
    const member=await prisma.$transaction(async tx=>{
+    const otherAreaMembership=await tx.householdMember.findFirst({where:{patientId:patient.id,household:{is:{status:"ACTIVE",dwelling:{is:{status:"ACTIVE",microAreaId:{not:assignment.microAreaId}}}}}},select:{id:true}});
+    if(otherAreaMembership)throw Object.assign(new Error("Este cidadão já está vinculado a outra microárea. Confirme a mudança de residência e solicite a atualização territorial antes de vinculá-lo aqui."),{status:409});
     if(d.isHead)await tx.householdMember.updateMany({where:{householdId:household.id,isHead:true},data:{isHead:false}});
     const created=await tx.householdMember.create({data:{householdId:household.id,patientId:patient.id,relationship:d.relationship||null,isHead:d.isHead}});
     await tx.auditEvent.create({data:{actorId:req.user.id,action:"ACS_HOUSEHOLD_MEMBER_ADDED",entity:"HouseholdMember",entityId:created.id}});
     return created;
    },{isolationLevel:"Serializable"});
    res.status(201).json({member,message:"Cidadão vinculado à família."});
-  }catch(e){logError(e,req);res.status(e.code==="P2002"||e.code==="P2034"?409:400).json({error:e.code==="P2002"?"Este cidadão já está vinculado a esta família.":e.code==="P2034"?"A família foi atualizada ao mesmo tempo. Atualize a tela e tente novamente.":validationMessage(e)||"Não foi possível vincular o cidadão."})}
+  }catch(e){logError(e,req);res.status(e.status||(e.code==="P2002"||e.code==="P2034"?409:400)).json({error:e.code==="P2002"?"Este cidadão já está vinculado a esta família.":e.code==="P2034"?"A família foi atualizada ao mesmo tempo. Atualize a tela e tente novamente.":validationMessage(e)||"Não foi possível vincular o cidadão."})}
  });
  app.get("/api/acs/visits",auth(),roles("ACS"),async(req,res)=>{
   try{
