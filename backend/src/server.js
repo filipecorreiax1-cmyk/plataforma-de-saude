@@ -499,6 +499,110 @@ app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(
  res.json({message:"Vínculo removido."});
 });
 
+
+ // Painel do ACS: todo acesso operacional é limitado à microárea atualmente atribuída.
+ async function getAcsAssignment(userId,db=prisma){
+  return db.microAreaAssignment.findFirst({where:{userId,endedAt:null,microArea:{is:{active:true,territory:{is:{active:true,healthUnit:{is:{active:true}}}}}}},include:{microArea:{include:{territory:{include:{healthUnit:{select:{id:true,name:true,municipality:true}}}}}}}});
+ }
+ app.get("/api/acs/dashboard",auth(),roles("ACS"),async(req,res)=>{
+  try{
+   const assignment=await getAcsAssignment(req.user.id);
+   if(!assignment)return res.status(403).json({error:"Você ainda não possui uma microárea ativa. Solicite à administração a configuração do seu território."});
+   const areaId=assignment.microAreaId,now=new Date(),monthStart=new Date(now.getFullYear(),now.getMonth(),1);
+   const [dwellings,households,visits,pending]=await Promise.all([
+    prisma.dwelling.count({where:{microAreaId:areaId,status:"ACTIVE"}}),
+    prisma.household.count({where:{dwelling:{is:{microAreaId:areaId}},status:"ACTIVE"}}),
+    prisma.aCSVisit.count({where:{microAreaId:areaId,visitedAt:{gte:monthStart}}}),
+    prisma.aCSVisit.count({where:{microAreaId:areaId,followUpRequired:true,OR:[{followUpAt:null},{followUpAt:{lte:now}}]}})
+   ]);
+   res.json({assignment:{id:assignment.id,microArea:{id:assignment.microArea.id,code:assignment.microArea.code,name:assignment.microArea.name},territory:assignment.microArea.territory.name,unit:assignment.microArea.territory.healthUnit},metrics:{dwellings,households,visitsThisMonth:visits,followUps:pending}});
+  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar o painel do ACS."})}
+ });
+ app.get("/api/acs/dwellings",auth(),roles("ACS"),async(req,res)=>{
+  try{
+   const assignment=await getAcsAssignment(req.user.id);if(!assignment)return res.status(403).json({error:"Nenhuma microárea ativa foi atribuída a esta conta."});
+   const dwellings=await prisma.dwelling.findMany({where:{microAreaId:assignment.microAreaId},include:{households:{where:{status:"ACTIVE"},orderBy:{createdAt:"asc"},include:{members:{include:{patient:{select:{id:true,name:true,dateOfBirth:true}}}}}},_count:{select:{visits:true}}},orderBy:{addressLine:"asc"},take:300});
+   res.json({dwellings});
+  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar os domicílios."})}
+ });
+ app.post("/api/acs/dwellings",auth(),roles("ACS"),async(req,res)=>{
+  try{
+   const d=z.object({addressLine:z.string().trim().min(5).max(180),neighborhood:z.string().trim().max(100).optional().or(z.literal("")),referencePoint:z.string().trim().max(180).optional().or(z.literal(""))}).parse(req.body);
+   const assignment=await getAcsAssignment(req.user.id);if(!assignment)return res.status(403).json({error:"Nenhuma microárea ativa foi atribuída a esta conta."});
+   const dwelling=await prisma.$transaction(async tx=>{
+    const created=await tx.dwelling.create({data:{microAreaId:assignment.microAreaId,addressLine:d.addressLine,neighborhood:d.neighborhood||null,referencePoint:d.referencePoint||null}});
+    await tx.auditEvent.create({data:{actorId:req.user.id,action:"ACS_DWELLING_CREATED",entity:"Dwelling",entityId:created.id}});
+    return created;
+   });
+   res.status(201).json({dwelling,message:"Domicílio cadastrado na sua microárea."});
+  }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível cadastrar o domicílio."})}
+ });
+ app.post("/api/acs/dwellings/:id/households",auth(),roles("ACS"),async(req,res)=>{
+  try{
+   const d=z.object({label:z.string().trim().min(2).max(100)}).parse(req.body);
+   const assignment=await getAcsAssignment(req.user.id);if(!assignment)return res.status(403).json({error:"Nenhuma microárea ativa foi atribuída a esta conta."});
+   const dwelling=await prisma.dwelling.findFirst({where:{id:req.params.id,microAreaId:assignment.microAreaId,status:"ACTIVE"}});
+   if(!dwelling)return res.status(404).json({error:"Domicílio não encontrado na sua microárea."});
+   const household=await prisma.$transaction(async tx=>{
+    const created=await tx.household.create({data:{dwellingId:dwelling.id,label:d.label}});
+    await tx.auditEvent.create({data:{actorId:req.user.id,action:"ACS_HOUSEHOLD_CREATED",entity:"Household",entityId:created.id}});
+    return created;
+   });
+   res.status(201).json({household,message:"Família registrada no domicílio."});
+  }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível registrar a família."})}
+ });
+ app.get("/api/acs/patients",auth(),roles("ACS"),async(req,res)=>{
+  try{
+   const term=String(req.query.q||"").trim();if(term.length<2)return res.status(400).json({error:"Digite pelo menos duas letras do nome ou informe o CPF/CNS completo."});
+   const assignment=await getAcsAssignment(req.user.id);if(!assignment)return res.status(403).json({error:"Nenhuma microárea ativa foi atribuída a esta conta."});
+   const municipality=assignment.microArea.territory.healthUnit.municipality,digits=term.replace(/\D/g,""),or=[{name:{contains:term,mode:"insensitive"}}];
+   if(digits.length===11)or.push({cpf:digits});if(digits.length===15)or.push({susCard:digits});
+   const patients=await prisma.user.findMany({where:{role:"PATIENT",active:true,municipality:{equals:municipality,mode:"insensitive"},OR:or},select:{id:true,name:true,dateOfBirth:true,cpf:true,susCard:true,referenceHealthUnit:{select:{name:true}}},orderBy:{name:"asc"},take:20});
+   await prisma.auditEvent.create({data:{actorId:req.user.id,action:"ACS_PATIENT_DIRECTORY_SEARCH",entity:"PatientDirectory"}});
+   res.json({patients:patients.map(p=>({id:p.id,name:p.name,dateOfBirth:p.dateOfBirth,cpf:cpfMask(p.cpf),susCard:susMask(p.susCard),referenceUnit:p.referenceHealthUnit?.name||"Unidade não definida"}))});
+  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível pesquisar cidadãos do município."})}
+ });
+ app.post("/api/acs/households/:id/members",auth(),roles("ACS"),async(req,res)=>{
+  try{
+   const d=z.object({patientId:z.string().uuid(),relationship:z.string().trim().max(40).optional().or(z.literal("")),isHead:z.boolean().optional().default(false)}).parse(req.body);
+   const assignment=await getAcsAssignment(req.user.id);if(!assignment)return res.status(403).json({error:"Nenhuma microárea ativa foi atribuída a esta conta."});
+   const household=await prisma.household.findFirst({where:{id:req.params.id,status:"ACTIVE",dwelling:{is:{microAreaId:assignment.microAreaId,status:"ACTIVE"}}}});
+   if(!household)return res.status(404).json({error:"Família não encontrada na sua microárea."});
+   const patient=await prisma.user.findFirst({where:{id:d.patientId,role:"PATIENT",active:true,municipality:{equals:assignment.microArea.territory.healthUnit.municipality,mode:"insensitive"}}});
+   if(!patient)return res.status(404).json({error:"Cidadão não encontrado no cadastro municipal."});
+   const member=await prisma.$transaction(async tx=>{
+    if(d.isHead)await tx.householdMember.updateMany({where:{householdId:household.id,isHead:true},data:{isHead:false}});
+    const created=await tx.householdMember.create({data:{householdId:household.id,patientId:patient.id,relationship:d.relationship||null,isHead:d.isHead}});
+    await tx.auditEvent.create({data:{actorId:req.user.id,action:"ACS_HOUSEHOLD_MEMBER_ADDED",entity:"HouseholdMember",entityId:created.id}});
+    return created;
+   });
+   res.status(201).json({member,message:"Cidadão vinculado à família."});
+  }catch(e){logError(e,req);res.status(e.code==="P2002"?409:400).json({error:e.code==="P2002"?"Este cidadão já está vinculado a esta família.":validationMessage(e)||"Não foi possível vincular o cidadão."})}
+ });
+ app.get("/api/acs/visits",auth(),roles("ACS"),async(req,res)=>{
+  try{
+   const assignment=await getAcsAssignment(req.user.id);if(!assignment)return res.status(403).json({error:"Nenhuma microárea ativa foi atribuída a esta conta."});
+   const visits=await prisma.aCSVisit.findMany({where:{acsId:req.user.id,microAreaId:assignment.microAreaId},include:{dwelling:{select:{id:true,addressLine:true,neighborhood:true}},household:{select:{id:true,label:true}}},orderBy:{visitedAt:"desc"},take:100});
+   res.json({visits});
+  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar o histórico de visitas."})}
+ });
+ app.post("/api/acs/visits",auth(),roles("ACS"),async(req,res)=>{
+  try{
+   const d=z.object({dwellingId:z.string().uuid(),householdId:z.string().uuid().optional().nullable(),status:z.enum(["COMPLETED","NOT_HOME","REFUSED","RESCHEDULED","ADDRESS_NOT_FOUND"]),notes:z.string().trim().max(500).optional().or(z.literal("")),followUpRequired:z.boolean().optional().default(false),followUpAt:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable()}).parse(req.body);
+   const assignment=await getAcsAssignment(req.user.id);if(!assignment)return res.status(403).json({error:"Nenhuma microárea ativa foi atribuída a esta conta."});
+   const dwelling=await prisma.dwelling.findFirst({where:{id:d.dwellingId,microAreaId:assignment.microAreaId}});
+   if(!dwelling)return res.status(404).json({error:"Domicílio não encontrado na sua microárea."});
+   if(d.householdId){const household=await prisma.household.findFirst({where:{id:d.householdId,dwellingId:dwelling.id}});if(!household)return res.status(400).json({error:"A família selecionada não pertence a este domicílio."});}
+   if(d.followUpRequired&&!d.followUpAt)return res.status(400).json({error:"Informe a data de retorno para criar uma pendência."});
+   const visit=await prisma.$transaction(async tx=>{
+    const created=await tx.aCSVisit.create({data:{microAreaId:assignment.microAreaId,dwellingId:dwelling.id,householdId:d.householdId||null,acsId:req.user.id,status:d.status,notes:d.notes||null,followUpRequired:d.followUpRequired,followUpAt:d.followUpAt?new Date(d.followUpAt+"T12:00:00.000Z"):null}});
+    await tx.auditEvent.create({data:{actorId:req.user.id,action:"ACS_VISIT_RECORDED",entity:"ACSVisit",entityId:created.id}});
+    return created;
+   });
+   res.status(201).json({visit,message:"Visita registrada e adicionada ao histórico."});
+  }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível registrar a visita."})}
+ });
+
  app.get("/api/admin/acs/territories",auth(),roles("ADMIN"),async(req,res)=>{
   try{const {unitId}=z.object({unitId:z.string().uuid()}).parse(req.query);const unit=await prisma.healthUnit.findUnique({where:{id:unitId}});if(!unit)return res.status(404).json({error:"Unidade não encontrada."});const territories=await prisma.territory.findMany({where:{healthUnitId:unitId},include:{microAreas:{orderBy:{code:"asc"},include:{assignments:{where:{endedAt:null},include:{user:{select:{id:true,name:true,active:true,twoFactorOn:true}}}}}}},orderBy:{name:"asc"}});res.json({territories})}catch(e){res.status(400).json({error:validationMessage(e)||"Não foi possível carregar os territórios."})}
  });
