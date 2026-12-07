@@ -49,6 +49,13 @@ enum ServiceRequestStatus {
   COMPLETED
 }
 
+enum EncounterServiceType { CONSULTATION VACCINATION OTHER }
+enum EncounterStatus { WAITING TRIAGE_PENDING TRIAGE_IN_PROGRESS RETURNED_TO_RECEPTION WAITING_FOR_SERVICE IN_SERVICE COMPLETED NO_SHOW CANCELLED }
+enum TriageDecision { PENDING REQUIRED WAIVED }
+enum TriageRecordStatus { DRAFT COMPLETED }
+enum AddressVerificationStatus { CONFIRMED PENDING_REVIEW }
+enum ReviewModerationStatus { PENDING PUBLISHED REJECTED }
+
 model User {
   id              String        @id @default(uuid())
   name            String
@@ -76,6 +83,13 @@ model User {
   patientServiceRequests ServiceRequest[] @relation("PatientServiceRequests")
   handledServiceRequests ServiceRequest[] @relation("HandledServiceRequests")
   proposedServiceRequests ServiceRequest[] @relation("ProposedServiceRequests")
+  patientRecord PatientRecord?
+  checkedInEncounters InPersonEncounter[] @relation("EncounterCheckInActor")
+  completedEncounters InPersonEncounter[] @relation("EncounterCompletionActor")
+  triageRecords TriageRecord[]
+  encounterEvents EncounterEvent[]
+  confirmedAddressChanges PatientRecord[] @relation("AddressConfirmationActor")
+  moderatedReviews PatientReview[] @relation("ReviewModerator")
 }
 
 model Appointment {
@@ -180,6 +194,8 @@ model HealthUnit {
   staffMembers HealthUnitStaff[]
   receptionCheckIns ReceptionCheckIn[]
   serviceRequests ServiceRequest[]
+  inPersonEncounters InPersonEncounter[]
+  patientReviews PatientReview[]
   @@unique([name, municipality])
   @@index([municipality, active])
 }
@@ -342,4 +358,117 @@ model ServiceRequest {
   @@index([handledById])
   @@index([proposedPeriodScheduleId, status, responseDeadlineAt])
   @@index([proposedDoctorId])
+}
+
+
+model PatientRecord {
+  id String @id @default(uuid())
+  portalUserId String? @unique
+  name String
+  cpfLookupHash String? @unique
+  cpfLast4 String?
+  susLookupHash String? @unique
+  susLast4 String?
+  phone String?
+  birthDate DateTime? @db.Date
+  addressLine String?
+  addressNumber String?
+  addressComplement String?
+  neighborhood String?
+  municipality String?
+  postalCode String?
+  addressStatus AddressVerificationStatus @default(CONFIRMED)
+  addressChangeRequestedAt DateTime?
+  addressConfirmedAt DateTime?
+  addressConfirmedById String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  portalUser User? @relation(fields: [portalUserId], references: [id], onDelete: SetNull)
+  addressConfirmedBy User? @relation("AddressConfirmationActor", fields: [addressConfirmedById], references: [id], onDelete: SetNull)
+  encounters InPersonEncounter[]
+  reviews PatientReview[]
+  @@index([name])
+  @@index([municipality, neighborhood])
+}
+
+model InPersonEncounter {
+  id String @id @default(uuid())
+  patientRecordId String
+  healthUnitId String
+  serviceType EncounterServiceType
+  status EncounterStatus @default(WAITING)
+  triageDecision TriageDecision @default(PENDING)
+  reason String @db.VarChar(1000)
+  arrivalAt DateTime @default(now())
+  checkedInById String
+  completedAt DateTime?
+  completedById String?
+  noShowAt DateTime?
+  cancelledAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  patientRecord PatientRecord @relation(fields: [patientRecordId], references: [id], onDelete: Restrict)
+  healthUnit HealthUnit @relation(fields: [healthUnitId], references: [id], onDelete: Restrict)
+  checkedInBy User @relation("EncounterCheckInActor", fields: [checkedInById], references: [id], onDelete: Restrict)
+  completedBy User? @relation("EncounterCompletionActor", fields: [completedById], references: [id], onDelete: SetNull)
+  triageRecords TriageRecord[]
+  events EncounterEvent[]
+  review PatientReview?
+  @@index([healthUnitId, status, arrivalAt])
+  @@index([patientRecordId, createdAt])
+  @@index([checkedInById, arrivalAt])
+}
+
+model TriageRecord {
+  id String @id @default(uuid())
+  encounterId String
+  version Int
+  status TriageRecordStatus @default(DRAFT)
+  symptoms String? @db.VarChar(1000)
+  notes String? @db.VarChar(2000)
+  systolicBp Int?
+  diastolicBp Int?
+  temperatureC Float?
+  weightKg Float?
+  heightCm Float?
+  recordedById String
+  recordedAt DateTime @default(now())
+  completedAt DateTime?
+  encounter InPersonEncounter @relation(fields: [encounterId], references: [id], onDelete: Restrict)
+  recordedBy User @relation(fields: [recordedById], references: [id], onDelete: Restrict)
+  @@unique([encounterId, version])
+  @@index([encounterId, recordedAt])
+  @@index([recordedById, recordedAt])
+}
+
+model EncounterEvent {
+  id String @id @default(uuid())
+  encounterId String
+  actorId String
+  eventType String @db.VarChar(60)
+  note String? @db.VarChar(500)
+  createdAt DateTime @default(now())
+  encounter InPersonEncounter @relation(fields: [encounterId], references: [id], onDelete: Restrict)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  @@index([encounterId, createdAt])
+  @@index([actorId, createdAt])
+}
+
+model PatientReview {
+  id String @id @default(uuid())
+  encounterId String @unique
+  patientRecordId String
+  healthUnitId String
+  rating Int
+  comment String? @db.VarChar(1000)
+  moderationStatus ReviewModerationStatus @default(PENDING)
+  createdAt DateTime @default(now())
+  moderatedAt DateTime?
+  moderatedById String?
+  encounter InPersonEncounter @relation(fields: [encounterId], references: [id], onDelete: Restrict)
+  patientRecord PatientRecord @relation(fields: [patientRecordId], references: [id], onDelete: Restrict)
+  healthUnit HealthUnit @relation(fields: [healthUnitId], references: [id], onDelete: Restrict)
+  moderatedBy User? @relation("ReviewModerator", fields: [moderatedById], references: [id], onDelete: SetNull)
+  @@index([healthUnitId, moderationStatus, createdAt])
+  @@index([patientRecordId, createdAt])
 }
