@@ -686,7 +686,15 @@ app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(
   try{
    const dwelling=await prisma.dwelling.findUnique({where:{id:req.params.id},select:{id:true}});
    if(!dwelling)return res.status(404).json({error:"Domicílio não encontrado."});
-   const transfers=await prisma.dwellingTransfer.findMany({where:{dwellingId:dwelling.id},include:{fromMicroArea:{select:{code:true,name:true,territory:{select:{name:true,healthUnit:{select:{name:true}}}}},toMicroArea:{select:{code:true,name:true,territory:{select:{name:true,healthUnit:{select:{name:true}}}}},transferredBy:{select:{name:true}}},orderBy:{transferredAt:"desc"}});
+   const transfers=await prisma.dwellingTransfer.findMany({
+    where:{dwellingId:dwelling.id},
+    include:{
+     fromMicroArea:{select:{code:true,name:true,territory:{select:{name:true,healthUnit:{select:{name:true}}}}}},
+     toMicroArea:{select:{code:true,name:true,territory:{select:{name:true,healthUnit:{select:{name:true}}}}}},
+     transferredBy:{select:{name:true}}
+    },
+    orderBy:{transferredAt:"desc"}
+   });
    res.json({transfers});
   }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar o histórico de transferências."})}
  });
