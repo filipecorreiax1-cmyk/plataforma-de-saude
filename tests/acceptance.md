@@ -55,15 +55,19 @@ Executar em ambiente de teste com usuários e agendamentos fictícios.
 - Tentar registrar ausência antes do horário do agendamento; a API deve recusar.
 - Após o horário, registrar não comparecimento de um agendamento sem check-in; ele deve deixar a lista de pendentes e ficar com status `NO_SHOW`.
 - Tentar registrar ausência de um agendamento que já teve check-in; a API deve recusar.
-- Chamar um paciente e finalizar o atendimento; o agendamento deve ficar com status `COMPLETED` e continuar visível no histórico da fila do dia.
-- Tentar finalizar atendimento antes de chamar o paciente; a API deve recusar.
-- Depois de finalizar o atendimento, tentar alterar o estado da fila (por exemplo, voltar para aguardando); a API deve recusar e preservar o registro como atendido.
-- Repetir a mesma ação de chamar paciente sem mudança de estado; não deve gerar evento de auditoria duplicado.
+- Chamar um cidadão e confirmar que a fila muda para `CALLED`.
+- Tentar encaminhar um cidadão que ainda está `WAITING`; a API deve responder 409.
+- Encaminhar um cidadão `CALLED`; a fila deve mudar para `REFERRED`, registrar auditoria e manter o agendamento em `SCHEDULED`.
+- Tentar devolver um cidadão `REFERRED` para `WAITING` ou `CALLED`; a API deve responder 409.
+- Repetir uma ação sem mudança de estado; não deve gerar evento de auditoria duplicado.
+- Chamar a rota antiga `PATCH /api/reception/check-ins/:id/complete`; a API deve responder 410 e não alterar Appointment nem ServiceRequest.
+- Confirmar que consultas concluídas anteriormente continuam visíveis no histórico sem alteração.
 - Confirmar que usuário de outra unidade não consegue alterar check-in, fila ou ausência.
-- Na tela da recepção, confirmar os indicadores de aguardando, chamados, atendidos e não comparecimentos.
-- Confirmar que a fila separa os pacientes por situação e que registros finalizados não exibem ações de chamada ou finalização.
-- Em celular, confirmar que os indicadores aparecem em duas colunas, sem rolagem horizontal ou texto cortado.
-- Confirmar que cada ação registra evento de auditoria com o profissional responsável.
+- Na tela da recepção, confirmar indicadores de aguardando, chamados, encaminhados, atendidos e não comparecimentos.
+- Confirmar que encaminhados não exibem ações para a recepção e que atendimentos historicamente concluídos não exibem ações de chamada ou encaminhamento.
+- Em celular, confirmar que os indicadores permanecem legíveis, sem rolagem horizontal ou texto cortado.
+- Confirmar que cada transição efetiva registra auditoria com o profissional responsável; falha de auditoria deve impedir a transição.
+
 
 
 ## 8. Solicitações de atendimento do cidadão (nova etapa)
