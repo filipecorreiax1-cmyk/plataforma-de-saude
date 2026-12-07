@@ -140,6 +140,88 @@ async function loadReceptionData(){
   $("#reception-message").textContent="Atendimento atualizado.";
  }catch(e){$("#reception-message").textContent=e.message}
 }
+
+let selectedWalkInPatientId="";
+let selectedWalkInServiceType="CONSULTATION";
+const walkInStatusLabels={WAITING:"Aguardando recepção",TRIAGE_PENDING:"Aguardando triagem",TRIAGE_IN_PROGRESS:"Em triagem",RETURNED_TO_RECEPTION:"Retornou à recepção",WAITING_FOR_SERVICE:"Aguardando atendimento",IN_SERVICE:"Em atendimento"};
+function walkInUnitId(){return $("#reception-unit")?.value||""}
+async function loadWalkInQueues(){
+ const unitId=walkInUnitId(),list=$("#walkin-encounter-queue");
+ if(!list)return;
+ if(!unitId){list.innerHTML='<p class="muted">Selecione uma unidade para consultar.</p>';return}
+ list.innerHTML='<p class="muted">Atualizando fila presencial...</p>';
+ try{
+  const params=new URLSearchParams({unitId,serviceType:selectedWalkInServiceType});
+  const {encounters}=await api("/api/reception/encounters?"+params.toString());
+  list.innerHTML=encounters.length?encounters.map((item,index)=>{
+   const patient=item.patientRecord||{};
+   const last4=patient.cpfLast4?"CPF final "+esc(patient.cpfLast4):patient.susLast4?"Cartão SUS final "+esc(patient.susLast4):"Identificação conferida";
+   return '<article class="appointment-row reception-walkin-item"><div class="reception-queue-person"><b>'+(index+1)+'. '+esc(patient.name||"Cidadão")+'</b><span class="reception-status">'+esc(walkInStatusLabels[item.status]||item.status)+'</span></div><p>'+new Date(item.arrivalAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+last4+'</p><p><b>Motivo:</b> '+esc(item.reason)+'</p><p class="muted">Triagem: '+(item.triageDecision==="PENDING"?"A definir":esc(item.triageDecision))+'</p></article>';
+  }).join(""):'<p class="muted">Não há pessoas nesta fila no momento.</p>';
+ }catch(error){list.innerHTML='<p class="form-error">'+esc(error.message)+'</p>'}
+}
+function clearWalkInSelection(){
+ selectedWalkInPatientId="";
+ $("#walkin-patient-found").hidden=true;
+ $("#walkin-new-patient-form").hidden=true;
+ $("#walkin-encounter-form").hidden=true;
+}
+$("#walkin-lookup")?.addEventListener("click",async()=>{
+ const unitId=walkInUnitId(),raw=$("#walkin-identifier").value.trim(),digits=raw.replace(/\D/g,"");
+ clearWalkInSelection();
+ $("#walkin-lookup-message").textContent="";
+ if(!unitId){$("#walkin-lookup-message").textContent="Selecione primeiro a unidade de atendimento.";return}
+ if(digits.length!==11&&digits.length!==15){$("#walkin-lookup-message").textContent="Informe um CPF com 11 números ou Cartão SUS com 15 números.";return}
+ const restore=(()=>{const b=$("#walkin-lookup"),t=b.textContent;b.disabled=true;b.textContent="Localizando...";return()=>{b.disabled=false;b.textContent=t}})();
+ try{
+  const params=new URLSearchParams({unitId,...(digits.length===11?{cpf:digits}:{susCard:digits})});
+  const result=await api("/api/reception/patient-records/lookup?"+params.toString());
+  if(result.patient){
+   selectedWalkInPatientId=result.patient.id;
+   $("#walkin-patient-found").innerHTML='<b>'+esc(result.patient.name)+'</b><p>Cadastro localizado. '+(result.patient.cpfLast4?"CPF final "+esc(result.patient.cpfLast4):"")+(result.patient.susLast4?" · Cartão SUS final "+esc(result.patient.susLast4):"")+'</p><p>Confirme presencialmente a identidade antes de continuar.</p>';
+   $("#walkin-patient-found").hidden=false;
+   $("#walkin-encounter-form").hidden=false;
+  }else{
+   $("#walkin-lookup-message").textContent="Cadastro não localizado. Se os documentos foram conferidos, preencha os dados básicos para criar a ficha.";
+   $("#walkin-new-patient-form").hidden=false;
+  }
+ }catch(error){$("#walkin-lookup-message").textContent=error.message}
+ finally{restore()}
+});
+$("#walkin-new-patient-form")?.addEventListener("submit",async event=>{
+ event.preventDefault();
+ const unitId=walkInUnitId(),digits=$("#walkin-identifier").value.replace(/\D/g,"");
+ const body={unitId,name:$("#walkin-name").value.trim(),...(digits.length===11?{cpf:digits}:{susCard:digits}),phone:$("#walkin-phone").value||null,birthDate:$("#walkin-birth").value||null,addressLine:$("#walkin-address").value||null,addressNumber:$("#walkin-address-number").value||null,neighborhood:$("#walkin-neighborhood").value||null,municipality:$("#walkin-municipality").value||null,postalCode:$("#walkin-postal").value||null};
+ const button=event.submitter,restore=(()=>{const label=button.textContent;button.disabled=true;button.textContent="Salvando...";return()=>{button.disabled=false;button.textContent=label}})();
+ try{
+  const result=await api("/api/reception/patient-records",{method:"POST",body:JSON.stringify(body)});
+  selectedWalkInPatientId=result.patient.id;
+  $("#walkin-patient-found").innerHTML='<b>'+esc(result.patient.name)+'</b><p>Cadastro criado e selecionado. '+esc(result.message)+'</p>';
+  $("#walkin-patient-found").hidden=false;$("#walkin-new-patient-form").hidden=true;$("#walkin-encounter-form").hidden=false;
+  $("#walkin-lookup-message").textContent="Ficha criada. Agora registre a chegada.";
+ }catch(error){$("#walkin-lookup-message").textContent=error.message}
+ finally{restore()}
+});
+$("#walkin-encounter-form")?.addEventListener("submit",async event=>{
+ event.preventDefault();
+ if(!selectedWalkInPatientId){$("#walkin-lookup-message").textContent="Localize ou cadastre o cidadão antes de registrar a chegada.";return}
+ const button=event.submitter,label=button.textContent;button.disabled=true;button.textContent="Registrando...";
+ try{
+  const result=await api("/api/reception/encounters",{method:"POST",body:JSON.stringify({unitId:walkInUnitId(),patientRecordId:selectedWalkInPatientId,serviceType:$("#walkin-service-type").value,reason:$("#walkin-reason").value.trim()})});
+  $("#walkin-lookup-message").textContent=result.message;
+  $("#walkin-identifier").value="";$("#walkin-new-patient-form").reset();$("#walkin-encounter-form").reset();clearWalkInSelection();
+  await loadWalkInQueues();
+ }catch(error){$("#walkin-lookup-message").textContent=error.message}
+ finally{button.disabled=false;button.textContent=label}
+});
+document.querySelectorAll("[data-walkin-filter]").forEach(button=>button.addEventListener("click",async()=>{
+ selectedWalkInServiceType=button.dataset.walkinFilter;
+ document.querySelectorAll("[data-walkin-filter]").forEach(item=>item.classList.toggle("active",item===button));
+ await loadWalkInQueues();
+}));
+$("#reception-unit")?.addEventListener("change",()=>{clearWalkInSelection();loadWalkInQueues()});
+$("#reception-refresh")?.addEventListener("click",()=>loadWalkInQueues());
+
 async function init(){try{const d=await api("/api/auth/me");currentUser=d.user;setAppLoadingRole(currentUser.role);if(currentUser.role==="PATIENT"){location.replace("/");return}$("#staff-identity").textContent=currentUser.name+" · "+currentUser.role;$("#staff-title").textContent="Olá, "+currentUser.name.split(" ")[0];$("#staff-description").textContent="Gerencie as tarefas autorizadas para seu perfil.";
 if(currentUser.role==="DOCTOR"){$("#doctor-area").hidden=false;await loadDoctorAppointments()}
 if(currentUser.role==="ADMIN"){
