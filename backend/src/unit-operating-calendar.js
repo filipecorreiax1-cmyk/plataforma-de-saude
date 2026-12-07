@@ -1,10 +1,11 @@
 const {
   isAllowedOperatingSchedule,
-  localTime
+  localTime,
+  saoPauloDate
 } = require("./operating-calendar");
 
 function weekdayOf(date) {
-  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  if (typeof date !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) return null;
   const parsed = new Date(date + "T00:00:00.000Z");
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return null;
   return parsed.getUTCDay();
@@ -60,10 +61,29 @@ async function isUnitOpenForSchedule(db, unitId, date, period, startsAt, endsAt)
   return start >= hours.startsAtTime && end <= hours.endsAtTime;
 }
 
+// Valida o expediente real da unidade no instante da ação, usando o fuso de São Paulo.
+async function isUnitOpenAt(db, unitId, value = new Date()) {
+  const date = saoPauloDate(value);
+  const weekday = weekdayOf(date);
+  if (weekday === null) return false;
+  const [unit, closure, hours] = await Promise.all([
+    db.healthUnit.findFirst({ where: { id: unitId, active: true }, select: { id: true } }),
+    unitClosure(db, unitId, date),
+    db.healthUnitOperatingHour.findMany({
+      where: { healthUnitId: unitId, weekday, active: true },
+      select: { startsAtTime: true, endsAtTime: true }
+    })
+  ]);
+  if (!unit || closure) return false;
+  const time = localTime(value);
+  return hours.some(hour => time >= hour.startsAtTime && time < hour.endsAtTime);
+}
+
 module.exports = {
   weekdayOf,
   unitClosure,
   unitOperatingHour,
   isUnitOpenForDate,
-  isUnitOpenForSchedule
+  isUnitOpenForSchedule,
+  isUnitOpenAt
 };
