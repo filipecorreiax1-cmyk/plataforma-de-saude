@@ -14,6 +14,7 @@ enum Role {
   RECEPTIONIST
   PHARMACIST
   COORDINATOR
+  ACS
   ADMIN
 }
 
@@ -82,6 +83,7 @@ model User {
   recurringPeriodSchedules DoctorRecurringPeriod[]
   doctorSpecialties DoctorSpecialty[]
   unitAssignments HealthUnitStaff[]
+  acsMicroAreaAssignments MicroAreaAssignment[]
   receptionCheckIns ReceptionCheckIn[] @relation("ReceptionCheckIns")
   patientServiceRequests ServiceRequest[] @relation("PatientServiceRequests")
   handledServiceRequests ServiceRequest[] @relation("HandledServiceRequests")
@@ -188,6 +190,7 @@ model HealthUnit {
   operatingHours HealthUnitOperatingHour[]
   closures HealthUnitClosure[]
   staffMembers HealthUnitStaff[]
+  territories Territory[]
   referencedPatients User[] @relation("PatientReferenceUnit")
   receptionCheckIns ReceptionCheckIn[]
   serviceRequests ServiceRequest[]
