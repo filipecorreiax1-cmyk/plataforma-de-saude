@@ -513,7 +513,7 @@ app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(
     prisma.dwelling.count({where:{microAreaId:areaId,status:"ACTIVE"}}),
     prisma.household.count({where:{dwelling:{is:{microAreaId:areaId}},status:"ACTIVE"}}),
     prisma.aCSVisit.count({where:{microAreaId:areaId,visitedAt:{gte:monthStart}}}),
-    prisma.aCSVisit.count({where:{microAreaId:areaId,followUpRequired:true,OR:[{followUpAt:null},{followUpAt:{lte:now}}]}})
+    prisma.aCSVisit.count({where:{microAreaId:areaId,followUpRequired:true,followUpResolvedAt:null}})
    ]);
    res.json({assignment:{id:assignment.id,microArea:{id:assignment.microArea.id,code:assignment.microArea.code,name:assignment.microArea.name},territory:assignment.microArea.territory.name,unit:assignment.microArea.territory.healthUnit},metrics:{dwellings,households,visitsThisMonth:visits,followUps:pending}});
   }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar o painel do ACS."})}
@@ -623,6 +623,22 @@ app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(
    });
    res.status(201).json({visit,message:"Visita registrada e adicionada ao histórico."});
   }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível registrar a visita."})}
+ });
+
+ app.patch("/api/acs/visits/:id/follow-up",auth(),roles("ACS"),async(req,res)=>{
+  try{
+   const assignment=await getAcsAssignment(req.user.id);
+   if(!assignment)return res.status(403).json({error:"Nenhuma microárea ativa foi atribuída a esta conta."});
+   const result=await prisma.$transaction(async tx=>{
+    const visit=await tx.aCSVisit.findFirst({where:{id:req.params.id,acsId:req.user.id,microAreaId:assignment.microAreaId,followUpRequired:true,followUpResolvedAt:null}});
+    if(!visit)return null;
+    const updated=await tx.aCSVisit.update({where:{id:visit.id},data:{followUpResolvedAt:new Date()}});
+    await tx.auditEvent.create({data:{actorId:req.user.id,action:"ACS_FOLLOW_UP_RESOLVED",entity:"ACSVisit",entityId:visit.id}});
+    return updated;
+   });
+   if(!result)return res.status(404).json({error:"Pendência não encontrada, já resolvida ou fora da sua microárea."});
+   res.json({visit:result,message:"Retorno marcado como resolvido. O registro da visita foi preservado."});
+  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível atualizar a pendência de retorno."})}
  });
 
  app.get("/api/admin/acs/territories",auth(),roles("ADMIN"),async(req,res)=>{
