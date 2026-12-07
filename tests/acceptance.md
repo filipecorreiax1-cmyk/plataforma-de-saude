@@ -140,3 +140,23 @@ Executar somente em ambiente de teste, com pacientes e unidades fictícios.
 - [ ] Registrar auditoria de criação e atribuição/encerramento.
 - [ ] Conferir a listagem e os formulários em celular e desktop.
 - [ ] Executar testes autenticados após aplicar a migration ACS somente na base isolada de testes.
+
+
+## 15. Painel de campo do ACS: domicílios, famílias e visitas
+Executar somente na prévia com banco isolado e cidadãos fictícios.
+- [ ] ACS sem microárea ativa recebe acesso negado e não visualiza dados territoriais.
+- [ ] ACS atribuído visualiza apenas a microárea ativa, território e unidade correspondentes.
+- [ ] ACS não consegue listar, consultar ou alterar domicílios de outra microárea alterando IDs na URL.
+- [ ] Cadastrar domicílio exige endereço válido e associa automaticamente à microárea ativa.
+- [ ] Criar família exige domicílio ativo da própria microárea.
+- [ ] Pesquisar cidadão retorna apenas identificação administrativa mínima, com CPF/CNS mascarados e sem prontuário ou contato privado.
+- [ ] Vincular cidadão à família exige cidadão ativo do município e família da microárea atribuída.
+- [ ] Impedir vínculo duplicado do mesmo cidadão na mesma família.
+- [ ] Definir responsável familiar não deixa dois responsáveis ativos na mesma família.
+- [ ] Registrar visita valida domicílio e família pertencentes à mesma microárea.
+- [ ] Resultado da visita aceita somente realizada, morador ausente, recusada, retorno necessário ou endereço não localizado.
+- [ ] Pendência de retorno exige data prevista; histórico preserva observações e autor da visita.
+- [ ] Histórico mostra somente visitas registradas pelo ACS na microárea ativa.
+- [ ] Desativar/transferir ACS não apaga domicílios, famílias, vínculos ou visitas anteriores.
+- [ ] Ações de cadastro, vínculo familiar, pesquisa e visita geram auditoria.
+- [ ] Interface funciona em celular e desktop; formulários e listas sem rolagem horizontal.
