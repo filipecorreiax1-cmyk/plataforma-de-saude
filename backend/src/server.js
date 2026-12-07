@@ -881,8 +881,27 @@ const serviceRequestStatusLabels={RECEIVED:"Recebida",IN_REVIEW:"Em análise",AW
 const serviceRequestInclude={healthUnit:{select:{id:true,name:true,municipality:true}},handledBy:{select:{name:true}},proposedDoctor:{select:{id:true,name:true}},proposedPeriodSchedule:{select:{id:true,date:true,startsAt:true,endsAt:true,period:true,specialty:true,healthUnitId:true,doctorId:true}},appointment:{select:{id:true,startsAt:true,status:true,unit:true,specialty:true,doctor:{select:{name:true}}}}};
 async function expireServiceRequestProposals(db, where = {}) {
  const now=new Date();
- const expired=await db.serviceRequest.updateMany({where:{...where,status:"PROPOSAL_SENT",responseDeadlineAt:{lte:now}},data:{status:"EXPIRED",cancellationReason:"Prazo encerrado sem resposta do cidadão.",handledAt:now}});
- return expired.count;
+ // Expiração e trilha de auditoria precisam ser atômicas para não liberar
+ // capacidade sem registrar a transição automática.
+ const run=async tx=>{
+  const due=await tx.serviceRequest.findMany({
+   where:{...where,status:"PROPOSAL_SENT",responseDeadlineAt:{lte:now}},
+   select:{id:true}
+  });
+  if(!due.length)return 0;
+  const ids=due.map(item=>item.id);
+  const expired=await tx.serviceRequest.updateMany({
+   where:{...where,id:{in:ids},status:"PROPOSAL_SENT",responseDeadlineAt:{lte:now}},
+   data:{status:"EXPIRED",cancellationReason:"Prazo encerrado sem resposta do cidadão.",handledAt:now}
+  });
+  if(expired.count){
+   await tx.auditEvent.createMany({
+    data:ids.slice(0,expired.count).map(id=>({actorId:null,action:"SERVICE_REQUEST_PROPOSAL_EXPIRED",entity:"ServiceRequest",entityId:id}))
+   });
+  }
+  return expired.count;
+ };
+ return typeof db.$transaction==="function"?db.$transaction(run):run(db);
 }
 app.post("/api/patient/service-requests",auth(),roles("PATIENT"),async(req,res)=>{
  try{
