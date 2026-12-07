@@ -562,12 +562,21 @@ async function expireServiceRequestProposals(db, where = {}) {
 app.post("/api/patient/service-requests",auth(),roles("PATIENT"),async(req,res)=>{
  try{
   const d=z.object({healthUnitId:z.string().uuid(),category:z.enum(["CONSULTATION","VACCINATION","GUIDANCE"]),description:z.string().trim().min(5,"Explique brevemente o que você precisa.").max(1000)}).parse(req.body);
-  const unit=await prisma.healthUnit.findFirst({where:{id:d.healthUnitId,active:true},select:{id:true}});
-  if(!unit)return res.status(404).json({error:"Unidade não encontrada ou indisponível."});
-  const item=await prisma.serviceRequest.create({data:{patientId:req.user.id,healthUnitId:unit.id,category:d.category,description:d.description},include:serviceRequestInclude});
+  const item=await prisma.$transaction(async tx=>{
+   // Serializa novos pedidos do mesmo cidadão para impedir duplicidade mesmo com envios simultâneos.
+   await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${req.user.id} FOR UPDATE`;
+   const unit=await tx.healthUnit.findFirst({where:{id:d.healthUnitId,active:true},select:{id:true}});
+   if(!unit)throw Object.assign(new Error("Unidade não encontrada ou indisponível."),{status:404});
+   const active=await tx.serviceRequest.findFirst({
+    where:{patientId:req.user.id,category:d.category,status:{in:["RECEIVED","IN_REVIEW","AWAITING_PATIENT","REFERRED","PROPOSAL_SENT","CONFIRMED"]}},
+    select:{id:true,healthUnit:{select:{name:true}}}
+   });
+   if(active)throw Object.assign(new Error("Você já tem uma solicitação desta categoria em andamento. Acompanhe a solicitação atual antes de enviar outra."),{status:409});
+   return tx.serviceRequest.create({data:{patientId:req.user.id,healthUnitId:unit.id,category:d.category,description:d.description},include:serviceRequestInclude});
+  },{maxWait:10000,timeout:15000});
   await log(req.user.id,"SERVICE_REQUEST_CREATED","ServiceRequest",item.id);
   res.status(201).json({request:item,message:"Solicitação recebida. A unidade analisará o pedido e responderá pelo portal."});
- }catch(e){logError(e,req);res.status(e.code==="P2003"?404:400).json({error:validationMessage(e)||"Não foi possível enviar sua solicitação."})}
+ }catch(e){logError(e,req);res.status(e.status||(e.code==="P2003"?404:400)).json({error:validationMessage(e)||publicErrorMessage(e,"Não foi possível enviar sua solicitação.")})}
 });
 app.get("/api/patient/service-requests",auth(),roles("PATIENT"),async(req,res)=>{
  try{
