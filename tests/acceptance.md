@@ -151,6 +151,9 @@ Executar somente na prévia com banco isolado e cidadãos fictícios.
 - [ ] Criar família exige domicílio ativo da própria microárea.
 - [ ] Pesquisar cidadão retorna apenas identificação administrativa mínima, com CPF/CNS mascarados e sem prontuário ou contato privado.
 - [ ] Vincular cidadão à família exige cidadão ativo do município e família da microárea atribuída.
+- [ ] Se a pesquisa não localizar cidadão, ACS pode iniciar cadastro municipal básico sem credenciais, com origem ACS e situação pendente.
+- [ ] Cadastro básico ACS valida CPF/CNS quando informados, verifica possíveis duplicidades e nunca une registros automaticamente.
+- [ ] Cadastro iniciado pelo ACS fica disponível à recepção para complementação e não permite login do cidadão sem credenciais.
 - [ ] Impedir vínculo duplicado do mesmo cidadão na mesma família.
 - [ ] Definir responsável familiar não deixa dois responsáveis ativos na mesma família.
 - [ ] Registrar visita valida domicílio e família pertencentes à mesma microárea.
