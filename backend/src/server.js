@@ -989,9 +989,11 @@ app.patch("/api/reception/service-requests/:id/proposal",auth(),roles("RECEPTION
     tx.serviceRequest.count({where:{proposedPeriodScheduleId:schedule.id,status:"PROPOSAL_SENT",responseDeadlineAt:{gt:now},id:{not:current.id}}})
    ]);
    if(booked+held>=schedule.capacity)throw Object.assign(new Error("Este período já atingiu sua capacidade, considerando as propostas aguardando resposta."),{status:409});
-   return tx.serviceRequest.update({where:{id:current.id},data:{status:"PROPOSAL_SENT",orientation:d.orientation===undefined?undefined:d.orientation||null,handledById:req.user.id,handledAt:now,proposedDoctorId:schedule.doctorId,proposedPeriodScheduleId:schedule.id,proposedStartsAt,proposalSentAt:now,responseDeadlineAt:deadline,appointmentId:null,cancellationReason:null},include:serviceRequestInclude});
+   const proposed=await tx.serviceRequest.update({where:{id:current.id},data:{status:"PROPOSAL_SENT",orientation:d.orientation===undefined?undefined:d.orientation||null,handledById:req.user.id,handledAt:now,proposedDoctorId:schedule.doctorId,proposedPeriodScheduleId:schedule.id,proposedStartsAt,proposalSentAt:now,responseDeadlineAt:deadline,appointmentId:null,cancellationReason:null},include:serviceRequestInclude});
+   // Auditoria na mesma transação: se o registro falhar, a proposta também é revertida.
+   await tx.auditEvent.create({data:{actorId:req.user.id,action:"SERVICE_REQUEST_PROPOSAL_SENT",entity:"ServiceRequest",entityId:proposed.id}});
+   return proposed;
   },{maxWait:10000,timeout:15000});
-  await log(req.user.id,"SERVICE_REQUEST_PROPOSAL_SENT","ServiceRequest",result.id);
   res.json({request:{...result,statusLabel:serviceRequestStatusLabels[result.status]},message:"Proposta enviada. O cidadão poderá aceitar ou recusar até às 12h do dia seguinte."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||publicErrorMessage(e,"Não foi possível enviar a proposta.")})}
 });
@@ -1012,6 +1014,7 @@ app.patch("/api/patient/service-requests/:id/respond",auth(),roles("PATIENT"),as
    }
    if(decision==="DECLINE"){
     const item=await tx.serviceRequest.update({where:{id:current.id},data:{status:"CANCELLED",cancellationReason:"Proposta recusada pelo cidadão.",handledAt:now},include:serviceRequestInclude});
+    await tx.auditEvent.create({data:{actorId:req.user.id,action:"SERVICE_REQUEST_PROPOSAL_DECLINED",entity:"ServiceRequest",entityId:item.id}});
     return {item};
    }
    const schedule=current.proposedPeriodSchedule, proposedStartsAt=current.proposedStartsAt;
@@ -1034,11 +1037,14 @@ app.patch("/api/patient/service-requests/:id/respond",auth(),roles("PATIENT"),as
    if(appointmentConflict||proposalConflict)throw Object.assign(new Error("O horário proposto conflita com outro atendimento deste cidadão ou do profissional. A unidade precisará revisar a proposta."),{status:409});
    const appointment=await tx.appointment.create({data:{patientId:req.user.id,doctorId:schedule.doctorId,startsAt:proposedStartsAt,specialty:schedule.specialty,unit:unit.name,periodScheduleId:schedule.id}});
    const item=await tx.serviceRequest.update({where:{id:current.id},data:{status:"CONFIRMED",appointmentId:appointment.id,handledAt:now,cancellationReason:null},include:serviceRequestInclude});
+   // Confirmação, consulta e auditoria são atômicas.
+   await tx.auditEvent.createMany({data:[
+    {actorId:req.user.id,action:"SERVICE_REQUEST_CONFIRMED",entity:"ServiceRequest",entityId:item.id},
+    {actorId:req.user.id,action:"APPOINTMENT_CREATED_FROM_SERVICE_REQUEST",entity:"Appointment",entityId:appointment.id}
+   ]});
    return {item,appointment};
   },{maxWait:10000,timeout:15000});
   if(result.expired)return res.status(410).json({error:"O prazo terminou às 12h. Esta proposta expirou e a vaga foi liberada."});
-  if(result.item.status==="CANCELLED")await log(req.user.id,"SERVICE_REQUEST_PROPOSAL_DECLINED","ServiceRequest",result.item.id);
-  else {await log(req.user.id,"SERVICE_REQUEST_CONFIRMED","ServiceRequest",result.item.id);await log(req.user.id,"APPOINTMENT_CREATED_FROM_SERVICE_REQUEST","Appointment",result.appointment.id);}
   res.json({request:{...result.item,statusLabel:serviceRequestStatusLabels[result.item.status]},appointment:result.appointment,message:decision==="ACCEPT"?"Atendimento confirmado com sucesso.":"Proposta recusada. A vaga foi liberada."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||publicErrorMessage(e,"Não foi possível registrar sua resposta.")})}
 });
