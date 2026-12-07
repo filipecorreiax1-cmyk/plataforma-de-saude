@@ -131,3 +131,26 @@ Decisões aprovadas pelo responsável pelo projeto:
 4. Implementar APIs com transações, idempotência, auditoria e controle de acesso por unidade.
 5. Construir telas separadas para recepção, enfermagem e acompanhamento/avaliação do cidadão.
 6. Testar duplicidade, concorrência, isolamento entre cidadãos, estados inválidos, privacidade e elegibilidade de avaliação.
+
+
+## Modelo aditivo preparado
+
+A primeira versão do modelo foi adicionada ao Prisma e à migração de testes:
+
+- `PatientRecord`: cadastro administrativo do cidadão, separado da conta `User`; vínculo com conta do portal é opcional para permitir atendimento presencial de quem não tem login.
+- `InPersonEncounter`: episódio presencial independente, com unidade, tipo de serviço, motivo, chegada, estado e autoria da confirmação.
+- `TriageRecord`: registros versionados de triagem, separados por profissional e horário; uma correção cria nova versão, não apaga o registro anterior.
+- `EncounterEvent`: trilha de eventos e encaminhamentos do episódio.
+- `PatientAddressChange`: pedido de mudança de endereço com fotografia do endereço anterior e proposta nova, autor, revisor e decisão. O endereço vigente só deve ser atualizado após confirmação autorizada.
+- `PatientReview`: uma avaliação por episódio concluído, nota limitada no banco entre 1 e 5, comentário opcional e estado de moderação.
+
+Proteção planejada para identificadores: os campos `cpfLookupHash` e `susLookupHash` são destinados a hashes HMAC com segredo dedicado; não guardar CPF ou Cartão SUS em texto puro nesse novo cadastro. Os campos finais servem apenas para exibição mascarada. A implementação do segredo, criação/associação de cadastros e validação de identidade ainda precisa ser feita antes de permitir cadastro real.
+
+## Situação técnica desta etapa
+
+- Modelos Prisma e migração SQL aditiva estão no branch `feat/reception-triage-workflow`.
+- A geração do Prisma já passou em uma implantação de preview anterior à última inclusão do histórico de endereço.
+- A última implantação, commit `e2d69895663a33a3f52186b22497fbfd0b4991dd`, está em fila/validação; ainda não declarar a versão final validada até confirmar o resultado.
+- A migração ainda não foi aplicada ao banco isolado de testes.
+- Endpoints, telas, transições autorizadas, avaliação pública e testes de ponta a ponta ainda não foram implementados.
+- O banco oficial não recebeu esta migração; não houve alteração de produção nesta etapa.
