@@ -179,3 +179,18 @@ Executar somente na prévia com banco isolado e cidadãos fictícios.
 - [ ] Domicílio não ativo não pode receber novas famílias; confirmar que a regra existente continua aplicada.
 - [ ] Após atualizar a página, a situação salva continua visível no painel do ACS em celular e desktop.
 - [ ] Reativar um domicílio preserva os registros anteriores e permite novas operações conforme as regras vigentes.
+
+
+## 17. Transferência territorial e histórico de domicílios ACS
+- [ ] Somente ADMIN consegue transferir um domicílio para outra microárea ativa.
+- [ ] A API exige justificativa e registra usuário responsável e data/hora.
+- [ ] A transferência atualiza a microárea atual do domicílio e cria um registro histórico imutável.
+- [ ] A transferência para a mesma microárea é recusada.
+- [ ] A transferência para microárea ou território inativo é recusada.
+- [ ] A transferência entre municípios diferentes é recusada por esta operação.
+- [ ] O histórico lista origem, destino, responsável, justificativa e data/hora em ordem decrescente.
+- [ ] As famílias, membros e dados do domicílio permanecem vinculados após a transferência.
+- [ ] Visitas antigas mantêm microárea e ACS originais; não são reatribuídas ao novo ACS.
+- [ ] O novo ACS passa a visualizar o domicílio em sua microárea; o ACS anterior deixa de vê-lo na lista atual.
+- [ ] Duas transferências concorrentes não deixam o domicílio em estado contraditório; conflito exige atualização e nova tentativa.
+- [ ] Auditoria é criada na mesma transação da transferência.
