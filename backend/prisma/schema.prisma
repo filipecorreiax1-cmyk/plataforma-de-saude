@@ -84,6 +84,7 @@ model User {
   doctorSpecialties DoctorSpecialty[]
   unitAssignments HealthUnitStaff[]
   acsMicroAreaAssignments MicroAreaAssignment[]
+  acsVisits ACSVisit[]
   receptionCheckIns ReceptionCheckIn[] @relation("ReceptionCheckIns")
   patientServiceRequests ServiceRequest[] @relation("PatientServiceRequests")
   handledServiceRequests ServiceRequest[] @relation("HandledServiceRequests")
@@ -384,6 +385,8 @@ model MicroArea {
   updatedAt   DateTime              @updatedAt
   territory   Territory             @relation(fields: [territoryId], references: [id], onDelete: Cascade)
   assignments MicroAreaAssignment[]
+  dwellings Dwelling[]
+  visits ACSVisit[]
   @@unique([territoryId, code])
   @@index([territoryId, active])
 }
@@ -399,4 +402,68 @@ model MicroAreaAssignment {
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@index([userId, endedAt])
   @@index([microAreaId, endedAt])
+}
+
+
+// Cadastro territorial de domicílios e famílias. Dados administrativos, sem prontuário clínico.
+model Dwelling {
+  id          String   @id @default(uuid())
+  microAreaId String
+  addressLine String
+  neighborhood String?
+  referencePoint String?
+  status      String   @default("ACTIVE")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  microArea   MicroArea @relation(fields: [microAreaId], references: [id], onDelete: Restrict)
+  households  Household[]
+  visits      ACSVisit[]
+  @@index([microAreaId, status])
+}
+
+model Household {
+  id         String   @id @default(uuid())
+  dwellingId String
+  label      String
+  status     String   @default("ACTIVE")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  dwelling   Dwelling @relation(fields: [dwellingId], references: [id], onDelete: Restrict)
+  members    HouseholdMember[]
+  visits     ACSVisit[]
+  @@index([dwellingId, status])
+}
+
+model HouseholdMember {
+  id           String   @id @default(uuid())
+  householdId  String
+  patientId    String
+  relationship String?
+  isHead       Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  household    Household @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  patient      User      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  @@unique([householdId, patientId])
+  @@index([patientId])
+}
+
+model ACSVisit {
+  id               String   @id @default(uuid())
+  microAreaId      String
+  dwellingId       String
+  householdId      String?
+  acsId            String
+  visitedAt        DateTime @default(now())
+  status           String
+  notes            String?  @db.VarChar(500)
+  followUpRequired Boolean  @default(false)
+  followUpAt       DateTime?
+  createdAt        DateTime @default(now())
+  microArea        MicroArea @relation(fields: [microAreaId], references: [id], onDelete: Restrict)
+  dwelling         Dwelling @relation(fields: [dwellingId], references: [id], onDelete: Restrict)
+  household        Household? @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  acs              User     @relation(fields: [acsId], references: [id], onDelete: Restrict)
+  @@index([acsId, visitedAt])
+  @@index([microAreaId, visitedAt])
+  @@index([dwellingId, visitedAt])
 }
