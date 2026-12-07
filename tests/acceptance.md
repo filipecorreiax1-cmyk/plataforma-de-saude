@@ -216,6 +216,7 @@ Executar somente na prévia com banco isolado e cidadãos fictícios.
 - [ ] Deixar uma proposta vencer: deve mudar para `EXPIRED` e liberar a capacidade reservada.
 - [ ] Depois de recusar ou expirar, confirmar que outro cidadão pode receber proposta para a capacidade liberada.
 - [ ] Tentar aceitar uma proposta após o prazo, mesmo antes da execução do processo agendado de expiração: a própria resposta deve expirar a solicitação e não criar consulta.
+- [ ] A expiração detectada durante a resposta tardia também deve criar `SERVICE_REQUEST_PROPOSAL_EXPIRED` na mesma transação; simular falha de auditoria e confirmar rollback.
 - [ ] Simular falha ao gravar AuditEvent durante envio, recusa e aceite: a transação deve reverter a mudança de status e, no aceite, também impedir a criação da consulta.
 - [ ] Confirmar que a aceitação cria os dois eventos de auditoria (confirmação da solicitação e criação da consulta) na mesma transação.
 - [ ] Confirmar que cada proposta expirada automaticamente gera o evento `SERVICE_REQUEST_PROPOSAL_EXPIRED` na mesma transação que libera a capacidade.
