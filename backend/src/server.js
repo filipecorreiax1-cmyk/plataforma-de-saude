@@ -537,6 +537,23 @@ app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(
    res.status(201).json({dwelling,message:"Domicílio cadastrado na sua microárea."});
   }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível cadastrar o domicílio."})}
  });
+ app.patch("/api/acs/dwellings/:id/status",auth(),roles("ACS"),async(req,res)=>{
+  try{
+   const d=z.object({status:z.enum(["ACTIVE","NOT_LOCATED","VACANT","MOVED"])}).parse(req.body);
+   const assignment=await getAcsAssignment(req.user.id);
+   if(!assignment)return res.status(403).json({error:"Nenhuma microárea ativa foi atribuída a esta conta."});
+   const updated=await prisma.$transaction(async tx=>{
+    const dwelling=await tx.dwelling.findFirst({where:{id:req.params.id,microAreaId:assignment.microAreaId}});
+    if(!dwelling)return null;
+    if(dwelling.status===d.status)return {dwelling,changed:false};
+    const result=await tx.dwelling.update({where:{id:dwelling.id},data:{status:d.status}});
+    await tx.auditEvent.create({data:{actorId:req.user.id,action:"ACS_DWELLING_STATUS_CHANGED",entity:"Dwelling",entityId:dwelling.id}});
+    return {dwelling:result,changed:true};
+   });
+   if(!updated)return res.status(404).json({error:"Domicílio não encontrado na sua microárea."});
+   res.json({dwelling:updated.dwelling,message:updated.changed?"Situação do domicílio atualizada. O histórico foi preservado.":"A situação selecionada já estava registrada."});
+  }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível atualizar a situação do domicílio."})}
+ });
  app.post("/api/acs/dwellings/:id/households",auth(),roles("ACS"),async(req,res)=>{
   try{
    const d=z.object({label:z.string().trim().min(2).max(100)}).parse(req.body);
