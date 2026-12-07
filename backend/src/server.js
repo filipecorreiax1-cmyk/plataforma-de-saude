@@ -124,9 +124,16 @@ app.get("/api/period-schedules",async(req,res)=>{
    if(!serviceDates.includes(date))return res.json({schedules:[]});
    where.date=new Date(date+"T00:00:00.000Z");
   }
+  await expireServiceRequestProposals(prisma,{healthUnitId:unitId});
   const schedules=await prisma.doctorPeriodSchedule.findMany({where,include:{doctor:{select:{id:true,name:true}},appointments:{where:{status:"SCHEDULED"},select:{id:true}}},orderBy:[{date:"asc"},{startsAt:"asc"},{doctor:{name:"asc"}}]});
-  const eligible=await Promise.all(schedules.map(async x=>({...x,unitOpen:await isUnitOpenForSchedule(prisma,x.healthUnitId,x.date.toISOString().slice(0,10),x.period,x.startsAt,x.endsAt)})));
-  res.json({schedules:eligible.filter(x=>x.unitOpen&&x.appointments.length<x.capacity&&isWithinPeriodTimes(x.period,new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(x.startsAt),new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(x.endsAt))).map(x=>({id:x.id,date:x.date,period:x.period,startsAt:x.startsAt,endsAt:x.endsAt,specialty:x.specialty,unitId:x.healthUnitId,unit:x.healthUnitId,doctor:x.doctor,capacity:x.capacity,remaining:x.capacity-x.appointments.length}))});
+  const eligible=await Promise.all(schedules.map(async x=>{
+   const [unitOpen,held]=await Promise.all([
+    isUnitOpenForSchedule(prisma,x.healthUnitId,x.date.toISOString().slice(0,10),x.period,x.startsAt,x.endsAt),
+    prisma.serviceRequest.count({where:{proposedPeriodScheduleId:x.id,status:"PROPOSAL_SENT",responseDeadlineAt:{gt:new Date()}}})
+   ]);
+   return {...x,unitOpen,held};
+  }));
+  res.json({schedules:eligible.filter(x=>x.unitOpen&&x.appointments.length+x.held<x.capacity&&isWithinPeriodTimes(x.period,localTime(x.startsAt),localTime(x.endsAt))).map(x=>({id:x.id,date:x.date,period:x.period,startsAt:x.startsAt,endsAt:x.endsAt,specialty:x.specialty,unitId:x.healthUnitId,unit:x.healthUnitId,doctor:x.doctor,capacity:x.capacity,remaining:x.capacity-x.appointments.length-x.held}))});
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar os períodos disponíveis."})}
 });
 app.get("/api/admin/recurring-periods",auth(),roles("ADMIN"),async(req,res)=>{
@@ -639,7 +646,7 @@ app.patch("/api/patient/service-requests/:id/respond",auth(),roles("PATIENT"),as
     tx.serviceRequest.count({where:{proposedPeriodScheduleId:schedule.id,status:"PROPOSAL_SENT",responseDeadlineAt:{gt:now}}})
    ]);
    if(!unit||!doctor||!assignment||!isAllowedOperatingSchedule(schedule.date.toISOString().slice(0,10),schedule.period)||!await isUnitOpenForSchedule(tx,schedule.healthUnitId,schedule.date.toISOString().slice(0,10),schedule.period,schedule.startsAt,schedule.endsAt))throw Object.assign(new Error("A unidade, o médico ou o período não está mais habilitado para este atendimento."),{status:409});
-   if(booked>schedule.capacity||held>schedule.capacity)throw Object.assign(new Error("A capacidade deste período foi alterada. A unidade precisa revisar a proposta."),{status:409});
+   if(booked+held>schedule.capacity)throw Object.assign(new Error("A capacidade deste período foi alterada. A unidade precisa revisar a proposta."),{status:409});
    const appointment=await tx.appointment.create({data:{patientId:req.user.id,doctorId:schedule.doctorId,startsAt:schedule.startsAt,specialty:schedule.specialty,unit:unit.name,periodScheduleId:schedule.id}});
    const item=await tx.serviceRequest.update({where:{id:current.id},data:{status:"CONFIRMED",appointmentId:appointment.id,handledAt:now,cancellationReason:null},include:serviceRequestInclude});
    return {item,appointment};
@@ -693,7 +700,8 @@ app.post("/api/appointments",auth(),roles("PATIENT"),async(req,res)=>{
    if(input.periodScheduleId){
     await tx.$queryRaw`SELECT "id" FROM "DoctorPeriodSchedule" WHERE "id" = ${input.periodScheduleId} FOR UPDATE`;
     const schedule=await tx.doctorPeriodSchedule.findUnique({where:{id:input.periodScheduleId},include:{appointments:{where:{status:"SCHEDULED"},select:{id:true}}}});
-    if(!schedule||!schedule.active||schedule.startsAt<=new Date()||schedule.appointments.length>=schedule.capacity||!isAllowedOperatingSchedule(schedule.date.toISOString().slice(0,10),schedule.period)||saoPauloDate(schedule.startsAt)!==schedule.date.toISOString().slice(0,10)||!isWithinPeriodTimes(schedule.period,new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(schedule.startsAt),new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(schedule.endsAt)))throw Object.assign(new Error("Este período não está mais disponível ou está fora dos dias permitidos."),{status:409});
+    const held=await tx.serviceRequest.count({where:{proposedPeriodScheduleId:input.periodScheduleId,status:"PROPOSAL_SENT",responseDeadlineAt:{gt:new Date()}}});
+    if(!schedule||!schedule.active||schedule.startsAt<=new Date()||schedule.appointments.length+held>=schedule.capacity||!isAllowedOperatingSchedule(schedule.date.toISOString().slice(0,10),schedule.period)||saoPauloDate(schedule.startsAt)!==schedule.date.toISOString().slice(0,10)||!isWithinPeriodTimes(schedule.period,localTime(schedule.startsAt),localTime(schedule.endsAt)))throw Object.assign(new Error("Este período não está mais disponível ou está fora dos dias permitidos."),{status:409});
     const [unit,doctor,assignment]=await Promise.all([tx.healthUnit.findFirst({where:{id:schedule.healthUnitId,active:true}}),tx.user.findFirst({where:{id:schedule.doctorId,role:"DOCTOR",active:true,twoFactorOn:true,twoFactorSecret:{not:null}}}),tx.healthUnitDoctor.findUnique({where:{healthUnitId_doctorId:{healthUnitId:schedule.healthUnitId,doctorId:schedule.doctorId}}})]);
     if(!unit||!doctor||!assignment)throw Object.assign(new Error("A unidade ou o profissional não está mais habilitado para agendamentos."),{status:409});
     if(!await isUnitOpenForSchedule(tx,schedule.healthUnitId,schedule.date.toISOString().slice(0,10),schedule.period,schedule.startsAt,schedule.endsAt))throw Object.assign(new Error("A unidade está fechada nesta data ou o período está fora do horário de funcionamento."),{status:409});
