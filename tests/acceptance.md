@@ -125,3 +125,18 @@ Executar somente em ambiente de teste, com pacientes e unidades fictícios.
 - Confirmar que a revisão final exige confirmação explícita antes de salvar.
 - Confirmar que cadastro assistido não registra consentimento de privacidade em nome do cidadão.
 - Confirmar que o cadastro fica disponível na pesquisa municipal e que os dados ausentes aparecem como pendências.
+
+
+## 14. Administração territorial dos ACS
+- [ ] Somente administrador consegue consultar e cadastrar territórios.
+- [ ] Território só pode ser criado em unidade ativa.
+- [ ] Não permitir nomes duplicados de território na mesma unidade.
+- [ ] Microárea deve pertencer a território ativo de unidade ativa.
+- [ ] Não permitir código duplicado de microárea no mesmo território.
+- [ ] ACS deve estar ativo e vinculado à mesma unidade da microárea.
+- [ ] Impedir que um ACS tenha duas microáreas ativas simultaneamente.
+- [ ] Impedir que uma microárea tenha dois ACS responsáveis simultaneamente.
+- [ ] Encerrar atribuição sem apagar o histórico anterior.
+- [ ] Registrar auditoria de criação e atribuição/encerramento.
+- [ ] Conferir a listagem e os formulários em celular e desktop.
+- [ ] Executar testes autenticados após aplicar a migration ACS somente na base isolada de testes.
