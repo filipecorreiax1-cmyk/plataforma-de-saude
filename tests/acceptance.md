@@ -188,6 +188,7 @@ Executar somente na prévia com banco isolado e cidadãos fictícios.
 - [ ] A transferência para a mesma microárea é recusada.
 - [ ] A transferência para microárea ou território inativo é recusada.
 - [ ] A transferência entre municípios diferentes é recusada por esta operação.
+- [ ] Se o município de origem ou destino não estiver cadastrado, a transferência é bloqueada até a administração completar os dados da unidade.
 - [ ] O histórico lista origem, destino, responsável, justificativa e data/hora em ordem decrescente.
 - [ ] As famílias, membros e dados do domicílio permanecem vinculados após a transferência.
 - [ ] Visitas antigas mantêm microárea e ACS originais; não são reatribuídas ao novo ACS.
