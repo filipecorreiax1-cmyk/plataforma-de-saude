@@ -99,3 +99,15 @@ Executar somente em ambiente de teste, com pacientes e unidades fictícios.
 - Confirmar que a opção de alterar período não aparece mais na área segura do cidadão.
 - Confirmar que o histórico antigo permanece consultável e que nenhuma solicitação nova cria agendamento automaticamente.
 - Confirmar que a área interna da equipe e os fluxos administrativos de horários permanecem operacionais.
+
+## 12. Pesquisa municipal e ficha administrativa da recepção
+- Recepcionista autenticado e vinculado à unidade pesquisa cidadão por nome parcial com pelo menos duas letras.
+- Pesquisar CPF com 11 dígitos ou CNS com 15 dígitos; a busca por documento deve ser exata, sem aceitar correspondência parcial.
+- Confirmar que a busca retorna apenas cidadãos ativos e não expõe senha, hash, e-mail em resultados ou prontuário clínico.
+- Confirmar que resultados exibem nome, nascimento quando informado, CPF/CNS mascarados e unidade de referência.
+- Confirmar que a busca respeita o município da unidade e inclui cidadãos ainda sem unidade de referência definida.
+- Abrir ficha administrativa e confirmar contato, unidade de referência, solicitações e histórico de agendamentos; não deve exibir dados clínicos.
+- Confirmar que a visualização da ficha e a pesquisa geram eventos de auditoria.
+- Tentar pesquisar sem unidade, com termo vazio ou muito curto; a API deve recusar.
+- Tentar consultar unidade sem vínculo; a API deve responder 403.
+- Confirmar que registros históricos permanecem intactos e que nenhum dado de produção foi alterado.
