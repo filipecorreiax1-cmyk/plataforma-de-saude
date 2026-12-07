@@ -459,6 +459,7 @@ model ACSVisit {
   notes            String?  @db.VarChar(500)
   followUpRequired Boolean  @default(false)
   followUpAt       DateTime?
+  followUpResolvedAt DateTime?
   createdAt        DateTime @default(now())
   microArea        MicroArea @relation(fields: [microAreaId], references: [id], onDelete: Restrict)
   dwelling         Dwelling @relation(fields: [dwellingId], references: [id], onDelete: Restrict)
