@@ -49,12 +49,45 @@ enum ServiceRequestStatus {
   COMPLETED
 }
 
-enum EncounterServiceType { CONSULTATION VACCINATION OTHER }
-enum EncounterStatus { WAITING TRIAGE_PENDING TRIAGE_IN_PROGRESS RETURNED_TO_RECEPTION WAITING_FOR_SERVICE IN_SERVICE COMPLETED NO_SHOW CANCELLED }
-enum TriageDecision { PENDING REQUIRED WAIVED }
-enum TriageRecordStatus { DRAFT COMPLETED }
-enum AddressVerificationStatus { CONFIRMED PENDING_REVIEW }
-enum ReviewModerationStatus { PENDING PUBLISHED REJECTED }
+enum EncounterServiceType {
+  CONSULTATION
+  VACCINATION
+  OTHER
+}
+
+enum EncounterStatus {
+  WAITING
+  TRIAGE_PENDING
+  TRIAGE_IN_PROGRESS
+  RETURNED_TO_RECEPTION
+  WAITING_FOR_SERVICE
+  IN_SERVICE
+  COMPLETED
+  NO_SHOW
+  CANCELLED
+}
+
+enum TriageDecision {
+  PENDING
+  REQUIRED
+  WAIVED
+}
+
+enum TriageRecordStatus {
+  DRAFT
+  COMPLETED
+}
+
+enum AddressVerificationStatus {
+  CONFIRMED
+  PENDING_REVIEW
+}
+
+enum ReviewModerationStatus {
+  PENDING
+  PUBLISHED
+  REJECTED
+}
 
 model User {
   id              String        @id @default(uuid())
