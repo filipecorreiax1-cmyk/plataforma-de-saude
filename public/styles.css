@@ -1938,3 +1938,32 @@ body.is-admin-layout .admin-user-logout:hover {
     flex: 0 0 auto;
   }
 }
+
+
+/* Painel da recepção: fluxo simples, blocos fixos e acompanhamento em destaque. */
+.staff-portal .reception-workspace{display:grid;gap:18px;min-width:0}
+.staff-portal .reception-toolbar{display:flex;align-items:end;justify-content:space-between;gap:14px;padding:18px 20px;background:#f5fafb;border:1px solid #dce9ed;border-radius:14px}
+.staff-portal .reception-unit-field{flex:1;min-width:0;max-width:520px}
+.staff-portal .reception-unit-field label{display:block;margin:0 0 6px;font-weight:700;color:#385767}
+.staff-portal .reception-unit-field select{margin:0}
+.staff-portal .reception-shared-note{margin:-7px 2px 0;color:#607b88;font-size:13px}
+.staff-portal .reception-panel{min-width:0;margin:0;padding:20px;background:#fff;border:1px solid #e0ebef;border-radius:16px;box-shadow:0 6px 20px rgba(24,59,78,.035)}
+.staff-portal .reception-panel-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 16px}
+.staff-portal .reception-panel-heading .eyebrow{display:block;margin-bottom:5px;font-size:10px;font-weight:800;letter-spacing:.09em}
+.staff-portal .reception-panel-heading h3{margin:0;color:#183b4e;font-size:19px;letter-spacing:-.25px}
+.staff-portal .reception-panel-heading p{margin:5px 0 0;font-size:13px}
+.staff-portal .reception-request-list{gap:12px}
+.staff-portal .reception-request-item{min-width:0;margin:0;padding:17px;border:1px solid #e1ebef;border-radius:12px;background:#fbfdfe;box-shadow:none}
+.staff-portal .reception-request-item>p{overflow-wrap:anywhere}
+.staff-portal .reception-request-item textarea{display:block;width:100%;height:76px;min-height:76px;max-height:76px;resize:none;overflow-y:auto}
+.staff-portal .reception-request-item select,
+.staff-portal .reception-request-item input{max-width:100%}
+.staff-portal .reception-feedback{min-height:20px;margin:0;padding:0 3px;font-size:13px}
+@media(max-width:650px){
+ .staff-portal .reception-toolbar{align-items:stretch;flex-direction:column;padding:15px;gap:10px}
+ .staff-portal .reception-unit-field{max-width:none}
+ .staff-portal .reception-toolbar #reception-refresh{width:100%}
+ .staff-portal .reception-panel{padding:15px;border-radius:13px}
+ .staff-portal .reception-panel-heading h3{font-size:17px}
+ .staff-portal .reception-request-item{padding:13px}
+}
