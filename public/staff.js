@@ -273,6 +273,48 @@ function applyReceptionRequestFilter(){
  });
 }
 
+
+let patientRegistrationStep=1;
+const patientRegistrationForm=$("#reception-patient-create");
+const patientStepTitles={1:"Identificação",2:"Contato",3:"Endereço e unidade",4:"Revisão"};
+function showPatientRegistrationStep(step){
+ patientRegistrationStep=step;
+ document.querySelectorAll("[data-patient-step]").forEach(el=>el.hidden=Number(el.dataset.patientStep)!==step);
+ $("#patient-step-indicator").textContent="Etapa "+step+" de 4 · "+patientStepTitles[step];
+ $("#new-patient-back").hidden=step===1;
+ $("#new-patient-next").hidden=step===4;
+ $("#new-patient-submit").hidden=step!==4;
+ if(step===4){
+  const f=new FormData(patientRegistrationForm),labels=[["Nome",f.get("name")],["Nascimento",f.get("dateOfBirth")||"Não informado"],["CPF",f.get("cpf")||"Não informado"],["Cartão SUS",f.get("susCard")||"Não informado"],["Telefone",f.get("phone")||"Não informado"],["E-mail",f.get("email")||"Não informado"],["Nome da mãe",f.get("motherName")||"Não informado"],["Endereço",f.get("addressLine")||"Não informado"],["Bairro",f.get("neighborhood")||"Não informado"]];
+  $("#new-patient-review").innerHTML=labels.map(([k,v])=>'<p><b>'+k+':</b> '+esc(v)+'</p>').join("");
+  $("#new-patient-unit-label").textContent=$("#reception-unit").selectedOptions[0]?.textContent||"unidade selecionada";
+ }
+}
+$("#new-patient-next")?.addEventListener("click",()=>{
+ const fieldset=patientRegistrationForm.querySelector('[data-patient-step="'+patientRegistrationStep+'"]');
+ const required=fieldset.querySelectorAll("[required]");
+ for(const field of required)if(!field.reportValidity())return;
+ if(patientRegistrationStep===1&&!$("#new-patient-name").value.trim()){ $("#new-patient-name").reportValidity();return}
+ showPatientRegistrationStep(Math.min(4,patientRegistrationStep+1));
+});
+$("#new-patient-back")?.addEventListener("click",()=>showPatientRegistrationStep(Math.max(1,patientRegistrationStep-1)));
+patientRegistrationForm?.addEventListener("submit",async e=>{
+ e.preventDefault();
+ if(patientRegistrationStep!==4||!$("#new-patient-confirm").checked)return;
+ const f=new FormData(patientRegistrationForm),payload=Object.fromEntries(f.entries());payload.unitId=$("#reception-unit").value;
+ const message=$("#new-patient-message"),submit=$("#new-patient-submit");
+ if(!payload.unitId){message.textContent="Selecione a unidade antes de cadastrar.";return}
+ submit.disabled=true;message.textContent="Salvando cadastro...";
+ try{
+  const d=await api("/api/reception/patients",{method:"POST",body:JSON.stringify(payload)});
+  message.textContent=d.message+" Número de registro: "+d.patient.id;
+  patientRegistrationForm.reset();showPatientRegistrationStep(1);
+  $("#reception-patient-query").value=d.patient.name;$("#reception-patient-search").requestSubmit();
+ }catch(x){
+  message.textContent=x.message;
+  if(x.details?.possibleDuplicates?.length)message.textContent+=" Possíveis cadastros: "+x.details.possibleDuplicates.map(p=>p.name+" (CPF "+(p.cpf||"não informado")+")").join("; ");
+ }finally{submit.disabled=false}
+});
 const patientSearchForm=$("#reception-patient-search");
 if(patientSearchForm)patientSearchForm.addEventListener("submit",async e=>{
  e.preventDefault();
