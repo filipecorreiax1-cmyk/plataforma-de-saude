@@ -575,9 +575,9 @@ app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(
     const created=await tx.householdMember.create({data:{householdId:household.id,patientId:patient.id,relationship:d.relationship||null,isHead:d.isHead}});
     await tx.auditEvent.create({data:{actorId:req.user.id,action:"ACS_HOUSEHOLD_MEMBER_ADDED",entity:"HouseholdMember",entityId:created.id}});
     return created;
-   });
+   },{isolationLevel:"Serializable"});
    res.status(201).json({member,message:"Cidadão vinculado à família."});
-  }catch(e){logError(e,req);res.status(e.code==="P2002"?409:400).json({error:e.code==="P2002"?"Este cidadão já está vinculado a esta família.":validationMessage(e)||"Não foi possível vincular o cidadão."})}
+  }catch(e){logError(e,req);res.status(e.code==="P2002"||e.code==="P2034"?409:400).json({error:e.code==="P2002"?"Este cidadão já está vinculado a esta família.":e.code==="P2034"?"A família foi atualizada ao mesmo tempo. Atualize a tela e tente novamente.":validationMessage(e)||"Não foi possível vincular o cidadão."})}
  });
  app.get("/api/acs/visits",auth(),roles("ACS"),async(req,res)=>{
   try{
