@@ -1967,3 +1967,23 @@ body.is-admin-layout .admin-user-logout:hover {
  .staff-portal .reception-panel-heading h3{font-size:17px}
  .staff-portal .reception-request-item{padding:13px}
 }
+
+
+/* Organização por setores e etapas: reduzir a mistura de tarefas na recepção. */
+.staff-portal .reception-area-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:7px;background:#f1f6f8;border:1px solid #e0eaee;border-radius:13px}
+.staff-portal .reception-area-tabs button,.staff-portal .reception-request-filters button{display:flex;align-items:center;justify-content:center;gap:8px;min-width:0;padding:11px 10px;border:1px solid transparent;border-radius:9px;background:transparent;color:#496575;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.staff-portal .reception-area-tabs button span,.staff-portal .reception-request-filters button span{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:20px;background:#e2ebef;color:#365565;font-size:11px}
+.staff-portal .reception-area-tabs button.is-active,.staff-portal .reception-request-filters button.is-active{background:#fff;border-color:#d9e6eb;color:#17485b;box-shadow:0 2px 8px rgba(24,59,78,.06)}
+.staff-portal .reception-request-filters{display:flex;gap:7px;flex-wrap:wrap;margin:0 0 15px;padding-bottom:12px;border-bottom:1px solid #e7eef1}
+.staff-portal .reception-request-filters button{padding:8px 10px;border-color:#e2ebef;background:#fff;font-size:12px}
+.staff-portal .reception-request-filters button.is-active{background:#eaf4f6;border-color:#bcd4dd}
+.staff-portal .reception-reviewed-note{margin:8px 0;color:#56717e;font-size:12px}
+.staff-portal .reception-reviewed-pill{display:inline-flex;align-items:center;padding:7px 10px;border-radius:8px;background:#eaf4f0;color:#28624a;font-size:12px;font-weight:700}
+.staff-portal .reception-review-action{margin:10px 0}
+.staff-portal .reception-request-item[hidden],.staff-portal [data-reception-panel][hidden]{display:none!important}
+@media(max-width:600px){
+ .staff-portal .reception-area-tabs{grid-template-columns:1fr;gap:5px}
+ .staff-portal .reception-area-tabs button{justify-content:space-between;padding:10px 12px}
+ .staff-portal .reception-request-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .staff-portal .reception-request-filters button{justify-content:space-between}
+}
