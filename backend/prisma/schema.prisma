@@ -27,6 +27,7 @@ enum AppointmentStatus {
 enum ReceptionStatus {
   WAITING
   CALLED
+  REFERRED
 }
 
 enum ServiceRequestCategory {
