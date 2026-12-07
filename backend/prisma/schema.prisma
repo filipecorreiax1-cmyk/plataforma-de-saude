@@ -324,6 +324,7 @@ model ServiceRequest {
   handledAt      DateTime?
   proposedDoctorId String?
   proposedPeriodScheduleId String?
+  proposedStartsAt DateTime?
   proposalSentAt DateTime?
   responseDeadlineAt DateTime?
   appointmentId String? @unique
