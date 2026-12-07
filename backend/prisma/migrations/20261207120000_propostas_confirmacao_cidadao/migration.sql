@@ -8,6 +8,7 @@ ALTER TYPE "ServiceRequestStatus" ADD VALUE 'COMPLETED';
 ALTER TABLE "ServiceRequest"
   ADD COLUMN "proposedDoctorId" TEXT,
   ADD COLUMN "proposedPeriodScheduleId" TEXT,
+  ADD COLUMN "proposedStartsAt" TIMESTAMP(3),
   ADD COLUMN "proposalSentAt" TIMESTAMP(3),
   ADD COLUMN "responseDeadlineAt" TIMESTAMP(3),
   ADD COLUMN "appointmentId" TEXT,
