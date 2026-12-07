@@ -658,6 +658,38 @@ app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(
   }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível atualizar a pendência de retorno."})}
  });
 
+ app.post("/api/admin/acs/dwellings/:id/transfer",auth(),roles("ADMIN"),async(req,res)=>{
+  try{
+   const d=z.object({toMicroAreaId:z.string().uuid(),reason:z.string().trim().min(5).max(500)}).parse(req.body);
+   const result=await prisma.$transaction(async tx=>{
+    const dwelling=await tx.dwelling.findUnique({where:{id:req.params.id},include:{microArea:{include:{territory:{include:{healthUnit:true}}}}}});
+    if(!dwelling)return {kind:"missing"};
+    const target=await tx.microArea.findFirst({where:{id:d.toMicroAreaId,active:true,territory:{is:{active:true,healthUnit:{is:{active:true}}}}},include:{territory:{include:{healthUnit:true}}}});
+    if(!target)return {kind:"target"};
+    if(target.id===dwelling.microAreaId)return {kind:"same"};
+    const sourceMunicipality=(dwelling.microArea.territory.healthUnit.municipality||"").trim().toLocaleLowerCase("pt-BR");
+    const targetMunicipality=(target.territory.healthUnit.municipality||"").trim().toLocaleLowerCase("pt-BR");
+    if(sourceMunicipality&&targetMunicipality&&sourceMunicipality!==targetMunicipality)return {kind:"municipality"};
+    const transfer=await tx.dwellingTransfer.create({data:{dwellingId:dwelling.id,fromMicroAreaId:dwelling.microAreaId,toMicroAreaId:target.id,transferredById:req.user.id,reason:d.reason}});
+    await tx.dwelling.update({where:{id:dwelling.id},data:{microAreaId:target.id}});
+    await tx.auditEvent.create({data:{actorId:req.user.id,action:"ACS_DWELLING_TRANSFERRED",entity:"Dwelling",entityId:dwelling.id}});
+    return {kind:"ok",transfer};
+   },{isolationLevel:"Serializable",maxWait:10000,timeout:15000});
+   if(result.kind==="missing")return res.status(404).json({error:"Domicílio não encontrado."});
+   if(result.kind==="target")return res.status(404).json({error:"A microárea de destino não existe ou está inativa."});
+   if(result.kind==="same")return res.status(400).json({error:"O domicílio já pertence a essa microárea."});
+   if(result.kind==="municipality")return res.status(400).json({error:"A transferência entre municípios diferentes não é permitida por esta operação."});
+   res.status(201).json({transfer:result.transfer,message:"Domicílio transferido. As visitas anteriores permanecem no histórico da microárea de origem."});
+  }catch(e){logError(e,req);res.status(e.code==="P2034"?409:400).json({error:e.code==="P2034"?"O domicílio foi atualizado simultaneamente. Atualize a tela e tente novamente.":validationMessage(e)||"Não foi possível transferir o domicílio."})}
+ });
+ app.get("/api/admin/acs/dwellings/:id/transfers",auth(),roles("ADMIN"),async(req,res)=>{
+  try{
+   const dwelling=await prisma.dwelling.findUnique({where:{id:req.params.id},select:{id:true}});
+   if(!dwelling)return res.status(404).json({error:"Domicílio não encontrado."});
+   const transfers=await prisma.dwellingTransfer.findMany({where:{dwellingId:dwelling.id},include:{fromMicroArea:{select:{code:true,name:true,territory:{select:{name:true,healthUnit:{select:{name:true}}}}},toMicroArea:{select:{code:true,name:true,territory:{select:{name:true,healthUnit:{select:{name:true}}}}},transferredBy:{select:{name:true}}},orderBy:{transferredAt:"desc"}});
+   res.json({transfers});
+  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar o histórico de transferências."})}
+ });
  app.get("/api/admin/acs/territories",auth(),roles("ADMIN"),async(req,res)=>{
   try{const {unitId}=z.object({unitId:z.string().uuid()}).parse(req.query);const unit=await prisma.healthUnit.findUnique({where:{id:unitId}});if(!unit)return res.status(404).json({error:"Unidade não encontrada."});const territories=await prisma.territory.findMany({where:{healthUnitId:unitId},include:{microAreas:{orderBy:{code:"asc"},include:{assignments:{where:{endedAt:null},include:{user:{select:{id:true,name:true,active:true,twoFactorOn:true}}}}}}},orderBy:{name:"asc"}});res.json({territories})}catch(e){res.status(400).json({error:validationMessage(e)||"Não foi possível carregar os territórios."})}
  });
