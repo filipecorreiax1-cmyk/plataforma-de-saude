@@ -53,12 +53,18 @@ enum ServiceRequestStatus {
 model User {
   id              String        @id @default(uuid())
   name            String
-  email           String        @unique
-  passwordHash    String
-  cpf             String        @unique
+  email           String?       @unique
+  passwordHash    String?
+  cpf             String?       @unique
   susCard         String?
-  phone           String
+  phone           String?
   dateOfBirth     DateTime?     @db.Date
+  motherName      String?
+  addressLine     String?
+  neighborhood    String?
+  municipality    String?
+  registrationStatus String    @default("PENDING")
+  registrationSource String?
   referenceHealthUnitId String?
   referenceHealthUnit HealthUnit? @relation("PatientReferenceUnit", fields: [referenceHealthUnitId], references: [id], onDelete: SetNull)
   role            Role          @default(PATIENT)
