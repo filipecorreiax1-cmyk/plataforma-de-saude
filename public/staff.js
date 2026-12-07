@@ -18,7 +18,7 @@ function finishOperation(){
  const node=document.querySelector("#operation-status");
  node?.classList.remove("is-visible");
 }
-const api=async(u,o={})=>{const method=(o.method||"GET").toUpperCase(),mutating=["POST","PATCH","PUT","DELETE"].includes(method),trackOperation=mutating&&!String(u).startsWith("/api/auth/");if(trackOperation)startOperation(method);try{const r=await fetch(u,{...o,credentials:"same-origin",headers:{"Content-Type":"application/json",...(o.headers||{})}}),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Não foi possível concluir.");if(trackOperation)finishOperation(false);return d}catch(error){if(trackOperation)finishOperation(true);throw error}};
+const api=async(u,o={})=>{const method=(o.method||"GET").toUpperCase(),mutating=["POST","PATCH","PUT","DELETE"].includes(method),trackOperation=mutating&&!String(u).startsWith("/api/auth/");if(trackOperation)startOperation(method);try{const r=await fetch(u,{...o,credentials:"same-origin",headers:{"Content-Type":"application/json",...(o.headers||{})}}),d=await r.json().catch(()=>({}));if(!r.ok){const error=Error(d.error||"Não foi possível concluir.");error.details=d;throw error;}if(trackOperation)finishOperation(false);return d}catch(error){if(trackOperation)finishOperation(true);throw error}};
 const toast=m=>{const t=$("#staff-toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),3500)};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
@@ -326,7 +326,7 @@ if(patientSearchForm)patientSearchForm.addEventListener("submit",async e=>{
  try{
   const d=await api("/api/reception/patients?unitId="+encodeURIComponent(unitId)+"&q="+encodeURIComponent(query));
   message.textContent=d.patients.length?d.patients.length+" cidadão(s) encontrado(s).":"Nenhum cidadão encontrado.";
-  results.innerHTML=d.patients.map(p=>'<article class="appointment-row"><div class="reception-queue-person"><b>'+esc(p.name)+'</b><span>'+esc(p.referenceUnit)+'</span></div><p>Nascimento: '+(p.dateOfBirth?new Date(p.dateOfBirth).toLocaleDateString("pt-BR",{timeZone:"UTC"}):"Não informado")+' · CPF: '+esc(p.cpf)+' · CNS: '+esc(p.susCard)+'</p><button type="button" class="button button-outline" data-open-patient-record="'+p.id+'">Abrir ficha administrativa</button></article>').join("");
+  results.innerHTML=d.patients.map(p=>'<article class="appointment-row"><div class="reception-queue-person"><b>'+esc(p.name)+'</b><span>'+esc(p.referenceUnit)+'</span></div><p>Nascimento: '+(p.dateOfBirth?new Date(p.dateOfBirth).toLocaleDateString("pt-BR",{timeZone:"UTC"}):"Não informado")+' · CPF: '+esc(p.cpf)+' · CNS: '+esc(p.susCard)+' · Situação: '+esc(p.registrationStatus==="PENDING"?"Cadastro pendente":p.registrationStatus==="COMPLETE"?"Cadastro completo":p.registrationStatus||"Não informada")+'</p><button type="button" class="button button-outline" data-open-patient-record="'+p.id+'">Abrir ficha administrativa</button></article>').join("");
  }catch(x){message.textContent=x.message}
 });
 $("#reception-patient-results")?.addEventListener("click",async e=>{
