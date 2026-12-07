@@ -195,3 +195,13 @@ Executar somente na prévia com banco isolado e cidadãos fictícios.
 - [ ] O novo ACS passa a visualizar o domicílio em sua microárea; o ACS anterior deixa de vê-lo na lista atual.
 - [ ] Duas transferências concorrentes não deixam o domicílio em estado contraditório; conflito exige atualização e nova tentativa.
 - [ ] Auditoria é criada na mesma transação da transferência.
+
+
+## 18. Prazo de resposta das propostas ao cidadão
+- [ ] A recepção só consegue consultar opções e enviar proposta dentro do expediente da unidade.
+- [ ] O prazo da proposta termina às 12:00 do dia corrido seguinte ao envio, inclusive quando cair em sábado, domingo ou feriado.
+- [ ] Confirmar que uma proposta enviada na sexta-feira vence no sábado às 12:00, sem prorrogação para segunda-feira.
+- [ ] Confirmar que uma proposta enviada no sábado (quando a unidade estiver aberta) vence no domingo às 12:00.
+- [ ] O cidadão consegue aceitar ou recusar pelo portal fora do expediente da unidade, até o prazo.
+- [ ] Após 12:00 do dia seguinte, a proposta expira e a capacidade reservada é liberada.
+- [ ] A interface e as mensagens da API informam claramente o prazo como “12h do dia seguinte”.
