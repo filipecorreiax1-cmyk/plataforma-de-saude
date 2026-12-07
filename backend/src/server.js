@@ -575,6 +575,34 @@ app.get("/api/reception/service-requests",auth(),roles("RECEPTIONIST","ADMIN"),a
   res.json({requests:requests.map(item=>({...item,statusLabel:serviceRequestStatusLabels[item.status],patient:{id:item.patient.id,name:item.patient.name}}))});
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar as solicitações da unidade."})}
 });
+app.get("/api/reception/service-request-schedules",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
+ try{
+  const unitId=String(req.query.unitId||"");
+  if(!z.string().uuid().safeParse(unitId).success)return res.status(400).json({error:"Selecione uma unidade válida."});
+  if(!await receptionUnitAccess(req.user,unitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
+  const now=new Date();
+  await expireServiceRequestProposals(prisma,{healthUnitId:unitId});
+  if(!await isUnitOpenAt(prisma,unitId,now))return res.json({schedules:[],responseDeadlineAt:null,message:"A recepção só pode enviar propostas durante o expediente da unidade."});
+  const responseDeadlineAt=await nextUnitResponseDeadline(prisma,unitId,now);
+  const today=saoPauloDate(now);
+  await materializeRecurringPeriods(unitId);
+  const schedules=await prisma.doctorPeriodSchedule.findMany({
+   where:{healthUnitId:unitId,active:true,startsAt:{gt:responseDeadlineAt},date:{gte:new Date(today+"T00:00:00.000Z")},period:{in:["MORNING","AFTERNOON"]},doctor:{is:{active:true,twoFactorOn:true,twoFactorSecret:{not:null}}}},
+   include:{doctor:{select:{id:true,name:true}},appointments:{where:{status:"SCHEDULED"},select:{id:true}}},
+   orderBy:[{date:"asc"},{startsAt:"asc"}],
+   take:100
+  });
+  const options=await Promise.all(schedules.map(async item=>{
+   const [unitOpen,held,assignment]=await Promise.all([
+    isUnitOpenForSchedule(prisma,unitId,item.date.toISOString().slice(0,10),item.period,item.startsAt,item.endsAt),
+    prisma.serviceRequest.count({where:{proposedPeriodScheduleId:item.id,status:"PROPOSAL_SENT",responseDeadlineAt:{gt:now}}}),
+    prisma.healthUnitDoctor.findUnique({where:{healthUnitId_doctorId:{healthUnitId:unitId,doctorId:item.doctorId}}})
+   ]);
+   return {...item,unitOpen,held,assignment};
+  }));
+  res.json({responseDeadlineAt,schedules:options.filter(x=>x.unitOpen&&x.assignment&&x.appointments.length+x.held<x.capacity&&isWithinPeriodTimes(x.period,localTime(x.startsAt),localTime(x.endsAt))).map(x=>({id:x.id,date:x.date,startsAt:x.startsAt,endsAt:x.endsAt,period:x.period,specialty:x.specialty,doctor:x.doctor,remaining:x.capacity-x.appointments.length-x.held}))});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar os períodos para proposta."})}
+});
 app.patch("/api/reception/service-requests/:id",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
  try{
   const d=z.object({status:z.enum(["IN_REVIEW","REFERRED","RESOLVED","CLOSED"]),orientation:z.string().trim().max(1000).optional().nullable()}).parse(req.body);
