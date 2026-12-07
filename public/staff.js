@@ -81,7 +81,7 @@ function finishAppLoading(){
  screen.classList.add("is-complete");
  setTimeout(()=>{screen.classList.add("is-hidden");setTimeout(()=>screen.remove(),420)},220);
 }
-async function loadReceptionUnits(){const d=await api("/api/reception/units");$("#reception-unit").innerHTML='<option value="">Selecione sua unidade</option>'+d.units.map(u=>'<option value="'+u.id+'">'+esc(u.name)+' · '+esc(u.municipality)+'</option>').join("");if(!d.units.length){$("#reception-appointments").innerHTML="";$("#reception-queue").innerHTML="";$("#reception-refresh").disabled=true;$("#reception-message").textContent="Nenhuma unidade está vinculada a este usuário. Solicite ao administrador o vínculo com a unidade correta.";return}$("#reception-refresh").disabled=false;if(d.units.length===1){$("#reception-unit").value=d.units[0].id;await loadReceptionData()}}
+async function loadReceptionUnits(){const d=await api("/api/reception/units");$("#reception-unit").innerHTML='<option value="">Selecione sua unidade</option>'+d.units.map(u=>'<option value="'+u.id+'">'+esc(u.name)+' · '+esc(u.municipality)+'</option>').join("");if(!d.units.length){$("#reception-appointments").innerHTML="";$("#reception-queue").innerHTML="";$("#reception-refresh").disabled=true;$("#reception-message").textContent="Nenhuma unidade está vinculada a este usuário. Solicite ao administrador o vínculo com a unidade correta.";return}$("#reception-refresh").disabled=false;if(d.units.length===1){$("#reception-unit").value=d.units[0].id;await loadReceptionData();await loadWalkInQueues()}}
 async function loadReceptionData(){
  const unitId=$("#reception-unit").value;
  if(!unitId){
