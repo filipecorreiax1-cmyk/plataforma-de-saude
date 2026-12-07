@@ -587,7 +587,7 @@ app.get("/api/reception/service-request-schedules",auth(),roles("RECEPTIONIST","
   const today=saoPauloDate(now);
   await materializeRecurringPeriods(unitId);
   const schedules=await prisma.doctorPeriodSchedule.findMany({
-   where:{healthUnitId:unitId,active:true,startsAt:{gt:responseDeadlineAt},date:{gte:new Date(today+"T00:00:00.000Z")},period:{in:["MORNING","AFTERNOON"]},doctor:{is:{active:true,twoFactorOn:true,twoFactorSecret:{not:null}}}},
+   where:{healthUnitId:unitId,active:true,endsAt:{gt:responseDeadlineAt},date:{gte:new Date(today+"T00:00:00.000Z")},period:{in:["MORNING","AFTERNOON"]},doctor:{is:{active:true,twoFactorOn:true,twoFactorSecret:{not:null}}}},
    include:{doctor:{select:{id:true,name:true}},appointments:{where:{status:"SCHEDULED"},select:{id:true}}},
    orderBy:[{date:"asc"},{startsAt:"asc"}],
    take:100
