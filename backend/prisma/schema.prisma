@@ -85,6 +85,7 @@ model User {
   unitAssignments HealthUnitStaff[]
   acsMicroAreaAssignments MicroAreaAssignment[]
   acsVisits ACSVisit[]
+  dwellingTransfers DwellingTransfer[]
   householdMemberships HouseholdMember[]
   receptionCheckIns ReceptionCheckIn[] @relation("ReceptionCheckIns")
   patientServiceRequests ServiceRequest[] @relation("PatientServiceRequests")
@@ -388,6 +389,8 @@ model MicroArea {
   assignments MicroAreaAssignment[]
   dwellings Dwelling[]
   visits ACSVisit[]
+  incomingDwellingTransfers DwellingTransfer[] @relation("DwellingTransferTo")
+  outgoingDwellingTransfers DwellingTransfer[] @relation("DwellingTransferFrom")
   @@unique([territoryId, code])
   @@index([territoryId, active])
 }
@@ -420,6 +423,24 @@ model Dwelling {
   households  Household[]
   visits      ACSVisit[]
   @@index([microAreaId, status])
+}
+
+
+model DwellingTransfer {
+  id             String   @id @default(uuid())
+  dwellingId     String
+  fromMicroAreaId String
+  toMicroAreaId   String
+  transferredById String
+  reason         String   @db.VarChar(500)
+  transferredAt  DateTime @default(now())
+  dwelling       Dwelling @relation(fields: [dwellingId], references: [id], onDelete: Restrict)
+  fromMicroArea  MicroArea @relation("DwellingTransferFrom", fields: [fromMicroAreaId], references: [id], onDelete: Restrict)
+  toMicroArea    MicroArea @relation("DwellingTransferTo", fields: [toMicroAreaId], references: [id], onDelete: Restrict)
+  transferredBy  User @relation(fields: [transferredById], references: [id], onDelete: Restrict)
+  @@index([dwellingId, transferredAt])
+  @@index([fromMicroAreaId, transferredAt])
+  @@index([toMicroAreaId, transferredAt])
 }
 
 model Household {
