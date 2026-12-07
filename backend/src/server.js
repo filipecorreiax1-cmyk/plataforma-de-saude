@@ -594,11 +594,22 @@ app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(
   try{
    const term=String(req.query.q||"").trim();if(term.length<2)return res.status(400).json({error:"Digite pelo menos duas letras do nome ou informe o CPF/CNS completo."});
    const assignment=await getAcsAssignment(req.user.id);if(!assignment)return res.status(403).json({error:"Nenhuma microárea ativa foi atribuída a esta conta."});
-   const municipality=assignment.microArea.territory.healthUnit.municipality,digits=term.replace(/\D/g,""),or=[{name:{contains:term,mode:"insensitive"}}];
-   if(digits.length===11)or.push({cpf:digits});if(digits.length===15)or.push({susCard:digits});
-   const patients=await prisma.user.findMany({where:{role:"PATIENT",active:true,municipality:{equals:municipality,mode:"insensitive"},OR:or},select:{id:true,name:true,dateOfBirth:true,cpf:true,susCard:true,referenceHealthUnit:{select:{name:true}}},orderBy:{name:"asc"},take:20});
+   const municipality=assignment.microArea.territory.healthUnit.municipality,digits=term.replace(/\D/g,"");
+   const localOr=[{name:{contains:term,mode:"insensitive"}}];
+   const exactOr=[];
+   if(digits.length===11){localOr.push({cpf:digits});exactOr.push({cpf:digits});}
+   if(digits.length===15){localOr.push({susCard:digits});exactOr.push({susCard:digits});}
+   if(/[A-Za-zÀ-ÿ]/.test(term))exactOr.push({name:{equals:term,mode:"insensitive"}});
+   const localScope={householdMemberships:{some:{household:{is:{dwelling:{is:{microAreaId:assignment.microAreaId}}}}}}};
+   const accessFilters=[{AND:[localScope,{OR:localOr}]}];
+   if(exactOr.length)accessFilters.push({OR:exactOr});
+   const patients=await prisma.user.findMany({
+    where:{role:"PATIENT",active:true,municipality:{equals:municipality,mode:"insensitive"},OR:accessFilters},
+    select:{id:true,name:true,dateOfBirth:true,cpf:true,susCard:true,referenceHealthUnit:{select:{name:true}},householdMemberships:{where:{household:{is:{dwelling:{is:{microAreaId:assignment.microAreaId}}}}},select:{id:true},take:1}},
+    orderBy:{name:"asc"},take:20
+   });
    await prisma.auditEvent.create({data:{actorId:req.user.id,action:"ACS_PATIENT_DIRECTORY_SEARCH",entity:"PatientDirectory"}});
-   res.json({patients:patients.map(p=>({id:p.id,name:p.name,dateOfBirth:p.dateOfBirth,cpf:cpfMask(p.cpf),susCard:susMask(p.susCard),referenceUnit:p.referenceHealthUnit?.name||"Unidade não definida"}))});
+   res.json({patients:patients.map(p=>{const withinTerritory=p.householdMemberships.length>0;return {id:p.id,name:p.name,dateOfBirth:p.dateOfBirth,cpf:cpfMask(p.cpf),susCard:susMask(p.susCard),withinTerritory,referenceUnit:withinTerritory?(p.referenceHealthUnit?.name||"Unidade não definida"):"Cadastro de outra área do município"};})});
   }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível pesquisar cidadãos do município."})}
  });
  app.post("/api/acs/households/:id/members",auth(),roles("ACS"),async(req,res)=>{
