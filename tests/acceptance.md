@@ -150,6 +150,12 @@ Executar somente na prévia com banco isolado e cidadãos fictícios.
 - [ ] Cadastrar domicílio exige endereço válido e associa automaticamente à microárea ativa.
 - [ ] Criar família exige domicílio ativo da própria microárea.
 - [ ] Pesquisar cidadão retorna apenas identificação administrativa mínima, com CPF/CNS mascarados e sem prontuário ou contato privado.
+- [ ] Busca por nome parcial retorna somente cidadãos já vinculados a domicílios da microárea ativa.
+- [ ] Para localizar cadastro fora da microárea, exigir nome completo exato ou CPF/CNS completo; nunca retornar listagem municipal por nome parcial.
+- [ ] Resultados externos exibem apenas identificação administrativa mínima e indicam “Cadastro de outra área do município”, sem expor unidade específica.
+- [ ] Tentativa de pesquisar cidadãos de outro município não retorna registros.
+- [ ] Pesquisa registra evento de auditoria; cidadão de outra área não pode ser tratado como morador local sem confirmação e atualização territorial.
+
 - [ ] Vincular cidadão à família exige cidadão ativo do município e família da microárea atribuída.
 - [ ] Se a pesquisa não localizar cidadão, ACS pode iniciar cadastro municipal básico sem credenciais, com origem ACS e situação pendente.
 - [ ] Cadastro básico ACS valida CPF/CNS quando informados, verifica possíveis duplicidades e nunca une registros automaticamente.
