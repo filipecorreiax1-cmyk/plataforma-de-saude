@@ -89,6 +89,12 @@ enum ReviewModerationStatus {
   REJECTED
 }
 
+enum AddressChangeStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+}
+
 model User {
   id              String        @id @default(uuid())
   name            String
@@ -122,6 +128,8 @@ model User {
   triageRecords TriageRecord[]
   encounterEvents EncounterEvent[]
   confirmedAddressChanges PatientRecord[] @relation("AddressConfirmationActor")
+  requestedAddressChanges PatientAddressChange[] @relation("AddressChangeRequester")
+  reviewedAddressChanges PatientAddressChange[] @relation("AddressChangeReviewer")
   moderatedReviews PatientReview[] @relation("ReviewModerator")
 }
 
@@ -420,6 +428,7 @@ model PatientRecord {
   addressConfirmedBy User? @relation("AddressConfirmationActor", fields: [addressConfirmedById], references: [id], onDelete: SetNull)
   encounters InPersonEncounter[]
   reviews PatientReview[]
+  addressChanges PatientAddressChange[]
   @@index([name])
   @@index([municipality, neighborhood])
 }
@@ -504,4 +513,32 @@ model PatientReview {
   moderatedBy User? @relation("ReviewModerator", fields: [moderatedById], references: [id], onDelete: SetNull)
   @@index([healthUnitId, moderationStatus, createdAt])
   @@index([patientRecordId, createdAt])
+}
+
+
+model PatientAddressChange {
+  id String @id @default(uuid())
+  patientRecordId String
+  requestedById String
+  reviewedById String?
+  previousAddressLine String?
+  previousAddressNumber String?
+  previousAddressComplement String?
+  previousNeighborhood String?
+  previousMunicipality String?
+  previousPostalCode String?
+  proposedAddressLine String
+  proposedAddressNumber String?
+  proposedAddressComplement String?
+  proposedNeighborhood String
+  proposedMunicipality String
+  proposedPostalCode String?
+  status AddressChangeStatus @default(PENDING)
+  requestedAt DateTime @default(now())
+  reviewedAt DateTime?
+  patientRecord PatientRecord @relation(fields: [patientRecordId], references: [id], onDelete: Restrict)
+  requestedBy User @relation("AddressChangeRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  reviewedBy User? @relation("AddressChangeReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  @@index([patientRecordId, status, requestedAt])
+  @@index([requestedById, requestedAt])
 }
