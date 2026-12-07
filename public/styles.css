@@ -1938,3 +1938,15 @@ body.is-admin-layout .admin-user-logout:hover {
     flex: 0 0 auto;
   }
 }
+
+/* Fluxo de chegada presencial e filas por tipo de serviço */
+.reception-walkin-panel{margin:18px 0 26px;padding:22px;border:1px solid #dce9e7;border-radius:16px;background:#fff}
+.reception-walkin-panel h3,.reception-walkin-queues h3{margin-top:0}
+.walkin-search-action{display:flex;align-items:end}
+.walkin-search-action .button{width:100%}
+.walkin-reason-field{grid-column:1/-1}
+.reception-walkin-queues{margin:24px 0}
+.reception-queue-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.reception-queue-tabs .active{background:#e5f4f2;border-color:#087f8c;color:#066f79}
+.reception-walkin-item{margin:10px 0}
+@media(max-width:640px){.reception-walkin-panel{padding:17px}.walkin-search-action{align-items:stretch}.reception-queue-tabs .button{flex:1;min-width:90px}}
