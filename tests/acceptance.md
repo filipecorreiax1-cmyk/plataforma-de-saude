@@ -205,3 +205,19 @@ Executar somente na prévia com banco isolado e cidadãos fictícios.
 - [ ] O cidadão consegue aceitar ou recusar pelo portal fora do expediente da unidade, até o prazo.
 - [ ] Após 12:00 do dia seguinte, a proposta expira e a capacidade reservada é liberada.
 - [ ] A interface e as mensagens da API informam claramente o prazo como “12h do dia seguinte”.
+
+
+## 19. Integridade do ciclo de propostas e auditoria
+- [ ] Enviar uma proposta durante o expediente e confirmar que o status muda para `PROPOSAL_SENT`, com profissional, período, horário e prazo gravados.
+- [ ] Confirmar que a proposta aparece apenas para o cidadão dono da solicitação.
+- [ ] Aceitar a proposta antes do prazo: deve criar exatamente um Appointment e mudar a solicitação para `CONFIRMED`.
+- [ ] Repetir a aceitação ou tentar aceitar depois da confirmação: deve responder 409 e não criar outra consulta.
+- [ ] Recusar uma proposta: deve mudar para `CANCELLED`, preservar o motivo e liberar a capacidade reservada.
+- [ ] Deixar uma proposta vencer: deve mudar para `EXPIRED` e liberar a capacidade reservada.
+- [ ] Depois de recusar ou expirar, confirmar que outro cidadão pode receber proposta para a capacidade liberada.
+- [ ] Tentar aceitar uma proposta após o prazo, mesmo antes da execução do processo agendado de expiração: a própria resposta deve expirar a solicitação e não criar consulta.
+- [ ] Simular falha ao gravar AuditEvent durante envio, recusa e aceite: a transação deve reverter a mudança de status e, no aceite, também impedir a criação da consulta.
+- [ ] Confirmar que a aceitação cria os dois eventos de auditoria (confirmação da solicitação e criação da consulta) na mesma transação.
+- [ ] Enviar duas propostas concorrentes para a última vaga do mesmo período: somente uma deve ser aceita.
+- [ ] Confirmar que a mesma pessoa não consegue manter propostas conflitantes simultâneas com profissionais/unidades diferentes.
+- [ ] Confirmar que os registros antigos de consulta e os dados existentes permanecem inalterados.
