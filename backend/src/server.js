@@ -972,7 +972,7 @@ app.patch("/api/reception/service-requests/:id/proposal",auth(),roles("RECEPTION
    const deadline=await nextUnitResponseDeadline(tx,lockedRequest.healthUnitId,now);
    if(!await isUnitOpenAt(tx,lockedRequest.healthUnitId,now))throw Object.assign(new Error("As propostas só podem ser enviadas durante o horário de funcionamento da unidade."),{status:409});
    const proposedStartsAt=new Date(d.proposedStartsAt), proposedEndsAt=new Date(proposedStartsAt.getTime()+30*60000);
-   if(proposedStartsAt<=deadline||proposedStartsAt<=now||proposedStartsAt<schedule.startsAt||proposedEndsAt>schedule.endsAt||saoPauloDate(proposedStartsAt)!==schedule.date.toISOString().slice(0,10))throw Object.assign(new Error("Escolha um horário de 30 minutos dentro do período e posterior ao prazo de resposta, que termina às 12h do próximo dia de funcionamento."),{status:400});
+   if(proposedStartsAt<=deadline||proposedStartsAt<=now||proposedStartsAt<schedule.startsAt||proposedEndsAt>schedule.endsAt||saoPauloDate(proposedStartsAt)!==schedule.date.toISOString().slice(0,10))throw Object.assign(new Error("Escolha um horário de 30 minutos dentro do período e posterior ao prazo de resposta, que termina às 12h do dia seguinte."),{status:400});
    const proposedTime=localTime(proposedStartsAt),proposedEnd=localTime(proposedEndsAt);
    if(!isWithinPeriodTimes(schedule.period,proposedTime,proposedEnd))throw Object.assign(new Error("O horário escolhido precisa ficar dentro do período de manhã ou tarde."),{status:400});
    const [appointmentConflict,proposalConflict]=await Promise.all([
@@ -992,7 +992,7 @@ app.patch("/api/reception/service-requests/:id/proposal",auth(),roles("RECEPTION
    return tx.serviceRequest.update({where:{id:current.id},data:{status:"PROPOSAL_SENT",orientation:d.orientation===undefined?undefined:d.orientation||null,handledById:req.user.id,handledAt:now,proposedDoctorId:schedule.doctorId,proposedPeriodScheduleId:schedule.id,proposedStartsAt,proposalSentAt:now,responseDeadlineAt:deadline,appointmentId:null,cancellationReason:null},include:serviceRequestInclude});
   },{maxWait:10000,timeout:15000});
   await log(req.user.id,"SERVICE_REQUEST_PROPOSAL_SENT","ServiceRequest",result.id);
-  res.json({request:{...result,statusLabel:serviceRequestStatusLabels[result.status]},message:"Proposta enviada. O cidadão poderá aceitar ou recusar até às 12h do próximo dia de funcionamento da unidade."});
+  res.json({request:{...result,statusLabel:serviceRequestStatusLabels[result.status]},message:"Proposta enviada. O cidadão poderá aceitar ou recusar até às 12h do dia seguinte."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||publicErrorMessage(e,"Não foi possível enviar a proposta.")})}
 });
 app.patch("/api/patient/service-requests/:id/respond",auth(),roles("PATIENT"),async(req,res)=>{
