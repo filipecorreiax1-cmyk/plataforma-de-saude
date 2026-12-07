@@ -715,6 +715,7 @@ app.patch("/api/reception/check-ins/:id/complete",auth(),roles("RECEPTIONIST","A
  if(item.status!=="CALLED")return res.status(409).json({error:"Chame o paciente antes de finalizar o atendimento."});
  const result=await prisma.appointment.updateMany({where:{id:item.appointmentId,status:"SCHEDULED"},data:{status:"COMPLETED"}});
  if(!result.count)return res.status(409).json({error:"Este agendamento já foi finalizado ou atualizado."});
+ await prisma.serviceRequest.updateMany({where:{appointmentId:item.appointmentId},data:{status:"COMPLETED",handledAt:new Date()}});
  await log(req.user.id,"RECEPTION_ATTENDANCE_COMPLETED","Appointment",item.appointmentId);
  res.json({message:"Atendimento finalizado."});
  }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível finalizar o atendimento."})}});
@@ -748,7 +749,7 @@ app.post("/api/appointments",auth(),roles("PATIENT"),async(req,res)=>{
   res.status(201).json({appointment:a});
  }catch(e){logError(e,req);res.status(e.status||(e.code==="P2002"?409:400)).json({error:publicErrorMessage(e,"Não foi possível agendar.")})}
 });
-app.patch("/api/appointments/:id/cancel",auth(),roles("PATIENT","ADMIN"),async(req,res)=>{const a=await prisma.appointment.findUnique({where:{id:req.params.id}});if(!a)return res.status(404).json({error:"Agendamento não encontrado."});if(req.user.role==="PATIENT"&&a.patientId!==req.user.id)return res.status(403).json({error:"Você não pode alterar este agendamento."});if(!["PATIENT","ADMIN"].includes(req.user.role))return res.status(403).json({error:"Ação não permitida."});if(a.status!=="SCHEDULED")return res.status(409).json({error:"Agendamento não está ativo."});const updated=await prisma.$transaction(async tx=>{const item=await tx.appointment.update({where:{id:a.id},data:{status:"CANCELLED",cancelledAt:new Date()}});if(item.slotId)await tx.scheduleSlot.update({where:{id:item.slotId},data:{isOpen:true}});return item});await log(req.user.id,"APPOINTMENT_CANCELLED","Appointment",a.id);res.json({appointment:updated})});
+app.patch("/api/appointments/:id/cancel",auth(),roles("PATIENT","ADMIN"),async(req,res)=>{const a=await prisma.appointment.findUnique({where:{id:req.params.id}});if(!a)return res.status(404).json({error:"Agendamento não encontrado."});if(req.user.role==="PATIENT"&&a.patientId!==req.user.id)return res.status(403).json({error:"Você não pode alterar este agendamento."});if(!["PATIENT","ADMIN"].includes(req.user.role))return res.status(403).json({error:"Ação não permitida."});if(a.status!=="SCHEDULED")return res.status(409).json({error:"Agendamento não está ativo."});const updated=await prisma.$transaction(async tx=>{const item=await tx.appointment.update({where:{id:a.id},data:{status:"CANCELLED",cancelledAt:new Date()}});if(item.slotId)await tx.scheduleSlot.update({where:{id:item.slotId},data:{isOpen:true}});await tx.serviceRequest.updateMany({where:{appointmentId:item.id},data:{status:"CANCELLED",cancellationReason:"Atendimento confirmado cancelado pelo cidadão.",handledAt:new Date()}});return item});await log(req.user.id,"APPOINTMENT_CANCELLED","Appointment",a.id);res.json({appointment:updated})});
 app.get("/api/vaccines",async(q,s)=>{
  const now=new Date();
  await prisma.immunizationEvent.updateMany({where:{active:true,endsAt:{lt:now},archivedAt:null},data:{active:false,archivedAt:now}});
