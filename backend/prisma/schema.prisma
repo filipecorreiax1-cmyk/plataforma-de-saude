@@ -58,6 +58,9 @@ model User {
   cpf             String        @unique
   susCard         String?
   phone           String
+  dateOfBirth     DateTime?     @db.Date
+  referenceHealthUnitId String?
+  referenceHealthUnit HealthUnit? @relation("PatientReferenceUnit", fields: [referenceHealthUnitId], references: [id], onDelete: SetNull)
   role            Role          @default(PATIENT)
   active          Boolean       @default(true)
   twoFactorSecret String?
@@ -179,6 +182,7 @@ model HealthUnit {
   operatingHours HealthUnitOperatingHour[]
   closures HealthUnitClosure[]
   staffMembers HealthUnitStaff[]
+  referencedPatients User[] @relation("PatientReferenceUnit")
   receptionCheckIns ReceptionCheckIn[]
   serviceRequests ServiceRequest[]
   @@unique([name, municipality])
