@@ -566,7 +566,7 @@ async function receptionUnitIsOpenNow(unitId,now=new Date()){
 const receptionEncounterPatientSelect={id:true,name:true,cpfLast4:true,susLast4:true};
 app.get("/api/reception/units",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
  try{
-  const where=req.user.role==="ADMIN"?{active:true}:{active:true,staff:{some:{userId:req.user.id}}};
+  const where=req.user.role==="ADMIN"?{active:true}:{active:true,staffMembers:{some:{userId:req.user.id}}};
   const units=await prisma.healthUnit.findMany({where,select:{id:true,name:true,municipality:true,address:true},orderBy:[{municipality:"asc"},{name:"asc"}]});
   res.json({units});
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar as unidades vinculadas."})}
