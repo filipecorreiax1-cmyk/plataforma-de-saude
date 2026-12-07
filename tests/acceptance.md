@@ -111,3 +111,17 @@ Executar somente em ambiente de teste, com pacientes e unidades fictícios.
 - Tentar pesquisar sem unidade, com termo vazio ou muito curto; a API deve recusar.
 - Tentar consultar unidade sem vínculo; a API deve responder 403.
 - Confirmar que registros históricos permanecem intactos e que nenhum dado de produção foi alterado.
+
+## 13. Cadastro assistido de cidadão pela recepção
+- Criar cadastro com nome e sem CPF, CNS, e-mail ou telefone; deve ser permitido e ficar com situação cadastral pendente.
+- Criar cadastro com CPF inválido; a API deve recusar.
+- Criar cadastro com CNS informado que não tenha 15 dígitos; a API deve recusar.
+- Informar CPF, CNS, e-mail ou combinação de nome e nascimento já existente; a API deve sinalizar possíveis duplicidades e não criar novo registro.
+- Confirmar que duplicidade nunca provoca união automática de cadastros.
+- Confirmar que a unidade de referência inicial é a unidade selecionada pela recepção, com município gravado.
+- Confirmar que a origem do cadastro fica registrada como recepção e que a auditoria identifica o profissional.
+- Confirmar que contas criadas pela recepção sem credenciais não conseguem autenticar; login existente continua funcionando.
+- Confirmar que os quatro passos permitem avançar e voltar sem perder os dados digitados.
+- Confirmar que a revisão final exige confirmação explícita antes de salvar.
+- Confirmar que cadastro assistido não registra consentimento de privacidade em nome do cidadão.
+- Confirmar que o cadastro fica disponível na pesquisa municipal e que os dados ausentes aparecem como pendências.
