@@ -14,6 +14,7 @@ app.get("/", (req, res) => {
   res.sendFile(path.join(__dirname, "../../index.html"));
 });
 const {cpfOk,cpfMask,susMask}=require("./validation");
+const {hashPatientIdentifier,identifierLast4}=require("./patient-identity");
 const {saoPauloDate,isOperatingDate,isAllowedPeriod,isAllowedOperatingSchedule,isWithinPeriodTimes,isWithinAllowedHours,nextOperatingDates,localTime}=require("./operating-calendar");
 const {isUnitOpenForDate,isUnitOpenForSchedule}=require("./unit-operating-calendar");
 const {isUnitOpenAt,nextUnitResponseDeadline}=require("./service-request-deadline");
@@ -551,6 +552,90 @@ app.post("/api/admin/staff",auth(),roles("ADMIN"),async(req,res)=>{
  }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível cadastrar o profissional."})}
 });
 const receptionUnitAccess=async(user,unitId)=>{if(user.role==="ADMIN")return true;return Boolean(await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:unitId,userId:user.id}}}));};
+
+const patientRecordView=record=>({
+ id:record.id,name:record.name,cpfLast4:record.cpfLast4,susLast4:record.susLast4,
+ phone:record.phone,birthDate:record.birthDate,addressLine:record.addressLine,
+ addressNumber:record.addressNumber,addressComplement:record.addressComplement,
+ neighborhood:record.neighborhood,municipality:record.municipality,postalCode:record.postalCode,
+ addressStatus:record.addressStatus
+});
+const patientIdentityInput=z.object({
+ cpf:z.string().optional().transform(v=>v?String(v).replace(/\\D/g,""):undefined),
+ susCard:z.string().optional().transform(v=>v?String(v).replace(/\\D/g,""):undefined)
+}).refine(v=>Boolean(v.cpf||v.susCard),"Informe CPF ou Cartão SUS.")
+ .refine(v=>!v.cpf||cpfOk(v.cpf),"CPF inválido.")
+ .refine(v=>!v.susCard||/^\\d{15}$/.test(v.susCard),"Cartão SUS deve conter 15 dígitos.");
+
+app.get("/api/reception/patient-records/lookup",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
+ try{
+  const unitId=String(req.query.unitId||"");
+  if(!z.string().uuid().safeParse(unitId).success)return res.status(400).json({error:"Selecione uma unidade válida."});
+  if(!await receptionUnitAccess(req.user,unitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
+  const identifier=patientIdentityInput.parse({cpf:req.query.cpf,susCard:req.query.susCard});
+  const where=identifier.cpf
+   ?{cpfLookupHash:hashPatientIdentifier("CPF",identifier.cpf)}
+   :{susLookupHash:hashPatientIdentifier("SUS",identifier.susCard)};
+  const record=await prisma.patientRecord.findFirst({where,select:{
+   id:true,name:true,cpfLast4:true,susLast4:true,phone:true,birthDate:true,
+   addressLine:true,addressNumber:true,addressComplement:true,neighborhood:true,
+   municipality:true,postalCode:true,addressStatus:true
+  }});
+  if(record)await log(req.user.id,"PATIENT_RECORD_LOOKUP","PatientRecord",record.id);
+  res.json({patient:record||null,message:record?"Cadastro localizado. Confira a identidade presencialmente.":"Nenhum cadastro localizado com esse identificador."});
+ }catch(e){
+  if(e.message?.includes("PATIENT_IDENTITY_SECRET"))return res.status(503).json({error:"A proteção de identificação ainda não está configurada neste ambiente."});
+  logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível localizar o cadastro."});
+ }
+});
+
+app.post("/api/reception/patient-records",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({
+   unitId:z.string().uuid(),
+   name:z.string().trim().min(3).max(120),
+   cpf:z.string().optional().transform(v=>v?String(v).replace(/\\D/g,""):undefined),
+   susCard:z.string().optional().transform(v=>v?String(v).replace(/\\D/g,""):undefined),
+   phone:z.string().trim().min(8).max(20).optional().nullable(),
+   birthDate:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional().nullable(),
+   addressLine:z.string().trim().max(160).optional().nullable(),
+   addressNumber:z.string().trim().max(30).optional().nullable(),
+   addressComplement:z.string().trim().max(100).optional().nullable(),
+   neighborhood:z.string().trim().max(100).optional().nullable(),
+   municipality:z.string().trim().max(100).optional().nullable(),
+   postalCode:z.string().transform(v=>v?String(v).replace(/\\D/g,""):undefined).optional().nullable()
+  }).refine(v=>Boolean(v.cpf||v.susCard),"Informe CPF ou Cartão SUS.")
+    .refine(v=>!v.cpf||cpfOk(v.cpf),"CPF inválido.")
+    .refine(v=>!v.susCard||/^\\d{15}$/.test(v.susCard),"Cartão SUS deve conter 15 dígitos.")
+    .refine(v=>!v.postalCode||v.postalCode.length===8,"CEP deve conter 8 dígitos.")
+    .parse(req.body);
+  if(!await receptionUnitAccess(req.user,d.unitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
+  const cpfHash=d.cpf?hashPatientIdentifier("CPF",d.cpf):null;
+  const susHash=d.susCard?hashPatientIdentifier("SUS",d.susCard):null;
+  const birthDate=d.birthDate?new Date(d.birthDate+"T00:00:00.000Z"):null;
+  if(birthDate&&Number.isNaN(birthDate.getTime()))return res.status(400).json({error:"Data de nascimento inválida."});
+  const record=await prisma.$transaction(async tx=>{
+   const duplicate=await tx.patientRecord.findFirst({where:{OR:[
+    ...(cpfHash?[{cpfLookupHash:cpfHash}]:[]),
+    ...(susHash?[{susLookupHash:susHash}]:[])
+   ]}});
+   if(duplicate)throw Object.assign(new Error("Já existe uma ficha com esse CPF ou Cartão SUS. Localize o cadastro antes de continuar."),{status:409});
+   return tx.patientRecord.create({data:{
+    name:d.name,cpfLookupHash:cpfHash,cpfLast4:d.cpf?identifierLast4(d.cpf):null,
+    susLookupHash:susHash,susLast4:d.susCard?identifierLast4(d.susCard):null,
+    phone:d.phone||null,birthDate,addressLine:d.addressLine||null,addressNumber:d.addressNumber||null,
+    addressComplement:d.addressComplement||null,neighborhood:d.neighborhood||null,
+    municipality:d.municipality||null,postalCode:d.postalCode||null
+   },select:{id:true,name:true,cpfLast4:true,susLast4:true,phone:true,birthDate:true,addressLine:true,addressNumber:true,addressComplement:true,neighborhood:true,municipality:true,postalCode:true,addressStatus:true}});
+  },{maxWait:10000,timeout:15000});
+  await log(req.user.id,"PATIENT_RECORD_CREATED","PatientRecord",record.id);
+  res.status(201).json({patient:record,message:"Cadastro administrativo criado. Confirme os documentos apresentados antes de iniciar o atendimento."});
+ }catch(e){
+  if(e.message?.includes("PATIENT_IDENTITY_SECRET"))return res.status(503).json({error:"A proteção de identificação ainda não está configurada neste ambiente."});
+  logError(e,req);res.status(e.status||(e.code==="P2002"?409:400)).json({error:validationMessage(e)||publicErrorMessage(e,"Não foi possível cadastrar o cidadão.")});
+ }
+});
+
 
 const serviceRequestStatusLabels={RECEIVED:"Recebida",IN_REVIEW:"Em análise",AWAITING_PATIENT:"Aguardando você",REFERRED:"Encaminhada",RESOLVED:"Orientação concluída",CLOSED:"Encerrada",PROPOSAL_SENT:"Aguardando sua confirmação",CONFIRMED:"Atendimento confirmado",CANCELLED:"Cancelada pelo cidadão",EXPIRED:"Expirada por falta de resposta",COMPLETED:"Atendimento concluído"};
 const serviceRequestInclude={healthUnit:{select:{id:true,name:true,municipality:true}},handledBy:{select:{name:true}},proposedDoctor:{select:{id:true,name:true}},proposedPeriodSchedule:{select:{id:true,date:true,startsAt:true,endsAt:true,period:true,specialty:true,healthUnitId:true,doctorId:true}},appointment:{select:{id:true,startsAt:true,status:true,unit:true,specialty:true,doctor:{select:{name:true}}}}};
