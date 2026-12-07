@@ -1,12 +1,21 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { isUnitOpenAt, nextUnitResponseDeadline } = require("./service-request-deadline");
+const { isUnitOpenAt } = require("./unit-operating-calendar");
+const { nextUnitResponseDeadline } = require("./service-request-deadline");
 
 function database({ municipality = "Itamarandiba", hours = [], closures = [] } = {}) {
+  const unit = { id: "unit-1", municipality, active: true };
   return {
-    healthUnit: { findFirst: async () => ({ id: "unit-1", municipality }) },
+    healthUnit: {
+      findFirst: async () => unit,
+      findUnique: async () => unit
+    },
     healthUnitOperatingHour: {
-      findMany: async ({ where }) => hours.filter(x => x.healthUnitId === where.healthUnitId && x.weekday === where.weekday && x.active !== false)
+      findMany: async ({ where }) => hours.filter(x =>
+        x.healthUnitId === where.healthUnitId &&
+        x.weekday === where.weekday &&
+        x.active !== false
+      )
     },
     healthUnitClosure: {
       findFirst: async ({ where }) => closures.find(x =>
@@ -23,21 +32,21 @@ test("proposta só pode ser enviada durante o expediente ativo da unidade", asyn
   assert.equal(await isUnitOpenAt(db, "unit-1", new Date("2026-12-07T13:00:00-03:00")), false);
 });
 
-test("prazo termina às 12h do próximo dia com expediente, pulando sábado e domingo", async () => {
+test("prazo termina às 12h do dia corrido seguinte, mesmo se cair no fim de semana", async () => {
   const hours = [1, 2, 3, 4, 5].map(weekday => ({ healthUnitId: "unit-1", weekday, active: true }));
   const deadline = await nextUnitResponseDeadline(database({ hours }), "unit-1", new Date("2026-12-11T15:00:00-03:00"));
-  assert.equal(deadline.toISOString(), "2026-12-14T15:00:00.000Z");
+  assert.equal(deadline.toISOString(), "2026-12-12T15:00:00.000Z");
 });
 
-test("prazo pula feriado e fechamento específico da unidade", async () => {
+test("prazo não é prorrogado por feriado ou fechamento específico da unidade", async () => {
   const hours = [1, 2, 3, 4, 5].map(weekday => ({ healthUnitId: "unit-1", weekday, active: true }));
-  const closures = [{ date: new Date("2026-12-07T00:00:00.000Z"), healthUnitId: "unit-1" }];
+  const closures = [{ date: new Date("2026-12-05T00:00:00.000Z"), healthUnitId: "unit-1" }];
   const deadline = await nextUnitResponseDeadline(database({ hours, closures }), "unit-1", new Date("2026-12-04T16:00:00-03:00"));
-  assert.equal(deadline.toISOString(), "2026-12-08T15:00:00.000Z");
+  assert.equal(deadline.toISOString(), "2026-12-05T15:00:00.000Z");
 });
 
-test("sábado conta como dia de resposta quando a unidade tem expediente cadastrado", async () => {
+test("proposta enviada no sábado vence no domingo às 12h", async () => {
   const hours = [{ healthUnitId: "unit-1", weekday: 6, active: true }];
-  const deadline = await nextUnitResponseDeadline(database({ hours }), "unit-1", new Date("2026-12-04T16:00:00-03:00"));
-  assert.equal(deadline.toISOString(), "2026-12-05T15:00:00.000Z");
+  const deadline = await nextUnitResponseDeadline(database({ hours }), "unit-1", new Date("2026-12-05T10:00:00-03:00"));
+  assert.equal(deadline.toISOString(), "2026-12-06T15:00:00.000Z");
 });
