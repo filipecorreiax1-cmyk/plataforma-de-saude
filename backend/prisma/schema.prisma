@@ -85,6 +85,7 @@ model User {
   unitAssignments HealthUnitStaff[]
   acsMicroAreaAssignments MicroAreaAssignment[]
   acsVisits ACSVisit[]
+  householdMemberships HouseholdMember[]
   receptionCheckIns ReceptionCheckIn[] @relation("ReceptionCheckIns")
   patientServiceRequests ServiceRequest[] @relation("PatientServiceRequests")
   handledServiceRequests ServiceRequest[] @relation("HandledServiceRequests")
