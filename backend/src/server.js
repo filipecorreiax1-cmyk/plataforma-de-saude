@@ -551,6 +551,28 @@ app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(
    res.status(201).json({household,message:"Família registrada no domicílio."});
   }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível registrar a família."})}
  });
+
+ app.post("/api/acs/patients",auth(),roles("ACS"),async(req,res)=>{
+  try{
+   const d=z.object({name:z.string().trim().min(3).max(100),dateOfBirth:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal("")),cpf:z.string().optional().or(z.literal("")),susCard:z.string().optional().or(z.literal(""))}).parse(req.body);
+   const assignment=await getAcsAssignment(req.user.id);if(!assignment)return res.status(403).json({error:"Nenhuma microárea ativa foi atribuída a esta conta."});
+   const cpf=d.cpf?d.cpf.replace(/\D/g,""):null;if(cpf&&!cpfOk(cpf))return res.status(400).json({error:"CPF inválido. Confira os números ou deixe o campo em branco."});
+   const susCard=d.susCard?d.susCard.replace(/\D/g,""):null;if(susCard&&susCard.length!==15)return res.status(400).json({error:"O Cartão SUS deve conter 15 números."});
+   const dob=d.dateOfBirth?new Date(d.dateOfBirth+"T00:00:00.000Z"):null;
+   const duplicateOr=[];if(cpf)duplicateOr.push({cpf});if(susCard)duplicateOr.push({susCard});if(dob)duplicateOr.push({name:{equals:d.name,mode:"insensitive"},dateOfBirth:dob});
+   if(duplicateOr.length){
+    const duplicates=await prisma.user.findMany({where:{role:"PATIENT",active:true,OR:duplicateOr},select:{id:true,name:true,dateOfBirth:true,cpf:true,susCard:true,referenceHealthUnit:{select:{name:true}}},take:10});
+    if(duplicates.length)return res.status(409).json({error:"Encontramos possíveis cadastros existentes. Pesquise e selecione o cidadão antes de criar outro registro.",possibleDuplicates:duplicates.map(p=>({id:p.id,name:p.name,dateOfBirth:p.dateOfBirth,cpf:cpfMask(p.cpf),susCard:susMask(p.susCard),referenceUnit:p.referenceHealthUnit?.name||"Unidade não definida"}))});
+   }
+   const unit=assignment.microArea.territory.healthUnit;
+   const patient=await prisma.$transaction(async tx=>{
+    const created=await tx.user.create({data:{name:d.name,dateOfBirth:dob,cpf,susCard,municipality:unit.municipality,referenceHealthUnitId:unit.id,registrationStatus:"PENDING",registrationSource:"ACS",role:"PATIENT",active:true}});
+    await tx.auditEvent.create({data:{actorId:req.user.id,action:"ACS_PATIENT_CREATED","entity":"User",entityId:created.id}});
+    return created;
+   });
+   res.status(201).json({patient:{id:patient.id,name:patient.name,dateOfBirth:patient.dateOfBirth,registrationStatus:patient.registrationStatus},message:"Cadastro inicial criado com pendências. Agora vincule o cidadão à família correspondente."});
+  }catch(e){logError(e,req);res.status(e.code==="P2002"?409:400).json({error:e.code==="P2002"?"Já existe um cadastro com um desses documentos. Pesquise o cidadão antes de continuar.":validationMessage(e)||"Não foi possível iniciar o cadastro do cidadão."})}
+ });
  app.get("/api/acs/patients",auth(),roles("ACS"),async(req,res)=>{
   try{
    const term=String(req.query.q||"").trim();if(term.length<2)return res.status(400).json({error:"Digite pelo menos duas letras do nome ou informe o CPF/CNS completo."});
