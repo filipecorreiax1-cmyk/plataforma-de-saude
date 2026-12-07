@@ -986,6 +986,8 @@ app.patch("/api/reception/service-requests/:id/proposal",auth(),roles("RECEPTION
    // Serializa propostas do mesmo cidadão para impedir reservas simultâneas conflitantes.
    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${lockedRequest.patientId} FOR UPDATE`;
    await tx.$queryRaw`SELECT "id" FROM "DoctorPeriodSchedule" WHERE "id"=${d.periodScheduleId} FOR UPDATE`;
+   // Serializa reservas de horários sobrepostos do mesmo profissional, mesmo entre escalas diferentes.
+   await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=(SELECT "doctorId" FROM "DoctorPeriodSchedule" WHERE "id"=${d.periodScheduleId}) FOR UPDATE`;
    const schedule=await tx.doctorPeriodSchedule.findUnique({where:{id:d.periodScheduleId},include:{doctor:{select:{id:true,active:true,role:true,twoFactorOn:true,twoFactorSecret:true}},healthUnit:{select:{id:true,name:true,active:true}},appointments:{where:{status:"SCHEDULED"},select:{id:true}}}});
    if(!schedule||!schedule.active||schedule.healthUnitId!==lockedRequest.healthUnitId||!schedule.healthUnit?.active)throw Object.assign(new Error("O período escolhido não pertence a esta unidade ou não está mais disponível."),{status:409});
    if(!schedule.doctor?.active||schedule.doctor.role!=="DOCTOR"||!schedule.doctor.twoFactorOn||!schedule.doctor.twoFactorSecret)throw Object.assign(new Error("O médico não está habilitado para receber novos atendimentos."),{status:409});
@@ -1042,6 +1044,8 @@ app.patch("/api/patient/service-requests/:id/respond",auth(),roles("PATIENT"),as
    const schedule=current.proposedPeriodSchedule, proposedStartsAt=current.proposedStartsAt;
    if(!schedule||!proposedStartsAt||!schedule.active||proposedStartsAt<=now||proposedStartsAt<=current.responseDeadlineAt)throw Object.assign(new Error("O período proposto não está mais disponível. Entre em contato com a unidade."),{status:409});
    await tx.$queryRaw`SELECT "id" FROM "DoctorPeriodSchedule" WHERE "id"=${schedule.id} FOR UPDATE`;
+   // Revalida conflitos sob bloqueio do médico para evitar dupla confirmação em escalas distintas.
+   await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${schedule.doctorId} FOR UPDATE`;
    const [unit,doctor,assignment,booked,held]=await Promise.all([
     tx.healthUnit.findFirst({where:{id:schedule.healthUnitId,active:true}}),
     tx.user.findFirst({where:{id:schedule.doctorId,role:"DOCTOR",active:true,twoFactorOn:true,twoFactorSecret:{not:null}}}),
