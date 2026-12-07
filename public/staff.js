@@ -108,8 +108,12 @@ async function loadReceptionData(){
    const proposalDetails=proposalSent&&schedule?'<div class="location-note"><b>Proposta enviada</b><p>'+esc(item.proposedDoctor?.name||"Médico")+' · '+new Date(item.proposedStartsAt||schedule.startsAt).toLocaleString("pt-BR")+'</p><p>Responder até: '+new Date(item.responseDeadlineAt).toLocaleString("pt-BR")+'</p></div>':'';
    const proposalForm=!locked&&!proposalSent?'<label>Período e médico<select data-proposal-period="'+item.id+'" '+(!(p.schedules||[]).length?"disabled":"")+'><option value="">Selecione uma opção disponível</option>'+scheduleOptions+'</select></label><label>Horário da consulta<input type="time" data-proposal-time="'+item.id+'" disabled required></label><p class="muted">'+esc(p.message||((p.schedules||[]).length?"A consulta precisa acontecer depois do prazo de resposta.":"Não há períodos futuros disponíveis para proposta neste momento."))+'</p><div class="staff-person-actions"><button class="button button-primary" type="button" data-send-service-proposal="'+item.id+'" '+(!(p.schedules||[]).length?"disabled":"")+'>Enviar proposta ao cidadão</button></div>':'';
    const updateForm=!locked&&!proposalSent?'<label>Orientação adicional (opcional)<textarea rows="2" maxlength="1000" data-request-orientation="'+item.id+'" placeholder="Orientação ou encaminhamento">'+esc(item.orientation||"")+'</textarea></label><label>Andamento<select data-request-status="'+item.id+'">'+["IN_REVIEW","REFERRED","RESOLVED","CLOSED"].map(status=>'<option value="'+status+'" '+(item.status===status?"selected":"")+'>'+requestStatuses[status]+'</option>').join("")+'</select></label><div class="staff-person-actions"><button class="button button-outline" type="button" data-save-service-request="'+item.id+'">Salvar andamento</button></div>':'';
-   return '<article class="appointment-row reception-request-item" data-request-id="'+item.id+'"><div class="reception-queue-person"><b>'+esc(item.patient.name)+'</b><span class="reception-status">'+esc(requestStatuses[item.status]||item.status)+'</span></div><p><b>'+esc(requestCategories[item.category]||item.category)+'</b> · '+new Date(item.createdAt).toLocaleString("pt-BR")+'</p><p>'+esc(item.description)+'</p>'+proposalDetails+(item.orientation?'<div class="location-note"><b>Orientação registrada</b><p>'+esc(item.orientation)+'</p></div>':'')+proposalForm+updateForm+'</article>';
+   const wasHandled=Boolean(item.handledAt);const reviewInfo=wasHandled?'<p class="reception-reviewed-note">Analisada'+(item.handledBy?.name?' por '+esc(item.handledBy.name):'')+' · '+new Date(item.handledAt).toLocaleString("pt-BR")+'</p>':'';const reviewAction=item.status==="RECEIVED"?'<button class="button button-primary" type="button" data-mark-request-reviewed="'+item.id+'">Marcar como em análise</button>':item.status==="IN_REVIEW"?'<span class="reception-reviewed-pill">Em análise</span>':'';return '<article class="appointment-row reception-request-item" data-request-id="'+item.id+'" data-request-status="'+item.status+'" data-request-reviewed="'+(wasHandled?"true":"false")+'"><div class="reception-queue-person"><b>'+esc(item.patient.name)+'</b><span class="reception-status">'+esc(requestStatuses[item.status]||item.status)+'</span></div><p><b>'+esc(requestCategories[item.category]||item.category)+'</b> · '+new Date(item.createdAt).toLocaleString("pt-BR")+'</p><p>'+esc(item.description)+'</p>'+reviewInfo+proposalDetails+(item.orientation?'<div class="location-note"><b>Orientação registrada</b><p>'+esc(item.orientation)+'</p></div>':'')+'<div class="reception-review-action">'+reviewAction+'</div>'+proposalForm+updateForm+'</article>';
   }).join(""):'<p class="muted">Não há solicitações para esta unidade.</p>';
+  updateReceptionRequestFilters(r.requests||[]);
+  $("#reception-tab-appointments-count").textContent=a.appointments.length;
+  $("#reception-tab-queue-count").textContent=(q.queue||[]).filter(x=>x.status!=="ATTENDED"&&x.appointmentStatus!=="COMPLETED").length;
+  $("#reception-tab-requests-count").textContent=(r.requests||[]).filter(x=>x.status==="RECEIVED").length;
   $("#reception-appointments").innerHTML=a.appointments.length?a.appointments.map(x=>{
    const canMarkNoShow=new Date(x.startsAt).getTime()<=Date.now();
    return '<article class="appointment-row"><b>'+esc(x.patient.name)+'</b><p>'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(x.doctor)+'</p><p>CPF: '+esc(x.patient.cpf)+' · Cartão SUS: '+esc(x.patient.susCard||"Não informado")+'</p><div class="staff-person-actions"><button class="button button-primary" type="button" data-reception-checkin="'+x.id+'">Confirmar chegada</button>'+(canMarkNoShow?'<button class="button button-outline" type="button" data-reception-no-show="'+x.id+'">Registrar não comparecimento</button>':'')+'</div></article>';
@@ -236,6 +240,41 @@ $("#unit-form-cancel").onclick=()=>{$("#unit-form").reset();if(unitMarker&&unitM
 $("#unit-form").onsubmit=async e=>{e.preventDefault();$("#unit-message").textContent="";try{const editId=e.target.dataset.editId,body={name:$("#unit-name").value,address:$("#unit-address").value,phone:$("#unit-phone").value,municipality:$("#unit-municipality").value,coverageArea:$("#unit-coverage").value,latitude:$("#unit-latitude").value===""?null:Number($("#unit-latitude").value),longitude:$("#unit-longitude").value===""?null:Number($("#unit-longitude").value)};const d=await api(editId?"/api/admin/units/"+editId:"/api/admin/units",{method:editId?"PATCH":"POST",body:JSON.stringify(body)});$("#unit-message").textContent=editId?"Unidade atualizada.":d.message;$("#unit-map-status").textContent="Unidade salva. Para cadastrar outra, informe o endereço e localize no mapa.";if(unitMarker&&unitMap){unitMap.removeLayer(unitMarker);unitMarker=null;}e.target.reset();delete e.target.dataset.editId;$("#unit-form-submit").textContent="Cadastrar unidade";$("#unit-form-cancel").hidden=true;await loadUnits()}catch(x){$("#unit-message").textContent=x.message}};
 $("#unit-staff-assignment-form").onsubmit=async e=>{e.preventDefault();try{const unitId=$("#assignment-unit").value,userId=$("#assignment-staff").value;const d=await api("/api/admin/units/"+unitId+"/staff",{method:"POST",body:JSON.stringify({userId})});$("#unit-staff-assignment-message").textContent=d.message;await Promise.all([loadUnits(),loadStaff()])}catch(x){$("#unit-staff-assignment-message").textContent=x.message}};
 $("#unit-list").addEventListener("click",async e=>{const b=e.target.closest("[data-unassign-staff]");if(!b)return;try{await api("/api/admin/units/"+b.dataset.unassignStaff+"/staff/"+b.dataset.unassignUser,{method:"DELETE"});await loadUnits()}catch(x){toast(x.message)}});
+let receptionRequestFilter="new";
+function updateReceptionRequestFilters(requests){
+ const counts={new:0,review:0,waiting:0,other:0,all:requests.length};
+ for(const item of requests){
+  if(item.status==="RECEIVED")counts.new++;
+  else if(item.status==="IN_REVIEW")counts.review++;
+  else if(item.status==="PROPOSAL_SENT")counts.waiting++;
+  else counts.other++;
+ }
+ document.querySelectorAll("[data-request-count]").forEach(el=>el.textContent=counts[el.dataset.requestCount]??0);
+ applyReceptionRequestFilter();
+}
+function applyReceptionRequestFilter(){
+ document.querySelectorAll("#reception-service-requests [data-request-id]").forEach(card=>{
+  const status=card.dataset.requestStatus;
+  const show=receptionRequestFilter==="all"||
+   (receptionRequestFilter==="new"&&status==="RECEIVED")||
+   (receptionRequestFilter==="review"&&status==="IN_REVIEW")||
+   (receptionRequestFilter==="waiting"&&status==="PROPOSAL_SENT")||
+   (receptionRequestFilter==="other"&&!["RECEIVED","IN_REVIEW","PROPOSAL_SENT"].includes(status));
+  card.hidden=!show;
+ });
+ document.querySelectorAll("[data-request-filter]").forEach(button=>{
+  const active=button.dataset.requestFilter===receptionRequestFilter;
+  button.classList.toggle("is-active",active);button.setAttribute("aria-pressed",String(active));
+ });
+}
+document.querySelectorAll("[data-reception-area]").forEach(button=>button.addEventListener("click",()=>{
+ const target=button.dataset.receptionArea;
+ document.querySelectorAll("[data-reception-area]").forEach(tab=>{const active=tab===button;tab.classList.toggle("is-active",active);tab.setAttribute("aria-pressed",String(active))});
+ document.querySelectorAll("[data-reception-panel]").forEach(panel=>panel.hidden=panel.dataset.receptionPanel!==target);
+}));
+document.querySelectorAll("[data-request-filter]").forEach(button=>button.addEventListener("click",()=>{
+ receptionRequestFilter=button.dataset.requestFilter;applyReceptionRequestFilter();
+}));
 $("#reception-service-requests").addEventListener("change",e=>{
  const select=e.target.closest("[data-proposal-period]");if(!select)return;
  const card=select.closest("[data-request-id]"),time=card?.querySelector("[data-proposal-time]"),option=select.selectedOptions?.[0];
@@ -245,6 +284,8 @@ $("#reception-service-requests").addEventListener("change",e=>{
 $("#reception-service-requests").addEventListener("click",async e=>{
  const proposal=e.target.closest("[data-send-service-proposal]");
  const save=e.target.closest("[data-save-service-request]");
+ const markReviewed=e.target.closest("[data-mark-request-reviewed]");
+ if(markReviewed){markReviewed.disabled=true;try{const card=markReviewed.closest("[data-request-id]");const orientation=card?.querySelector("[data-request-orientation]")?.value||"";const d=await api("/api/reception/service-requests/"+encodeURIComponent(markReviewed.dataset.markRequestReviewed),{method:"PATCH",body:JSON.stringify({status:"IN_REVIEW",orientation})});toast(d.message||"Solicitação marcada como em análise.");await loadReceptionData()}catch(error){toast(error.message);markReviewed.disabled=false}return}
  if(proposal){
   const id=proposal.dataset.sendServiceProposal,card=proposal.closest("[data-request-id]"),periodSelect=card?.querySelector("[data-proposal-period]"),periodId=periodSelect?.value,time=card?.querySelector("[data-proposal-time]")?.value,selected=periodSelect?.selectedOptions?.[0],date=selected?.dataset.date,orientation=card?.querySelector("[data-request-orientation]")?.value||"";
   if(!periodId||!time||!date){toast("Selecione o período e o horário da consulta.");return}
