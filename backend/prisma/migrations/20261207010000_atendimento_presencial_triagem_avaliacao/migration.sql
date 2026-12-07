@@ -4,6 +4,7 @@ CREATE TYPE "TriageDecision" AS ENUM ('PENDING', 'REQUIRED', 'WAIVED');
 CREATE TYPE "TriageRecordStatus" AS ENUM ('DRAFT', 'COMPLETED');
 CREATE TYPE "AddressVerificationStatus" AS ENUM ('CONFIRMED', 'PENDING_REVIEW');
 CREATE TYPE "ReviewModerationStatus" AS ENUM ('PENDING', 'PUBLISHED', 'REJECTED');
+CREATE TYPE "AddressChangeStatus" AS ENUM ('PENDING', 'CONFIRMED', 'REJECTED');
 
 CREATE TABLE "PatientRecord" (
   "id" TEXT NOT NULL,
@@ -92,6 +93,32 @@ CREATE TABLE "PatientReview" (
   CONSTRAINT "PatientReview_rating_check" CHECK ("rating" >= 1 AND "rating" <= 5)
 );
 
+
+CREATE TABLE "PatientAddressChange" (
+  "id" TEXT NOT NULL,
+  "patientRecordId" TEXT NOT NULL,
+  "requestedById" TEXT NOT NULL,
+  "reviewedById" TEXT,
+  "previousAddressLine" TEXT,
+  "previousAddressNumber" TEXT,
+  "previousAddressComplement" TEXT,
+  "previousNeighborhood" TEXT,
+  "previousMunicipality" TEXT,
+  "previousPostalCode" TEXT,
+  "proposedAddressLine" TEXT NOT NULL,
+  "proposedAddressNumber" TEXT,
+  "proposedAddressComplement" TEXT,
+  "proposedNeighborhood" TEXT NOT NULL,
+  "proposedMunicipality" TEXT NOT NULL,
+  "proposedPostalCode" TEXT,
+  "status" "AddressChangeStatus" NOT NULL DEFAULT 'PENDING',
+  "requestedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "reviewedAt" TIMESTAMP(3),
+  CONSTRAINT "PatientAddressChange_pkey" PRIMARY KEY ("id")
+);
+CREATE INDEX "PatientAddressChange_patientRecordId_status_requestedAt_idx" ON "PatientAddressChange"("patientRecordId","status","requestedAt");
+CREATE INDEX "PatientAddressChange_requestedById_requestedAt_idx" ON "PatientAddressChange"("requestedById","requestedAt");
+
 CREATE UNIQUE INDEX "PatientRecord_portalUserId_key" ON "PatientRecord"("portalUserId");
 CREATE UNIQUE INDEX "PatientRecord_cpfLookupHash_key" ON "PatientRecord"("cpfLookupHash");
 CREATE UNIQUE INDEX "PatientRecord_susLookupHash_key" ON "PatientRecord"("susLookupHash");
@@ -123,3 +150,7 @@ ALTER TABLE "PatientReview" ADD CONSTRAINT "PatientReview_encounterId_fkey" FORE
 ALTER TABLE "PatientReview" ADD CONSTRAINT "PatientReview_patientRecordId_fkey" FOREIGN KEY ("patientRecordId") REFERENCES "PatientRecord"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "PatientReview" ADD CONSTRAINT "PatientReview_healthUnitId_fkey" FOREIGN KEY ("healthUnitId") REFERENCES "HealthUnit"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "PatientReview" ADD CONSTRAINT "PatientReview_moderatedById_fkey" FOREIGN KEY ("moderatedById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+ALTER TABLE "PatientAddressChange" ADD CONSTRAINT "PatientAddressChange_patientRecordId_fkey" FOREIGN KEY ("patientRecordId") REFERENCES "PatientRecord"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "PatientAddressChange" ADD CONSTRAINT "PatientAddressChange_requestedById_fkey" FOREIGN KEY ("requestedById") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "PatientAddressChange" ADD CONSTRAINT "PatientAddressChange_reviewedById_fkey" FOREIGN KEY ("reviewedById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
