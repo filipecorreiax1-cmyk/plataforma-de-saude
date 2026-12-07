@@ -1916,3 +1916,25 @@ body.is-admin-layout .admin-user-logout:hover {
 /* Campo de descrição da solicitação: altura estável, com rolagem interna. */
 #citizen-request-description{display:block;width:100%;height:132px;min-height:132px;max-height:132px;resize:none;overflow-y:auto;line-height:1.5;border:1px solid #b9cacc;border-radius:8px;padding:11px 12px;font:inherit;color:var(--ink);background:#fff;}
 #citizen-request-description:focus{outline:3px solid #f2bd55;outline-offset:2px;}
+
+
+/* Acompanhamento em posição de destaque, com composição própria no mobile. */
+@media (min-width: 761px) {
+  .hero-actions { align-items: center; }
+  .hero-actions #track-requests-open { min-width: 220px; }
+  .service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .hero-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 11px;
+  }
+  .hero-actions #request-open,
+  .hero-actions #track-requests-open {
+    width: 100%;
+    justify-content: center;
+    flex: 0 0 auto;
+  }
+}
