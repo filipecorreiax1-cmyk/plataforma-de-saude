@@ -422,6 +422,7 @@ model Dwelling {
   microArea   MicroArea @relation(fields: [microAreaId], references: [id], onDelete: Restrict)
   households  Household[]
   visits      ACSVisit[]
+  transfers   DwellingTransfer[]
   @@index([microAreaId, status])
 }
 
