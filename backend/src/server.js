@@ -541,7 +541,7 @@ app.post("/api/admin/staff",auth(),roles("ADMIN"),async(req,res)=>{
 });
 const receptionUnitAccess=async(user,unitId)=>{if(user.role==="ADMIN")return true;return Boolean(await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:unitId,userId:user.id}}}));};
 
-const serviceRequestStatusLabels={RECEIVED:"Recebida",IN_REVIEW:"Em análise",AWAITING_PATIENT:"Aguardando você",REFERRED:"Encaminhada",RESOLVED:"Orientação concluída",CLOSED:"Encerrada",PROPOSAL_SENT:"Aguardando sua confirmação",CONFIRMED:"Atendimento confirmado",CANCELLED:"Cancelada",EXPIRED:"Expirada por falta de resposta",COMPLETED:"Atendimento concluído"};
+const serviceRequestStatusLabels={RECEIVED:"Recebida",IN_REVIEW:"Em análise",AWAITING_PATIENT:"Aguardando você",REFERRED:"Encaminhada",RESOLVED:"Orientação concluída",CLOSED:"Encerrada",PROPOSAL_SENT:"Aguardando sua confirmação",CONFIRMED:"Atendimento confirmado",CANCELLED:"Cancelada pelo cidadão",EXPIRED:"Expirada por falta de resposta",COMPLETED:"Atendimento concluído"};
 const serviceRequestInclude={healthUnit:{select:{id:true,name:true,municipality:true}},handledBy:{select:{name:true}},proposedDoctor:{select:{id:true,name:true}},proposedPeriodSchedule:{select:{id:true,date:true,startsAt:true,endsAt:true,period:true,specialty:true,healthUnitId:true,doctorId:true}},appointment:{select:{id:true,startsAt:true,status:true,unit:true,specialty:true,doctor:{select:{name:true}}}}};
 async function expireServiceRequestProposals(db, where = {}) {
  const now=new Date();
