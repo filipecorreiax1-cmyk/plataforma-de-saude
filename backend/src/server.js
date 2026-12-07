@@ -682,7 +682,8 @@ app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(
     if(target.id===dwelling.microAreaId)return {kind:"same"};
     const sourceMunicipality=(dwelling.microArea.territory.healthUnit.municipality||"").trim().toLocaleLowerCase("pt-BR");
     const targetMunicipality=(target.territory.healthUnit.municipality||"").trim().toLocaleLowerCase("pt-BR");
-    if(sourceMunicipality&&targetMunicipality&&sourceMunicipality!==targetMunicipality)return {kind:"municipality"};
+    if(!sourceMunicipality||!targetMunicipality)return {kind:"municipality_missing"};
+    if(sourceMunicipality!==targetMunicipality)return {kind:"municipality"};
     const transfer=await tx.dwellingTransfer.create({data:{dwellingId:dwelling.id,fromMicroAreaId:dwelling.microAreaId,toMicroAreaId:target.id,transferredById:req.user.id,reason:d.reason}});
     await tx.dwelling.update({where:{id:dwelling.id},data:{microAreaId:target.id}});
     await tx.auditEvent.create({data:{actorId:req.user.id,action:"ACS_DWELLING_TRANSFERRED",entity:"Dwelling",entityId:dwelling.id}});
@@ -691,6 +692,7 @@ app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(
    if(result.kind==="missing")return res.status(404).json({error:"Domicílio não encontrado."});
    if(result.kind==="target")return res.status(404).json({error:"A microárea de destino não existe ou está inativa."});
    if(result.kind==="same")return res.status(400).json({error:"O domicílio já pertence a essa microárea."});
+   if(result.kind==="municipality_missing")return res.status(400).json({error:"Cadastre o município nas duas unidades antes de transferir o domicílio."});
    if(result.kind==="municipality")return res.status(400).json({error:"A transferência entre municípios diferentes não é permitida por esta operação."});
    res.status(201).json({transfer:result.transfer,message:"Domicílio transferido. As visitas anteriores permanecem no histórico da microárea de origem."});
   }catch(e){logError(e,req);res.status(e.code==="P2034"?409:400).json({error:e.code==="P2034"?"O domicílio foi atualizado simultaneamente. Atualize a tela e tente novamente.":validationMessage(e)||"Não foi possível transferir o domicílio."})}
