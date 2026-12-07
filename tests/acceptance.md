@@ -218,6 +218,7 @@ Executar somente na prévia com banco isolado e cidadãos fictícios.
 - [ ] Tentar aceitar uma proposta após o prazo, mesmo antes da execução do processo agendado de expiração: a própria resposta deve expirar a solicitação e não criar consulta.
 - [ ] Simular falha ao gravar AuditEvent durante envio, recusa e aceite: a transação deve reverter a mudança de status e, no aceite, também impedir a criação da consulta.
 - [ ] Confirmar que a aceitação cria os dois eventos de auditoria (confirmação da solicitação e criação da consulta) na mesma transação.
+- [ ] Confirmar que cada proposta expirada automaticamente gera o evento `SERVICE_REQUEST_PROPOSAL_EXPIRED` na mesma transação que libera a capacidade.
 - [ ] Enviar duas propostas concorrentes para a última vaga do mesmo período: somente uma deve ser aceita.
 - [ ] Confirmar que a mesma pessoa não consegue manter propostas conflitantes simultâneas com profissionais/unidades diferentes.
 - [ ] Confirmar que os registros antigos de consulta e os dados existentes permanecem inalterados.
