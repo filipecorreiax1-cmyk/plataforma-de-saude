@@ -1030,6 +1030,8 @@ app.patch("/api/patient/service-requests/:id/respond",auth(),roles("PATIENT"),as
    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${current.patientId} FOR UPDATE`;
    if(!current.responseDeadlineAt||current.responseDeadlineAt<=now){
     await tx.serviceRequest.update({where:{id:current.id},data:{status:"EXPIRED",cancellationReason:"Prazo encerrado sem resposta do cidadão.",handledAt:now}});
+    // A expiração detectada na própria resposta também precisa de trilha auditável.
+    await tx.auditEvent.create({data:{actorId:null,action:"SERVICE_REQUEST_PROPOSAL_EXPIRED",entity:"ServiceRequest",entityId:current.id}});
     return {expired:true};
    }
    if(decision==="DECLINE"){
