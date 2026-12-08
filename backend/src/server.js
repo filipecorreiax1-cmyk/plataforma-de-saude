@@ -856,7 +856,7 @@ app.patch("/api/reception/service-requests/:id",auth(),roles("RECEPTIONIST","ADM
 });
 app.patch("/api/reception/service-requests/:id/proposal",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
  try{
-  const d=z.object({periodScheduleId:z.string().uuid(),proposedStartsAt:z.string().datetime(),orientation:z.string().trim().max(1000).optional().nullable()}).parse(req.body);
+  const d=z.object({periodScheduleId:z.string().uuid(),proposedStartsAt:z.string().datetime({offset:true}),orientation:z.string().trim().max(1000).optional().nullable()}).parse(req.body);
   const current=await prisma.serviceRequest.findUnique({where:{id:req.params.id},select:{id:true,healthUnitId:true,patientId:true,status:true}});
   if(!current)return res.status(404).json({error:"Solicitação não encontrada."});
   if(!await receptionUnitAccess(req.user,current.healthUnitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
