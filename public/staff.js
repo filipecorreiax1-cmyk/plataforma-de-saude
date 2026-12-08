@@ -383,14 +383,14 @@ $("#reception-service-requests").addEventListener("click",async e=>{
   if(!periodId||!time||!date){toast("Selecione o período e o horário da consulta.");return}
   proposal.disabled=true;
   try{const d=await api("/api/reception/service-requests/"+encodeURIComponent(id)+"/proposal",{method:"PATCH",body:JSON.stringify({periodScheduleId:periodId,proposedStartsAt:date+"T"+time+":00-03:00",orientation})});toast(d.message);await loadReceptionData()}
-  catch(error){toast(error.message,"error")};proposal.disabled=false}
+  catch(error){toast(error.message,"error");proposal.disabled=false}
  }
  if(save){
   const id=save.dataset.saveServiceRequest,card=save.closest("[data-request-id]"),status=card?.querySelector("[data-request-status]")?.value,orientation=card?.querySelector("[data-request-orientation]")?.value||"";
   if(!status)return;
   save.disabled=true;
   try{const d=await api("/api/reception/service-requests/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({status,orientation})});toast(d.message);await loadReceptionData()}
-  catch(error){toast(error.message,"error")};save.disabled=false}
+  catch(error){toast(error.message,"error");save.disabled=false}
  }
 });
 $("#reception-unit").addEventListener("change",loadReceptionData);$("#reception-refresh").addEventListener("click",loadReceptionData);
