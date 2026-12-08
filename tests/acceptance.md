@@ -95,3 +95,19 @@ Executar somente em ambiente de teste, com pacientes e unidades fictícios.
 - Confirmar que a opção de alterar período não aparece mais na área segura do cidadão.
 - Confirmar que o histórico antigo permanece consultável e que nenhuma solicitação nova cria agendamento automaticamente.
 - Confirmar que a área interna da equipe e os fluxos administrativos de horários permanecem operacionais.
+
+
+## 10. Busca municipal e unidade de referência do cidadão
+Executar somente em ambiente de teste, com banco isolado e dados fictícios.
+- Aplicar a migração aditiva que cria `PatientRecord.referenceHealthUnitId`; confirmar que fichas antigas permanecem com o campo nulo, sem atribuição automática.
+- Como recepcionista vinculado à Unidade A, pesquisar pelo nome de um cidadão cuja unidade de referência seja a Unidade B; confirmar que a busca municipal localiza o cadastro e identifica claramente a Unidade B.
+- Pesquisar por nome parcial com homônimos; confirmar que a API retorna uma lista limitada e que a recepção precisa selecionar a ficha correta, sem abrir automaticamente o primeiro resultado.
+- Pesquisar por CPF válido e por Cartão SUS válido; confirmar que cada documento localiza a ficha correta e que a resposta exibe somente os quatro últimos dígitos, nunca o documento completo.
+- Tentar pesquisar com CPF inválido, Cartão SUS com quantidade incorreta de dígitos ou nome com menos de três caracteres; confirmar resposta de validação sem revelar dados.
+- Criar uma nova ficha durante o atendimento na Unidade A; confirmar que `referenceHealthUnitId` aponta para a Unidade A e que a resposta mostra nome e município da unidade.
+- Criar ficha sem informar município; confirmar que o município da unidade de referência é usado como município inicial do cadastro.
+- Tentar criar ficha como recepcionista sem vínculo com a unidade selecionada; confirmar resposta 403.
+- Tentar criar ficha em unidade inativa; confirmar resposta 409.
+- Confirmar que registros antigos sem unidade de referência aparecem como “pendente de regularização”, sem atribuição automática.
+- Confirmar que a busca global não amplia permissões de alteração: check-in, fila e atendimento continuam restritos às unidades às quais o profissional está vinculado.
+- Confirmar que as consultas de busca são registradas na auditoria e que a tela apresenta CPF/CNS mascarados, data de nascimento e unidade de referência.
