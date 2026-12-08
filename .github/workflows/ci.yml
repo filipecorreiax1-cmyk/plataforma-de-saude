@@ -1,4 +1,4 @@
-name: CI
+name: CI - Saúde Perto validation
 
 on:
   push:
