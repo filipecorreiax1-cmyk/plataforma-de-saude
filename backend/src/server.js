@@ -595,7 +595,8 @@ app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(
   try{
    const term=String(req.query.q||"").trim();if(term.length<2)return res.status(400).json({error:"Digite pelo menos duas letras do nome ou informe o CPF/CNS completo."});
    const assignment=await getAcsAssignment(req.user.id);if(!assignment)return res.status(403).json({error:"Nenhuma microárea ativa foi atribuída a esta conta."});
-   const municipality=assignment.microArea.territory.healthUnit.municipality,digits=term.replace(/\D/g,"");
+   const municipality=String(assignment.microArea.territory.healthUnit.municipality||"").trim(),digits=term.replace(/\D/g,"");
+   if(!municipality)return res.status(409).json({error:"A unidade do território está sem município cadastrado. Solicite à administração a correção antes de pesquisar cidadãos."});
    const localOr=[{name:{contains:term,mode:"insensitive"}}];
    const exactOr=[];
    if(digits.length===11){localOr.push({cpf:digits});exactOr.push({cpf:digits});}
@@ -603,9 +604,9 @@ app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(
    if(/[A-Za-zÀ-ÿ]/.test(term))exactOr.push({name:{equals:term,mode:"insensitive"}});
    const localScope={householdMemberships:{some:{household:{is:{dwelling:{is:{microAreaId:assignment.microAreaId}}}}}}};
    const accessFilters=[{AND:[localScope,{OR:localOr}]}];
-   if(exactOr.length)accessFilters.push({OR:exactOr});
+   if(exactOr.length)accessFilters.push({AND:[{municipality:{equals:municipality,mode:"insensitive"}},{OR:exactOr}]});
    const patients=await prisma.user.findMany({
-    where:{role:"PATIENT",active:true,municipality:{equals:municipality,mode:"insensitive"},OR:accessFilters},
+    where:{role:"PATIENT",active:true,OR:accessFilters},
     select:{id:true,name:true,dateOfBirth:true,cpf:true,susCard:true,referenceHealthUnit:{select:{name:true}},householdMemberships:{where:{household:{is:{dwelling:{is:{microAreaId:assignment.microAreaId}}}}},select:{id:true},take:1}},
     orderBy:{name:"asc"},take:20
    });
