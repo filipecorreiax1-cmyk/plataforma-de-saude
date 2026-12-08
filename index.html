@@ -12,7 +12,7 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/saude-perto-192.png">
     <link rel="icon" type="image/svg+xml" href="/icons/saude-perto.svg">
     <link rel="apple-touch-icon" sizes="192x192" href="/icons/saude-perto-192.png">
-    <meta name="description" content="Acesse consultas, vacinação e informações da sua unidade de saúde.">
+    <meta name="description" content="Solicite atendimento, acompanhe orientações e consulte informações da sua unidade de saúde.">
     <title>Saúde Perto</title>
     <link rel="stylesheet" href="/styles.css">
     <script src="https://unpkg.com/lucide@0.468.0"></script>
@@ -24,7 +24,7 @@
         <a class="brand" href="#" aria-label="Saúde Perto - início"><span class="brand-mark"><i
                     data-lucide="heart-pulse"></i></span><span>Saúde <b>Perto</b><small>Portal do
                     cidadão</small></span></a>
-        <nav class="desktop-nav" aria-label="Navegação principal"><a href="#servicos">Serviços</a><a href="#vacinas">Vacinação</a><a href="#informacoes">Sobre o portal</a><a href="#servicos">Agendamentos</a></nav>
+        <nav class="desktop-nav" aria-label="Navegação principal"><a href="#servicos">Serviços</a><a href="#vacinas">Vacinação</a><a href="#informacoes">Sobre o portal</a></nav>
         <button class="unit-control" id="unit-open" type="button" aria-haspopup="dialog" aria-controls="unit-dialog">
             <i data-lucide="map-pin"></i><span><small>Minha unidade</small><b id="unit-label">Selecionar unidade</b></span>
             <i data-lucide="chevron-down"></i>
@@ -54,7 +54,7 @@
             <a href="#informacoes"><i data-lucide="info"></i><span>Sobre o portal</span><i data-lucide="chevron-right"></i></a>
             <a href="/conta.html" id="mobile-dashboard-link" hidden><i data-lucide="layout-dashboard"></i><span>Meu painel</span><i data-lucide="chevron-right"></i></a>
             <a href="/conta.html#dados" id="mobile-profile-link" hidden><i data-lucide="id-card"></i><span>Meus dados</span><i data-lucide="chevron-right"></i></a>
-            <a href="/conta.html#atendimentos" id="mobile-appointments-link" hidden><i data-lucide="calendar-check"></i><span>Meus agendamentos</span><i data-lucide="chevron-right"></i></a>
+            <a href="/conta.html#solicitacoes" id="mobile-appointments-link" hidden><i data-lucide="clipboard-list"></i><span>Minhas solicitações</span><i data-lucide="chevron-right"></i></a>
             <a href="/conta.html#historico" id="mobile-history-link" hidden><i data-lucide="history"></i><span>Histórico de atendimentos</span><i data-lucide="chevron-right"></i></a>
         </div>
         <div class="mobile-menu-divider"></div>
@@ -73,7 +73,7 @@
                 <h1>Cuidar da sua saúde ficou <span>mais perto.</span></h1>
                 <p>Consulte informações, acompanhe a vacinação e organize seu atendimento na unidade de saúde sem
                     precisar enfrentar filas desnecessárias.</p>
-                <div class="hero-actions"><button class="button button-primary" id="schedule-open"><i data-lucide="calendar-plus"></i> Agendar consulta</button><a class="button button-light" href="#vacinas">Consultar vacinas</a></div>
+                <div class="hero-actions"><button class="button button-primary" id="request-open"><i data-lucide="hand-heart"></i> Preciso de atendimento</button><button class="button button-light" id="track-requests-open" type="button"><i data-lucide="clipboard-list"></i> Acompanhar solicitações</button></div>
                 <button class="hero-register-link" id="hero-register-open" type="button">Ainda não tem cadastro? <b>Crie sua conta gratuitamente</b> <i data-lucide="arrow-right"></i></button>
                 <p class="hero-note"><i data-lucide="info"></i> Em caso de urgência, procure atendimento presencial ou
                     ligue 192 (SAMU).</p>
@@ -100,17 +100,21 @@
                 </div>
             </div>
             <div class="service-grid">
-                <article class="service-card"><span class="service-icon teal"><i data-lucide="calendar-days"></i></span>
-                    <h3>Agendar consulta</h3>
-                    <p>Encontre horários disponíveis e solicite atendimento.</p><button class="link-button"
-                        id="service-schedule">Acessar serviço <i data-lucide="arrow-right"></i></button>
+                <article class="service-card"><span class="service-icon teal"><i data-lucide="hand-heart"></i></span>
+                    <h3>Preciso de atendimento</h3>
+                    <p>Conte o que você precisa e envie uma solicitação para sua unidade de saúde.</p><button class="link-button" id="service-request-open">Começar solicitação <i data-lucide="arrow-right"></i></button>
                 </article>
+                
                 <article class="service-card"><span class="service-icon blue"><i data-lucide="syringe"></i></span>
                     <h3>Vacinação</h3>
-                    <p>Confira vacinas disponíveis e orientações.</p><a class="link-button" href="#vacinas">Ver vacinas
-                        <i data-lucide="arrow-right"></i></a>
+                    <p>Confira vacinas disponíveis, campanhas e orientações.</p><a class="link-button" href="#vacinas">Ver vacinas <i data-lucide="arrow-right"></i></a>
                 </article>
             </div>
+        </section>
+        <section class="section" id="patient-requests-panel" hidden>
+            <div class="section-heading"><div><span class="eyebrow">Acompanhe pelo portal</span><h2>Minhas solicitações</h2><p>Veja as atualizações e orientações enviadas pela unidade.</p></div>
+            <button class="button button-outline" id="requests-refresh" type="button">Atualizar</button></div>
+            <div id="patient-service-requests" class="staff-list" aria-live="polite"><p class="muted">Entre na sua conta para consultar suas solicitações.</p></div>
         </section>
         <section class="vaccine-section" id="vacinas">
             <div class="section-heading">
@@ -158,7 +162,7 @@
         <form id="auth-form"><button class="dialog-close" type="button" data-close aria-label="Fechar">×</button><span
                 class="eyebrow">Área do cidadão</span>
             <h2 id="auth-title">Acesse sua conta</h2>
-            <p class="muted">Entre para gerenciar seus agendamentos.</p><label for="auth-email">E-mail</label><input
+            <p class="muted">Entre para acompanhar suas solicitações e orientações da unidade.</p><label for="auth-email">E-mail</label><input
                 id="auth-email" type="email" autocomplete="email" required><label
                 for="auth-password">Senha</label><div class="password-field"><input id="auth-password" type="password"
                 autocomplete="current-password" required minlength="10"><button class="password-toggle" type="button" data-password-toggle="auth-password" aria-label="Mostrar senha" aria-pressed="false"><i data-lucide="eye"></i></button></div>
@@ -197,6 +201,27 @@
             <label for="unit-select">Unidade de saúde</label><select id="unit-select" required><option value="">Carregando unidades...</option></select>
             <p class="location-note">Ainda não há mapa oficial de unidades e áreas de abrangência. Por isso, a localização não escolhe automaticamente um posto.</p>
             <button class="button button-primary full" type="submit">Salvar unidade</button>
+        </form>
+    </dialog>
+    <dialog id="citizen-request-dialog" aria-labelledby="citizen-request-title">
+        <form id="citizen-request-form">
+            <button class="dialog-close" type="button" data-close aria-label="Fechar">×</button>
+            <span class="eyebrow">Solicitação de atendimento</span>
+            <h2 id="citizen-request-title">O que você precisa?</h2>
+            <p class="muted">Envie sua necessidade para uma unidade ativa. A solicitação será analisada pela equipe e não representa consulta ou horário confirmado.</p>
+            <label for="citizen-request-unit">Unidade de saúde</label>
+            <select id="citizen-request-unit" required><option value="">Carregando unidades...</option></select>
+            <label for="citizen-request-category">Tipo de atendimento</label>
+            <select id="citizen-request-category" required>
+                <option value="CONSULTATION">Consulta ou avaliação</option>
+                <option value="VACCINATION">Vacinação</option>
+                <option value="GUIDANCE">Orientação sobre serviços</option>
+            </select>
+            <label for="citizen-request-description">Conte brevemente o que você precisa</label>
+            <textarea id="citizen-request-description" rows="4" maxlength="1000" minlength="5" required placeholder="Escreva apenas as informações necessárias para a equipe entender sua solicitação."></textarea>
+            <p class="location-note">Não informe senhas, documentos ou detalhes pessoais que não sejam necessários. Em caso de urgência, procure atendimento presencial ou ligue 192 (SAMU).</p>
+            <p id="citizen-request-error" class="form-error" role="alert"></p>
+            <button class="button button-primary full" type="submit">Enviar solicitação</button>
         </form>
     </dialog>
     <dialog id="schedule-dialog" aria-labelledby="schedule-title">
