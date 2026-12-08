@@ -191,11 +191,11 @@ $("#walkin-search-results")?.addEventListener("click",event=>{
  if(record)selectWalkInPatient(record);
 });
 $("#walkin-lookup")?.addEventListener("click",async()=>{
- const unitId=walkInUnitId(),raw=$("#walkin-identifier").value.trim(),digits=raw.replace(/\\D/g,"");
+ const unitId=walkInUnitId(),raw=$("#walkin-identifier").value.trim(),digits=raw.replace(/\D/g,"");
  clearWalkInSelection();
  $("#walkin-lookup-message").textContent="";
  if(!unitId){$("#walkin-lookup-message").textContent="Selecione primeiro a unidade de atendimento.";return}
- const documentOnly=/^[\\d.\\-/\\s]+$/.test(raw);
+ const documentOnly=/^[\d.\-/\s]+$/.test(raw);
  const isDocument=digits.length===11||digits.length===15;
  if(documentOnly&&!isDocument){$("#walkin-lookup-message").textContent="Confira o documento: CPF deve ter 11 números e Cartão SUS, 15.";return}
  if(!isDocument&&raw.length<3){$("#walkin-lookup-message").textContent="Digite pelo menos 3 letras do nome ou informe um documento completo.";return}
