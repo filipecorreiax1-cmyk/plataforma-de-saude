@@ -3,7 +3,7 @@
 const { createHmac } = require("node:crypto");
 
 function normalizeDigits(value) {
-  return String(value ?? "").replace(/\\D/g, "");
+  return String(value ?? "").replace(/\D/g, "");
 }
 
 function getIdentitySecret() {
