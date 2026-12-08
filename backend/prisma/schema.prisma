@@ -237,6 +237,7 @@ model HealthUnit {
   serviceRequests ServiceRequest[]
   inPersonEncounters InPersonEncounter[]
   patientReviews PatientReview[]
+  patientRecords PatientRecord[] @relation("PatientReferenceHealthUnit")
   @@unique([name, municipality])
   @@index([municipality, active])
 }
@@ -286,6 +287,7 @@ model DoctorSpecialty {
   doctor    User     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
   @@unique([doctorId, name])
   @@index([name])
+  @@index([referenceHealthUnitId])
 }
 
 
@@ -405,6 +407,7 @@ model ServiceRequest {
 model PatientRecord {
   id String @id @default(uuid())
   portalUserId String? @unique
+  referenceHealthUnitId String?
   name String
   cpfLookupHash String? @unique
   cpfLast4 String?
@@ -425,6 +428,7 @@ model PatientRecord {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   portalUser User? @relation(fields: [portalUserId], references: [id], onDelete: SetNull)
+  referenceHealthUnit HealthUnit? @relation("PatientReferenceHealthUnit", fields: [referenceHealthUnitId], references: [id], onDelete: Restrict)
   addressConfirmedBy User? @relation("AddressConfirmationActor", fields: [addressConfirmedById], references: [id], onDelete: SetNull)
   encounters InPersonEncounter[]
   reviews PatientReview[]
