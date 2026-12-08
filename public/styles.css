@@ -863,6 +863,7 @@ input:focus, select:focus, .staff-form textarea:focus {
 .operation-status.is-loading{border-color:#b9dcd8}
 .operation-status.is-success{border-color:#b9dfc8;color:#17623b}
 .operation-status.is-error{border-color:#f0c7c1;color:#9b382b}
+.operation-status.is-notice{border-color:#d8e7e4;color:#23464d}
 .operation-spinner{width:17px;height:17px;flex:0 0 17px;border:2px solid #cfe5e2;border-top-color:#087f8c;border-radius:50%;animation:operationSpin .75s linear infinite}
 @keyframes operationSpin{to{transform:rotate(360deg)}}
 @media(max-width:600px){.operation-status{bottom:14px;width:max-content;max-width:calc(100vw - 24px);font-size:12px;padding:11px 14px}}
