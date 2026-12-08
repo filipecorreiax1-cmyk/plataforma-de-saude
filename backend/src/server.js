@@ -1020,7 +1020,7 @@ app.patch("/api/reception/service-requests/:id/proposal",auth(),roles("RECEPTION
    if(!isAllowedOperatingSchedule(schedule.date.toISOString().slice(0,10),schedule.period)||!await isUnitOpenForSchedule(tx,schedule.healthUnitId,schedule.date.toISOString().slice(0,10),schedule.period,schedule.startsAt,schedule.endsAt))throw Object.assign(new Error("O período está fora do expediente da unidade ou possui um fechamento cadastrado."),{status:409});
    const assignment=await tx.healthUnitDoctor.findUnique({where:{healthUnitId_doctorId:{healthUnitId:schedule.healthUnitId,doctorId:schedule.doctorId}}});
    if(!assignment)throw Object.assign(new Error("O médico não está vinculado a esta unidade."),{status:409});
-   await tx.serviceRequest.updateMany({where:{proposedPeriodScheduleId:schedule.id,status:"PROPOSAL_SENT",responseDeadlineAt:{lte:now}},data:{status:"EXPIRED",cancellationReason:"Prazo encerrado sem resposta do cidadão.",handledAt:now}});
+   await expireServiceRequestProposals(tx,{proposedPeriodScheduleId:schedule.id});
    const [booked,held]=await Promise.all([
     tx.appointment.count({where:{periodScheduleId:schedule.id,status:"SCHEDULED"}}),
     tx.serviceRequest.count({where:{proposedPeriodScheduleId:schedule.id,status:"PROPOSAL_SENT",responseDeadlineAt:{gt:now},id:{not:current.id}}})
