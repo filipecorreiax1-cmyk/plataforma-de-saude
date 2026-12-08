@@ -659,6 +659,112 @@ app.get("/api/reception/encounters",auth(),roles("RECEPTIONIST","ADMIN"),async(r
 });
 
 
+app.get("/api/nurse/units",auth(),roles("NURSE","ADMIN"),async(req,res)=>{
+ try{
+  const where=req.user.role==="ADMIN"?{active:true}:{active:true,staffMembers:{some:{userId:req.user.id}}};
+  const units=await prisma.healthUnit.findMany({where,select:{id:true,name:true,municipality:true,address:true},orderBy:[{municipality:"asc"},{name:"asc"}]});
+  res.json({units});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar as unidades vinculadas."})}
+});
+
+app.get("/api/nurse/encounters",auth(),roles("NURSE","ADMIN"),async(req,res)=>{
+ try{
+  const unitId=String(req.query.unitId||"");
+  if(!z.string().uuid().safeParse(unitId).success)return res.status(400).json({error:"Selecione uma unidade válida."});
+  if(!await receptionUnitAccess(req.user,unitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
+  const encounters=await prisma.inPersonEncounter.findMany({
+   where:{healthUnitId:unitId,status:{in:["TRIAGE_PENDING","TRIAGE_IN_PROGRESS"]}},
+   orderBy:[{arrivalAt:"asc"}],take:100,
+   select:{id:true,status:true,reason:true,arrivalAt:true,serviceType:true,
+    patientRecord:{select:{id:true,name:true,birthDate:true,cpfLast4:true,susLast4:true}},
+    triageRecords:{orderBy:{version:"desc"},take:1,select:{version:true,status:true,symptoms:true,notes:true,systolicBp:true,diastolicBp:true,temperatureC:true,weightKg:true,heightCm:true,recordedAt:true,recordedBy:{select:{name:true}}}}
+   }
+  });
+  res.json({encounters});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar a fila de triagem."})}
+});
+
+app.post("/api/nurse/encounters/:id/start",auth(),roles("NURSE","ADMIN"),async(req,res)=>{
+ try{
+  const current=await prisma.inPersonEncounter.findUnique({where:{id:req.params.id},select:{id:true,healthUnitId:true,status:true}});
+  if(!current)return res.status(404).json({error:"Atendimento não encontrado."});
+  if(!await receptionUnitAccess(req.user,current.healthUnitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
+  if(!["TRIAGE_PENDING","TRIAGE_IN_PROGRESS"].includes(current.status))return res.status(409).json({error:"Este atendimento não está aguardando triagem."});
+  if(current.status==="TRIAGE_PENDING"){
+   await prisma.$transaction(async tx=>{
+    await tx.$queryRaw`SELECT "id" FROM "InPersonEncounter" WHERE "id"=${current.id} FOR UPDATE`;
+    const fresh=await tx.inPersonEncounter.findUnique({where:{id:current.id},select:{status:true}});
+    if(fresh?.status!=="TRIAGE_PENDING")throw Object.assign(new Error("A situação deste atendimento foi alterada por outro profissional."),{status:409});
+    await tx.inPersonEncounter.update({where:{id:current.id},data:{status:"TRIAGE_IN_PROGRESS"}});
+    await tx.encounterEvent.create({data:{encounterId:current.id,actorId:req.user.id,eventType:"TRIAGE_STARTED",note:"Triagem iniciada pela enfermagem."}});
+   },{maxWait:10000,timeout:15000});
+   await log(req.user.id,"IN_PERSON_TRIAGE_STARTED","InPersonEncounter",current.id);
+  }
+  res.json({message:"Triagem iniciada. Registre os dados observados e conclua quando terminar."});
+ }catch(e){logError(e,req);res.status(e.status||500).json({error:e.status?e.message:"Não foi possível iniciar a triagem."})}
+});
+
+app.post("/api/nurse/encounters/:id/triage",auth(),roles("NURSE","ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({
+   symptoms:z.string().trim().max(1000).optional().default(""),
+   notes:z.string().trim().max(2000).optional().default(""),
+   systolicBp:z.number().int().min(50).max(300).optional(),
+   diastolicBp:z.number().int().min(30).max(200).optional(),
+   temperatureC:z.number().min(25).max(45).optional(),
+   weightKg:z.number().positive().max(500).optional(),
+   heightCm:z.number().positive().max(250).optional()
+  }).superRefine((v,ctx)=>{
+   if(!v.symptoms&&!v.notes&&v.systolicBp===undefined&&v.temperatureC===undefined&&v.weightKg===undefined&&v.heightCm===undefined){
+    ctx.addIssue({code:"custom",message:"Registre ao menos um relato, observação ou sinal vital antes de concluir."});
+   }
+   if((v.systolicBp===undefined)!==(v.diastolicBp===undefined))ctx.addIssue({code:"custom",message:"Informe a pressão sistólica e diastólica juntas."});
+   if(v.systolicBp!==undefined&&v.diastolicBp!==undefined&&v.systolicBp<=v.diastolicBp)ctx.addIssue({code:"custom",message:"Confira os valores da pressão arterial."});
+  }).parse(req.body);
+  const current=await prisma.inPersonEncounter.findUnique({where:{id:req.params.id},select:{id:true,healthUnitId:true,status:true}});
+  if(!current)return res.status(404).json({error:"Atendimento não encontrado."});
+  if(!await receptionUnitAccess(req.user,current.healthUnitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
+  if(!["TRIAGE_PENDING","TRIAGE_IN_PROGRESS"].includes(current.status))return res.status(409).json({error:"Este atendimento não está disponível para conclusão da triagem."});
+  const record=await prisma.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT "id" FROM "InPersonEncounter" WHERE "id"=${current.id} FOR UPDATE`;
+   const fresh=await tx.inPersonEncounter.findUnique({where:{id:current.id},select:{status:true}});
+   if(!fresh||!["TRIAGE_PENDING","TRIAGE_IN_PROGRESS"].includes(fresh.status))throw Object.assign(new Error("A situação deste atendimento foi alterada por outro profissional."),{status:409});
+   const previous=await tx.triageRecord.findFirst({where:{encounterId:current.id},orderBy:{version:"desc"},select:{version:true}});
+   const created=await tx.triageRecord.create({data:{
+    encounterId:current.id,version:(previous?.version||0)+1,status:"COMPLETED",
+    symptoms:d.symptoms||null,notes:d.notes||null,systolicBp:d.systolicBp,diastolicBp:d.diastolicBp,
+    temperatureC:d.temperatureC,weightKg:d.weightKg,heightCm:d.heightCm,
+    recordedById:req.user.id,completedAt:new Date()
+   }});
+   await tx.inPersonEncounter.update({where:{id:current.id},data:{status:"RETURNED_TO_RECEPTION",triageDecision:"REQUIRED"}});
+   await tx.encounterEvent.create({data:{encounterId:current.id,actorId:req.user.id,eventType:"TRIAGE_COMPLETED",note:"Triagem registrada e devolvida à recepção."}});
+   return created;
+  },{maxWait:10000,timeout:15000});
+  await log(req.user.id,"IN_PERSON_TRIAGE_COMPLETED","TriageRecord",record.id);
+  res.status(201).json({message:"Triagem concluída. O atendimento retornou à fila da recepção."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:e.status?e.message:validationMessage(e)||"Não foi possível salvar a triagem."})}
+});
+
+app.patch("/api/reception/encounters/:id/triage-decision",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
+ try{
+  const {decision}=z.object({decision:z.enum(["REQUIRED","WAIVED"])}).parse(req.body);
+  const current=await prisma.inPersonEncounter.findUnique({where:{id:req.params.id},select:{id:true,healthUnitId:true,status:true,triageDecision:true}});
+  if(!current)return res.status(404).json({error:"Atendimento não encontrado."});
+  if(!await receptionUnitAccess(req.user,current.healthUnitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
+  if(current.status!=="WAITING"||current.triageDecision!=="PENDING")return res.status(409).json({error:"A decisão de triagem já foi definida ou o atendimento avançou de etapa."});
+  await prisma.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT "id" FROM "InPersonEncounter" WHERE "id"=${current.id} FOR UPDATE`;
+   const fresh=await tx.inPersonEncounter.findUnique({where:{id:current.id},select:{status:true,triageDecision:true}});
+   if(!fresh||fresh.status!=="WAITING"||fresh.triageDecision!=="PENDING")throw Object.assign(new Error("A situação deste atendimento foi alterada por outro profissional."),{status:409});
+   await tx.inPersonEncounter.update({where:{id:current.id},data:{triageDecision:decision,status:decision==="REQUIRED"?"TRIAGE_PENDING":"WAITING_FOR_SERVICE"}});
+   await tx.encounterEvent.create({data:{encounterId:current.id,actorId:req.user.id,eventType:decision==="REQUIRED"?"TRIAGE_REQUESTED":"TRIAGE_WAIVED",note:decision==="REQUIRED"?"Recepção encaminhou o cidadão para avaliação da enfermagem.":"Triagem dispensada pela recepção conforme fluxo definido pela equipe."}});
+  },{maxWait:10000,timeout:15000});
+  await log(req.user.id,decision==="REQUIRED"?"IN_PERSON_TRIAGE_REQUESTED":"IN_PERSON_TRIAGE_WAIVED","InPersonEncounter",current.id);
+  res.json({message:decision==="REQUIRED"?"Encaminhado para a fila de triagem.":"Triagem dispensada. O cidadão permanece na fila para o próximo atendimento."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:e.status?e.message:validationMessage(e)||"Não foi possível atualizar a decisão de triagem."})}
+});
+
+
 const patientRecordView=record=>({
  id:record.id,name:record.name,cpfLast4:record.cpfLast4,susLast4:record.susLast4,
  phone:record.phone,birthDate:record.birthDate,addressLine:record.addressLine,
