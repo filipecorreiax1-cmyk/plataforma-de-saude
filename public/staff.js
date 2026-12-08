@@ -81,8 +81,188 @@ function finishAppLoading(){
  screen.classList.add("is-complete");
  setTimeout(()=>{screen.classList.add("is-hidden");setTimeout(()=>screen.remove(),420)},220);
 }
-async function loadReceptionUnits(){const d=await api("/api/reception/units");$("#reception-unit").innerHTML='<option value="">Selecione sua unidade</option>'+d.units.map(u=>'<option value="'+u.id+'">'+esc(u.name)+' · '+esc(u.municipality)+'</option>').join("");if(!d.units.length){$("#reception-appointments").innerHTML="";$("#reception-queue").innerHTML="";$("#reception-refresh").disabled=true;$("#reception-message").textContent="Nenhuma unidade está vinculada a este usuário. Solicite ao administrador o vínculo com a unidade correta.";return}$("#reception-refresh").disabled=false;if(d.units.length===1){$("#reception-unit").value=d.units[0].id;await loadReceptionData()}}
-async function loadReceptionData(){const unitId=$("#reception-unit").value;if(!unitId){$("#reception-appointments").innerHTML="";$("#reception-queue").innerHTML="";$("#reception-message").textContent="Selecione uma unidade para consultar a fila.";return}try{const [a,q]=await Promise.all([api("/api/reception/appointments?unitId="+encodeURIComponent(unitId)),api("/api/reception/queue?unitId="+encodeURIComponent(unitId))]);$("#reception-appointments").innerHTML=a.appointments.length?a.appointments.map(x=>'<article class="appointment-row"><b>'+esc(x.patient.name)+'</b><p>'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(x.doctor)+'</p><p>CPF: '+esc(x.patient.cpf)+' · Cartão SUS: '+esc(x.patient.susCard||"Não informado")+'</p><button class="button button-primary" type="button" data-reception-checkin="'+x.id+'">Confirmar chegada</button></article>').join(""):'<p class="muted">Não há agendamentos pendentes de chegada hoje.</p>';$("#reception-queue").innerHTML=q.queue.length?q.queue.map(x=>'<article class="appointment-row"><b>Senha '+String(x.queueNumber).padStart(3,"0")+' · '+esc(x.patient.name)+'</b><p>'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(x.doctor)+'</p><p>Status: '+(x.status==="CALLED"?"Chamado":"Aguardando")+'</p><button class="button button-outline" type="button" data-reception-status="'+x.id+'" data-status="'+(x.status==="CALLED"?"WAITING":"CALLED")+'">'+(x.status==="CALLED"?"Voltar para fila":"Chamar paciente")+'</button></article>').join(""):'<p class="muted">A fila ainda está vazia.</p>';$("#reception-message").textContent="Atendimento atualizado."}catch(e){$("#reception-message").textContent=e.message}}
+async function loadReceptionUnits(){const d=await api("/api/reception/units");$("#reception-unit").innerHTML='<option value="">Selecione sua unidade</option>'+d.units.map(u=>'<option value="'+u.id+'">'+esc(u.name)+' · '+esc(u.municipality)+'</option>').join("");if(!d.units.length){$("#reception-appointments").innerHTML="";$("#reception-queue").innerHTML="";$("#reception-refresh").disabled=true;$("#reception-message").textContent="Nenhuma unidade está vinculada a este usuário. Solicite ao administrador o vínculo com a unidade correta.";return}$("#reception-refresh").disabled=false;if(d.units.length===1){$("#reception-unit").value=d.units[0].id;await loadReceptionData();await loadWalkInQueues()}}
+async function loadReceptionData(){
+ const unitId=$("#reception-unit").value;
+ if(!unitId){
+  $("#reception-appointments").innerHTML="";
+  $("#reception-queue").innerHTML="";
+  $("#reception-summary").innerHTML="";
+  $("#reception-service-requests").innerHTML="";
+  $("#reception-message").textContent="Selecione uma unidade para consultar a fila.";
+  return;
+ }
+ try{
+  const [a,q,r,p]=await Promise.all([
+   api("/api/reception/appointments?unitId="+encodeURIComponent(unitId)),
+   api("/api/reception/queue?unitId="+encodeURIComponent(unitId)),
+   api("/api/reception/service-requests?unitId="+encodeURIComponent(unitId)),
+   api("/api/reception/service-request-schedules?unitId="+encodeURIComponent(unitId))
+  ]);
+  const requestCategories={CONSULTATION:"Consulta ou avaliação",VACCINATION:"Vacinação",GUIDANCE:"Orientação sobre serviços"};
+  const requestStatuses={RECEIVED:"Recebida",IN_REVIEW:"Em análise",AWAITING_PATIENT:"Aguardando cidadão",REFERRED:"Encaminhada",RESOLVED:"Orientação concluída",CLOSED:"Encerrada",PROPOSAL_SENT:"Aguardando confirmação",CONFIRMED:"Atendimento confirmado",CANCELLED:"Cancelada",EXPIRED:"Expirada",COMPLETED:"Concluída"};
+  const scheduleOptions=(p.schedules||[]).map(item=>'<option value="'+item.id+'" data-start="'+new Date(item.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",hour12:false})+'" data-end="'+new Date(new Date(item.endsAt).getTime()-30*60000).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",hour12:false})+'" data-date="'+new Date(item.startsAt).toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"})+'">'+new Date(item.startsAt).toLocaleDateString("pt-BR")+' · '+new Date(item.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+'–'+new Date(item.endsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(item.doctor.name)+' · '+esc(item.specialty)+' · '+esc(item.remaining)+' vaga(s)</option>').join("");
+  $("#reception-service-requests").innerHTML=r.requests.length?r.requests.map(item=>{
+   const proposalSent=item.status==="PROPOSAL_SENT",locked=["CONFIRMED","COMPLETED","CLOSED","CANCELLED","EXPIRED"].includes(item.status);
+   const schedule=item.proposedPeriodSchedule;
+   const proposalDetails=proposalSent&&schedule?'<div class="location-note"><b>Proposta enviada</b><p>'+esc(item.proposedDoctor?.name||"Médico")+' · '+new Date(item.proposedStartsAt||schedule.startsAt).toLocaleString("pt-BR")+'</p><p>Responder até: '+new Date(item.responseDeadlineAt).toLocaleString("pt-BR")+'</p></div>':'';
+   const proposalForm=!locked&&!proposalSent?'<label>Período e médico<select data-proposal-period="'+item.id+'" '+(!(p.schedules||[]).length?"disabled":"")+'><option value="">Selecione uma opção disponível</option>'+scheduleOptions+'</select></label><label>Horário da consulta<input type="time" data-proposal-time="'+item.id+'" disabled required></label><p class="muted">'+esc(p.message||((p.schedules||[]).length?"A consulta precisa acontecer depois do prazo de resposta.":"Não há períodos futuros disponíveis para proposta neste momento."))+'</p><div class="staff-person-actions"><button class="button button-primary" type="button" data-send-service-proposal="'+item.id+'" '+(!(p.schedules||[]).length?"disabled":"")+'>Enviar proposta ao cidadão</button></div>':'';
+   const updateForm=!locked&&!proposalSent?'<label>Orientação adicional (opcional)<textarea rows="2" maxlength="1000" data-request-orientation="'+item.id+'" placeholder="Orientação ou encaminhamento">'+esc(item.orientation||"")+'</textarea></label><label>Andamento<select data-request-status="'+item.id+'">'+["IN_REVIEW","REFERRED","RESOLVED","CLOSED"].map(status=>'<option value="'+status+'" '+(item.status===status?"selected":"")+'>'+requestStatuses[status]+'</option>').join("")+'</select></label><div class="staff-person-actions"><button class="button button-outline" type="button" data-save-service-request="'+item.id+'">Salvar andamento</button></div>':'';
+   return '<article class="appointment-row reception-request-item" data-request-id="'+item.id+'"><div class="reception-queue-person"><b>'+esc(item.patient.name)+'</b><span class="reception-status">'+esc(requestStatuses[item.status]||item.status)+'</span></div><p><b>'+esc(requestCategories[item.category]||item.category)+'</b> · '+new Date(item.createdAt).toLocaleString("pt-BR")+'</p><p>'+esc(item.description)+'</p>'+proposalDetails+(item.orientation?'<div class="location-note"><b>Orientação registrada</b><p>'+esc(item.orientation)+'</p></div>':'')+proposalForm+updateForm+'</article>';
+  }).join(""):'<p class="muted">Não há solicitações para esta unidade.</p>';
+  $("#reception-appointments").innerHTML=a.appointments.length?a.appointments.map(x=>{
+   const canMarkNoShow=new Date(x.startsAt).getTime()<=Date.now();
+   return '<article class="appointment-row"><b>'+esc(x.patient.name)+'</b><p>'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(x.doctor)+'</p><p>CPF: '+esc(x.patient.cpf)+' · Cartão SUS: '+esc(x.patient.susCard||"Não informado")+'</p><div class="staff-person-actions"><button class="button button-primary" type="button" data-reception-checkin="'+x.id+'">Confirmar chegada</button>'+(canMarkNoShow?'<button class="button button-outline" type="button" data-reception-no-show="'+x.id+'">Registrar não comparecimento</button>':'')+'</div></article>';
+  }).join(""):'<p class="muted">Não há agendamentos pendentes de chegada hoje.</p>';
+  const items=q.queue||[];
+  const completed=items.filter(x=>x.appointmentStatus==="COMPLETED"||x.status==="ATTENDED");
+  const called=items.filter(x=>x.status==="CALLED"&&x.appointmentStatus!=="COMPLETED");
+  const waiting=items.filter(x=>x.status!=="CALLED"&&x.status!=="ATTENDED"&&x.appointmentStatus!=="COMPLETED");
+  const noShows=q.noShows||[];
+  $("#reception-summary").innerHTML=[
+   ["Aguardando",waiting.length,"waiting"],
+   ["Chamados",called.length,"called"],
+   ["Atendidos",completed.length,"completed"],
+   ["Não compareceram",noShows.length,"no-show"]
+  ].map(([label,count,kind])=>'<div class="reception-stat reception-stat-'+kind+'"><span>'+label+'</span><strong>'+count+'</strong></div>').join("");
+  const renderQueueItem=x=>{
+   const isDone=x.appointmentStatus==="COMPLETED"||x.status==="ATTENDED";
+   const isCalled=x.status==="CALLED";
+   const status=isDone?"Atendido":isCalled?"Chamado":"Aguardando";
+   return '<article class="appointment-row reception-queue-item"><div class="reception-queue-person"><b>Senha '+String(x.queueNumber).padStart(3,"0")+' · '+esc(x.patient.name)+'</b><span class="reception-status reception-status-'+(isDone?"completed":isCalled?"called":"waiting")+'">'+status+'</span></div><p>'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(x.doctor)+'</p>'+(isDone?'':'<div class="staff-person-actions"><button class="button button-outline" type="button" data-reception-status="'+x.id+'" data-status="'+(isCalled?"WAITING":"CALLED")+'">'+(isCalled?"Voltar para fila":"Chamar paciente")+'</button>'+(isCalled?'<button class="button button-primary" type="button" data-reception-complete="'+x.id+'">Finalizar atendimento</button>':'')+'</div>')+'</article>';
+  };
+  const renderGroup=(title,list,empty)=>'<section class="reception-queue-group"><div class="reception-group-heading"><h4>'+title+'</h4><span>'+list.length+'</span></div><div class="staff-list">'+(list.length?list.map(renderQueueItem).join(""):'<p class="muted reception-empty">'+empty+'</p>')+'</div></section>';
+  $("#reception-queue").innerHTML=
+   renderGroup("Aguardando chamada",waiting,"Nenhum paciente aguardando.")+
+   renderGroup("Em atendimento / chamados",called,"Nenhum paciente chamado no momento.")+
+   renderGroup("Atendimentos finalizados",completed,"Nenhum atendimento finalizado hoje.")+
+   (noShows.length?'<section class="reception-queue-group"><div class="reception-group-heading"><h4>Não comparecimentos</h4><span>'+noShows.length+'</span></div><div class="staff-list">'+noShows.map(x=>'<article class="appointment-row reception-queue-item"><div class="reception-queue-person"><b>'+esc(x.patient.name)+'</b><span class="reception-status reception-status-no-show">Não compareceu</span></div><p>'+new Date(x.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(x.doctor)+'</p></article>').join("")+'</div></section>':'');
+  $("#reception-message").textContent="Atendimento atualizado.";
+ }catch(e){$("#reception-message").textContent=e.message}
+}
+
+let selectedWalkInPatientId="";
+let selectedWalkInServiceType="CONSULTATION";
+let walkInSearchResults=[];
+const walkInStatusLabels={WAITING:"Aguardando recepção",TRIAGE_PENDING:"Aguardando triagem",TRIAGE_IN_PROGRESS:"Em triagem",RETURNED_TO_RECEPTION:"Retornou à recepção",WAITING_FOR_SERVICE:"Aguardando atendimento",IN_SERVICE:"Em atendimento"};
+function walkInUnitId(){return $("#reception-unit")?.value||""}
+async function loadWalkInQueues(){
+ const unitId=walkInUnitId(),list=$("#walkin-encounter-queue");
+ if(!list)return;
+ if(!unitId){list.innerHTML='<p class="muted">Selecione uma unidade para consultar.</p>';return}
+ list.innerHTML='<p class="muted">Atualizando fila presencial...</p>';
+ try{
+  const params=new URLSearchParams({unitId,serviceType:selectedWalkInServiceType});
+  const {encounters}=await api("/api/reception/encounters?"+params.toString());
+  list.innerHTML=encounters.length?encounters.map((item,index)=>{
+   const patient=item.patientRecord||{};
+   const last4=patient.cpfLast4?"CPF final "+esc(patient.cpfLast4):patient.susLast4?"Cartão SUS final "+esc(patient.susLast4):"Identificação conferida";
+   return '<article class="appointment-row reception-walkin-item"><div class="reception-queue-person"><b>'+(index+1)+'. '+esc(patient.name||"Cidadão")+'</b><span class="reception-status">'+esc(walkInStatusLabels[item.status]||item.status)+'</span></div><p>'+new Date(item.arrivalAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+last4+'</p><p><b>Motivo:</b> '+esc(item.reason)+'</p><p class="muted">Triagem: '+(item.triageDecision==="PENDING"?"A definir":esc(item.triageDecision))+'</p></article>';
+  }).join(""):'<p class="muted">Não há pessoas nesta fila no momento.</p>';
+ }catch(error){list.innerHTML='<p class="form-error">'+esc(error.message)+'</p>'}
+}
+function clearWalkInSelection(){
+ selectedWalkInPatientId="";
+ walkInSearchResults=[];
+ $("#walkin-search-results").innerHTML="";
+ $("#walkin-patient-found").hidden=true;
+ $("#walkin-new-patient-form").hidden=true;
+ $("#walkin-encounter-form").hidden=true;
+}
+function selectWalkInPatient(record){
+ selectedWalkInPatientId=record.id;
+ const reference=record.referenceHealthUnit
+  ?esc(record.referenceHealthUnit.name)+" · "+esc(record.referenceHealthUnit.municipality)
+  :"Unidade de referência pendente de regularização.";
+ const identifiers=[
+  record.cpfLast4?"CPF final "+esc(record.cpfLast4):"",
+  record.susLast4?"Cartão SUS final "+esc(record.susLast4):""
+ ].filter(Boolean).join(" · ");
+ const birth=record.birthDate?" · Nascimento: "+new Date(record.birthDate).toLocaleDateString("pt-BR",{timeZone:"UTC"}):"";
+ const address=[record.addressLine,record.addressNumber,record.neighborhood,record.municipality,record.postalCode].filter(Boolean).join(", ");
+ const addressStatus=record.addressStatus==="PENDING_REVIEW"?"Endereço pendente de revisão":"Endereço confirmado";
+ $("#walkin-patient-found").innerHTML="<b>"+esc(record.name)+"</b><p>"+(identifiers||"Documentos não informados")+birth+"</p>"+(record.phone?"<p>Telefone: "+esc(record.phone)+"</p>":"")+(address?"<p>Endereço: "+esc(address)+" · "+addressStatus+"</p>":"<p>"+addressStatus+"</p>")+"<p><b>Unidade de referência:</b> "+reference+"</p><p>Confirme presencialmente a identidade antes de continuar.</p>";
+ $("#walkin-patient-found").hidden=false;
+ $("#walkin-search-results").innerHTML="";
+ $("#walkin-encounter-form").hidden=false;
+}
+$("#walkin-search-results")?.addEventListener("click",event=>{
+ const button=event.target.closest("[data-walkin-result]");
+ if(!button)return;
+ const record=walkInSearchResults[Number(button.dataset.walkinResult)];
+ if(record)selectWalkInPatient(record);
+});
+$("#walkin-lookup")?.addEventListener("click",async()=>{
+ const unitId=walkInUnitId(),raw=$("#walkin-identifier").value.trim(),digits=raw.replace(/\D/g,"");
+ clearWalkInSelection();
+ $("#walkin-lookup-message").textContent="";
+ if(!unitId){$("#walkin-lookup-message").textContent="Selecione primeiro a unidade de atendimento.";return}
+ const documentOnly=/^[\d.\-/\s]+$/.test(raw);
+ const isDocument=digits.length===11||digits.length===15;
+ if(documentOnly&&!isDocument){$("#walkin-lookup-message").textContent="Confira o documento: CPF deve ter 11 números e Cartão SUS, 15.";return}
+ if(!isDocument&&raw.length<3){$("#walkin-lookup-message").textContent="Digite pelo menos 3 letras do nome ou informe um documento completo.";return}
+ const restore=(()=>{const b=$("#walkin-lookup"),t=b.textContent;b.disabled=true;b.textContent="Localizando...";return()=>{b.disabled=false;b.textContent=t}})();
+ try{
+  const params=new URLSearchParams({unitId,q:isDocument?digits:raw});
+  const result=await api("/api/reception/patient-records/lookup?"+params.toString());
+  const records=result.patients|| (result.patient?[result.patient]:[]);
+  if(records.length){
+   walkInSearchResults=records;
+   if(isDocument&&records.length===1)selectWalkInPatient(records[0]);
+   else{
+    $("#walkin-search-results").innerHTML=records.map((record,index)=>{
+     const reference=record.referenceHealthUnit
+      ?esc(record.referenceHealthUnit.name)+" · "+esc(record.referenceHealthUnit.municipality)
+      :"Unidade de referência pendente";
+     const docs=[record.cpfLast4?"CPF final "+esc(record.cpfLast4):"",record.susLast4?"SUS final "+esc(record.susLast4):""].filter(Boolean).join(" · ");
+     const birth=record.birthDate?" · "+new Date(record.birthDate).toLocaleDateString("pt-BR",{timeZone:"UTC"}):"";
+     return '<article class="appointment-row"><b>'+esc(record.name)+'</b><p>'+(docs||"Documento não informado")+birth+'</p><p>Unidade de referência: '+reference+'</p><button class="button button-outline" type="button" data-walkin-result="'+index+'">Selecionar este cidadão</button></article>';
+    }).join("");
+    $("#walkin-lookup-message").textContent=records.length===20?"Exibindo até 20 resultados. Refine a pesquisa para localizar a pessoa correta.":result.message;
+   }
+  }else if(isDocument){
+   $("#walkin-lookup-message").textContent="Cadastro não localizado. Se os documentos foram conferidos, preencha os dados básicos para criar a ficha.";
+   $("#walkin-new-patient-form").hidden=false;
+  }else{
+   $("#walkin-lookup-message").textContent="Nenhum cidadão localizado por esse nome. Para criar uma ficha, pesquise pelo CPF ou Cartão SUS apresentado.";
+  }
+ }catch(error){$("#walkin-lookup-message").textContent=error.message}
+ finally{restore()}
+});
+$("#walkin-new-patient-form")?.addEventListener("submit",async event=>{
+ event.preventDefault();
+ const unitId=walkInUnitId(),digits=$("#walkin-identifier").value.replace(/\D/g,"");
+ const body={unitId,name:$("#walkin-name").value.trim(),...(digits.length===11?{cpf:digits}:{susCard:digits}),phone:$("#walkin-phone").value||null,birthDate:$("#walkin-birth").value||null,addressLine:$("#walkin-address").value||null,addressNumber:$("#walkin-address-number").value||null,neighborhood:$("#walkin-neighborhood").value||null,municipality:$("#walkin-municipality").value||null,postalCode:$("#walkin-postal").value||null};
+ const button=event.submitter,restore=(()=>{const label=button.textContent;button.disabled=true;button.textContent="Salvando...";return()=>{button.disabled=false;button.textContent=label}})();
+ try{
+  const result=await api("/api/reception/patient-records",{method:"POST",body:JSON.stringify(body)});
+  selectedWalkInPatientId=result.patient.id;
+  $("#walkin-patient-found").innerHTML='<b>'+esc(result.patient.name)+'</b><p>Cadastro criado e selecionado.</p><p><b>Unidade de referência:</b> '+esc(result.patient.referenceHealthUnit?.name||"Unidade não informada")+' · '+esc(result.patient.referenceHealthUnit?.municipality||"")+'</p><p>'+esc(result.message)+'</p>';
+  $("#walkin-patient-found").hidden=false;$("#walkin-new-patient-form").hidden=true;$("#walkin-encounter-form").hidden=false;
+  $("#walkin-lookup-message").textContent="Ficha criada. Agora registre a chegada.";
+ }catch(error){$("#walkin-lookup-message").textContent=error.message}
+ finally{restore()}
+});
+$("#walkin-encounter-form")?.addEventListener("submit",async event=>{
+ event.preventDefault();
+ if(!selectedWalkInPatientId){$("#walkin-lookup-message").textContent="Localize ou cadastre o cidadão antes de registrar a chegada.";return}
+ const button=event.submitter,label=button.textContent;button.disabled=true;button.textContent="Registrando...";
+ try{
+  const result=await api("/api/reception/encounters",{method:"POST",body:JSON.stringify({unitId:walkInUnitId(),patientRecordId:selectedWalkInPatientId,serviceType:$("#walkin-service-type").value,reason:$("#walkin-reason").value.trim()})});
+  $("#walkin-lookup-message").textContent=result.message;
+  $("#walkin-identifier").value="";$("#walkin-new-patient-form").reset();$("#walkin-encounter-form").reset();clearWalkInSelection();
+  await loadWalkInQueues();
+ }catch(error){$("#walkin-lookup-message").textContent=error.message}
+ finally{button.disabled=false;button.textContent=label}
+});
+document.querySelectorAll("[data-walkin-filter]").forEach(button=>button.addEventListener("click",async()=>{
+ selectedWalkInServiceType=button.dataset.walkinFilter;
+ document.querySelectorAll("[data-walkin-filter]").forEach(item=>item.classList.toggle("active",item===button));
+ await loadWalkInQueues();
+}));
+$("#reception-unit")?.addEventListener("change",()=>{clearWalkInSelection();loadWalkInQueues()});
+$("#reception-refresh")?.addEventListener("click",()=>loadWalkInQueues());
+
 async function init(){try{const d=await api("/api/auth/me");currentUser=d.user;setAppLoadingRole(currentUser.role);if(currentUser.role==="PATIENT"){location.replace("/");return}$("#staff-identity").textContent=currentUser.name+" · "+currentUser.role;$("#staff-title").textContent="Olá, "+currentUser.name.split(" ")[0];$("#staff-description").textContent="Gerencie as tarefas autorizadas para seu perfil.";
 if(currentUser.role==="DOCTOR"){$("#doctor-area").hidden=false;await loadDoctorAppointments()}
 if(currentUser.role==="ADMIN"){
@@ -179,9 +359,33 @@ $("#unit-form-cancel").onclick=()=>{$("#unit-form").reset();if(unitMarker&&unitM
 $("#unit-form").onsubmit=async e=>{e.preventDefault();$("#unit-message").textContent="";try{const editId=e.target.dataset.editId,body={name:$("#unit-name").value,address:$("#unit-address").value,phone:$("#unit-phone").value,municipality:$("#unit-municipality").value,coverageArea:$("#unit-coverage").value,latitude:$("#unit-latitude").value===""?null:Number($("#unit-latitude").value),longitude:$("#unit-longitude").value===""?null:Number($("#unit-longitude").value)};const d=await api(editId?"/api/admin/units/"+editId:"/api/admin/units",{method:editId?"PATCH":"POST",body:JSON.stringify(body)});$("#unit-message").textContent=editId?"Unidade atualizada.":d.message;$("#unit-map-status").textContent="Unidade salva. Para cadastrar outra, informe o endereço e localize no mapa.";if(unitMarker&&unitMap){unitMap.removeLayer(unitMarker);unitMarker=null;}e.target.reset();delete e.target.dataset.editId;$("#unit-form-submit").textContent="Cadastrar unidade";$("#unit-form-cancel").hidden=true;await loadUnits()}catch(x){$("#unit-message").textContent=x.message}};
 $("#unit-staff-assignment-form").onsubmit=async e=>{e.preventDefault();try{const unitId=$("#assignment-unit").value,userId=$("#assignment-staff").value;const d=await api("/api/admin/units/"+unitId+"/staff",{method:"POST",body:JSON.stringify({userId})});$("#unit-staff-assignment-message").textContent=d.message;await Promise.all([loadUnits(),loadStaff()])}catch(x){$("#unit-staff-assignment-message").textContent=x.message}};
 $("#unit-list").addEventListener("click",async e=>{const b=e.target.closest("[data-unassign-staff]");if(!b)return;try{await api("/api/admin/units/"+b.dataset.unassignStaff+"/staff/"+b.dataset.unassignUser,{method:"DELETE"});await loadUnits()}catch(x){toast(x.message)}});
+$("#reception-service-requests").addEventListener("change",e=>{
+ const select=e.target.closest("[data-proposal-period]");if(!select)return;
+ const card=select.closest("[data-request-id]"),time=card?.querySelector("[data-proposal-time]"),option=select.selectedOptions?.[0];
+ if(!time)return;
+ time.disabled=!option?.value;time.value="";time.min=option?.dataset.start||"";time.max=option?.dataset.end||"";
+});
+$("#reception-service-requests").addEventListener("click",async e=>{
+ const proposal=e.target.closest("[data-send-service-proposal]");
+ const save=e.target.closest("[data-save-service-request]");
+ if(proposal){
+  const id=proposal.dataset.sendServiceProposal,card=proposal.closest("[data-request-id]"),periodSelect=card?.querySelector("[data-proposal-period]"),periodId=periodSelect?.value,time=card?.querySelector("[data-proposal-time]")?.value,selected=periodSelect?.selectedOptions?.[0],date=selected?.dataset.date,orientation=card?.querySelector("[data-request-orientation]")?.value||"";
+  if(!periodId||!time||!date){toast("Selecione o período e o horário da consulta.");return}
+  proposal.disabled=true;
+  try{const d=await api("/api/reception/service-requests/"+encodeURIComponent(id)+"/proposal",{method:"PATCH",body:JSON.stringify({periodScheduleId:periodId,proposedStartsAt:date+"T"+time+":00-03:00",orientation})});toast(d.message);await loadReceptionData()}
+  catch(error){toast(error.message);proposal.disabled=false}
+ }
+ if(save){
+  const id=save.dataset.saveServiceRequest,card=save.closest("[data-request-id]"),status=card?.querySelector("[data-request-status]")?.value,orientation=card?.querySelector("[data-request-orientation]")?.value||"";
+  if(!status)return;
+  save.disabled=true;
+  try{const d=await api("/api/reception/service-requests/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({status,orientation})});toast(d.message);await loadReceptionData()}
+  catch(error){toast(error.message);save.disabled=false}
+ }
+});
 $("#reception-unit").addEventListener("change",loadReceptionData);$("#reception-refresh").addEventListener("click",loadReceptionData);
-$("#reception-appointments").addEventListener("click",async e=>{const b=e.target.closest("[data-reception-checkin]");if(!b)return;try{const d=await api("/api/reception/check-in",{method:"POST",body:JSON.stringify({appointmentId:b.dataset.receptionCheckin,unitId:$("#reception-unit").value})});$("#reception-message").textContent=d.message;await loadReceptionData()}catch(x){$("#reception-message").textContent=x.message}});
-$("#reception-queue").addEventListener("click",async e=>{const b=e.target.closest("[data-reception-status]");if(!b)return;try{const d=await api("/api/reception/check-ins/"+b.dataset.receptionStatus+"/status",{method:"PATCH",body:JSON.stringify({status:b.dataset.status})});$("#reception-message").textContent=d.message;await loadReceptionData()}catch(x){$("#reception-message").textContent=x.message}});
+$("#reception-appointments").addEventListener("click",async e=>{const checkIn=e.target.closest("[data-reception-checkin]"),noShow=e.target.closest("[data-reception-no-show]");if(!checkIn&&!noShow)return;try{const unitId=$("#reception-unit").value;const d=checkIn?await api("/api/reception/check-in",{method:"POST",body:JSON.stringify({appointmentId:checkIn.dataset.receptionCheckin,unitId})}):await api("/api/reception/appointments/"+noShow.dataset.receptionNoShow+"/no-show",{method:"PATCH",body:JSON.stringify({unitId})});$("#reception-message").textContent=d.message;await loadReceptionData()}catch(x){$("#reception-message").textContent=x.message}});
+$("#reception-queue").addEventListener("click",async e=>{const statusButton=e.target.closest("[data-reception-status]"),completeButton=e.target.closest("[data-reception-complete]");if(!statusButton&&!completeButton)return;try{const d=completeButton?await api("/api/reception/check-ins/"+completeButton.dataset.receptionComplete+"/complete",{method:"PATCH"}):await api("/api/reception/check-ins/"+statusButton.dataset.receptionStatus+"/status",{method:"PATCH",body:JSON.stringify({status:statusButton.dataset.status})});$("#reception-message").textContent=d.message;await loadReceptionData()}catch(x){$("#reception-message").textContent=x.message}});
 $("#staff-form").onsubmit=async e=>{e.preventDefault();$("#staff-error").textContent="";try{const password=$("#new-password").value,confirmation=$("#new-password-confirm").value;if(password!==confirmation)throw Error("As senhas não coincidem. Confira os dois campos.");const role=$("#new-role").value,specialties=$("#new-specialties").value.split(",").map(x=>x.trim()).filter(Boolean),unitId=$("#new-unit").value;if(role==="RECEPTIONIST"&&!unitId)throw Error("Selecione a unidade onde o recepcionista vai trabalhar.");const d=await api("/api/admin/staff",{method:"POST",body:JSON.stringify({name:$("#new-name").value,email:$("#new-email").value,cpf:$("#new-cpf").value,phone:$("#new-phone").value,password,role,specialties,unitId:role==="RECEPTIONIST"?unitId:undefined})});toast(d.message);e.target.reset();$("#new-role").dispatchEvent(new Event("change"));await Promise.all([loadStaff(),loadDoctors(),loadUnits()])}catch(x){$("#staff-error").textContent=x.message}};
 $("#setup-2fa").onclick=async()=>{try{const id=$("#staff-select").value;if(!id)throw Error("Selecione um profissional.");const d=await api("/api/admin/staff/"+id+"/2fa/setup",{method:"POST"});pending2faId=id;$("#twofa-key").hidden=false;$("#twofa-key").textContent="Chave de configuração: "+d.manualKey+" · Entregue ao profissional por canal seguro.";$("#confirm-2fa").hidden=false;$("#twofa-message").textContent=d.instructions}catch(x){$("#twofa-message").textContent=x.message}};
 $("#confirm-2fa").onsubmit=async e=>{e.preventDefault();try{await api("/api/admin/staff/"+pending2faId+"/2fa/confirm",{method:"POST",body:JSON.stringify({otp:$("#twofa-code").value})});$("#twofa-message").textContent="2FA ativado com sucesso. Atualizando sua sessão...";$("#confirm-2fa").hidden=true;$("#twofa-key").hidden=true;setTimeout(()=>location.reload(),900)}catch(x){$("#twofa-message").textContent=x.message}};

@@ -1884,3 +1884,69 @@ body.is-admin-layout .admin-user-logout:hover {
 @media(prefers-reduced-motion:reduce) {
   .staff-portal .admin-sidebar-nav a, .staff-portal .button { transition:none!important; }
 }
+
+/* Organização operacional da fila da recepção */
+.reception-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0 22px}
+.reception-stat{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:76px;padding:14px 16px;border:1px solid #dcebed;border-radius:13px;background:#fff}
+.reception-stat span{color:#55717e;font-size:13px;font-weight:700}
+.reception-stat strong{color:#183b4e;font-size:25px;line-height:1;font-variant-numeric:tabular-nums}
+.reception-stat-waiting{border-left:4px solid #d69b38}
+.reception-stat-called{border-left:4px solid #369bd0}
+.reception-stat-completed{border-left:4px solid #26966e}
+.reception-stat-no-show{border-left:4px solid #a66b76}
+.reception-queue-board{display:grid;gap:18px}
+.reception-queue-group{min-width:0}
+.reception-group-heading{display:flex;align-items:center;gap:10px;margin:0 0 8px}
+.reception-group-heading h4{margin:0;color:#244b5b;font-size:15px}
+.reception-group-heading>span{display:inline-grid;place-items:center;min-width:25px;height:25px;padding:0 7px;border-radius:20px;background:#edf4f6;color:#355a68;font-size:12px;font-weight:800}
+.reception-queue-item{margin:0!important}
+.reception-queue-person{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.reception-queue-person>b{min-width:0}
+.reception-status{display:inline-flex;align-items:center;flex:none;padding:4px 9px;border-radius:20px;font-size:11px;font-weight:800}
+.reception-status-waiting{background:#fff4df;color:#8b5d13}
+.reception-status-called{background:#e8f5fc;color:#176b96}
+.reception-status-completed{background:#e8f6ef;color:#176b4b}
+.reception-empty{margin:0;padding:12px 14px;border:1px dashed #d7e4e8;border-radius:10px;font-size:13px}
+@media(max-width:760px){.reception-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.reception-stat{min-height:68px;padding:11px 12px}.reception-stat span{font-size:12px}.reception-stat strong{font-size:22px}.reception-queue-person{align-items:flex-start;flex-direction:column;gap:6px}}
+@media(prefers-reduced-motion:reduce){.reception-stat{transition:none}}
+
+.reception-status-no-show{background:#f8ecee;color:#8c4654}
+
+
+/* Campo de descrição da solicitação: altura estável, com rolagem interna. */
+#citizen-request-description{display:block;width:100%;height:132px;min-height:132px;max-height:132px;resize:none;overflow-y:auto;line-height:1.5;border:1px solid #b9cacc;border-radius:8px;padding:11px 12px;font:inherit;color:var(--ink);background:#fff;}
+#citizen-request-description:focus{outline:3px solid #f2bd55;outline-offset:2px;}
+
+
+/* Acompanhamento em posição de destaque, com composição própria no mobile. */
+@media (min-width: 761px) {
+  .hero-actions { align-items: center; }
+  .hero-actions #track-requests-open { min-width: 220px; }
+  .service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .hero-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 11px;
+  }
+  .hero-actions #request-open,
+  .hero-actions #track-requests-open {
+    width: 100%;
+    justify-content: center;
+    flex: 0 0 auto;
+  }
+}
+
+/* Fluxo de chegada presencial e filas por tipo de serviço */
+.reception-walkin-panel{margin:18px 0 26px;padding:22px;border:1px solid #dce9e7;border-radius:16px;background:#fff}
+.reception-walkin-panel h3,.reception-walkin-queues h3{margin-top:0}
+.walkin-search-action{display:flex;align-items:end}
+.walkin-search-action .button{width:100%}
+.walkin-reason-field{grid-column:1/-1}
+.reception-walkin-queues{margin:24px 0}
+.reception-queue-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.reception-queue-tabs .active{background:#e5f4f2;border-color:#087f8c;color:#066f79}
+.reception-walkin-item{margin:10px 0}
+@media(max-width:640px){.reception-walkin-panel{padding:17px}.walkin-search-action{align-items:stretch}.reception-queue-tabs .button{flex:1;min-width:90px}}
