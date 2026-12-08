@@ -179,7 +179,9 @@ function selectWalkInPatient(record){
   record.susLast4?"Cartão SUS final "+esc(record.susLast4):""
  ].filter(Boolean).join(" · ");
  const birth=record.birthDate?" · Nascimento: "+new Date(record.birthDate).toLocaleDateString("pt-BR",{timeZone:"UTC"}):"";
- $("#walkin-patient-found").innerHTML="<b>"+esc(record.name)+"</b><p>"+(identifiers||"Documentos não informados")+birth+"</p><p><b>Unidade de referência:</b> "+reference+"</p><p>Confirme presencialmente a identidade antes de continuar.</p>";
+ const address=[record.addressLine,record.addressNumber,record.neighborhood,record.municipality,record.postalCode].filter(Boolean).join(", ");
+ const addressStatus=record.addressStatus==="PENDING_REVIEW"?"Endereço pendente de revisão":"Endereço confirmado";
+ $("#walkin-patient-found").innerHTML="<b>"+esc(record.name)+"</b><p>"+(identifiers||"Documentos não informados")+birth+"</p>"+(record.phone?"<p>Telefone: "+esc(record.phone)+"</p>":"")+(address?"<p>Endereço: "+esc(address)+" · "+addressStatus+"</p>":"<p>"+addressStatus+"</p>")+"<p><b>Unidade de referência:</b> "+reference+"</p><p>Confirme presencialmente a identidade antes de continuar.</p>";
  $("#walkin-patient-found").hidden=false;
  $("#walkin-search-results").innerHTML="";
  $("#walkin-encounter-form").hidden=false;
