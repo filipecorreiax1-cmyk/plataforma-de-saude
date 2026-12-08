@@ -625,11 +625,11 @@ const patientRecordView=record=>({
  addressStatus:record.addressStatus
 });
 const patientIdentityInput=z.object({
- cpf:z.string().optional().transform(v=>v?String(v).replace(/\\D/g,""):undefined),
- susCard:z.string().optional().transform(v=>v?String(v).replace(/\\D/g,""):undefined)
+ cpf:z.string().optional().transform(v=>v?String(v).replace(/\D/g,""):undefined),
+ susCard:z.string().optional().transform(v=>v?String(v).replace(/\D/g,""):undefined)
 }).refine(v=>Boolean(v.cpf||v.susCard),"Informe CPF ou Cartão SUS.")
  .refine(v=>!v.cpf||cpfOk(v.cpf),"CPF inválido.")
- .refine(v=>!v.susCard||/^\\d{15}$/.test(v.susCard),"Cartão SUS deve conter 15 dígitos.");
+ .refine(v=>!v.susCard||/^\d{15}$/.test(v.susCard),"Cartão SUS deve conter 15 dígitos.");
 const patientRecordLookupSelect={
  id:true,name:true,cpfLast4:true,susLast4:true,phone:true,birthDate:true,
  addressLine:true,addressNumber:true,addressComplement:true,neighborhood:true,
@@ -645,10 +645,10 @@ app.get("/api/reception/patient-records/lookup",auth(),roles("RECEPTIONIST","ADM
   const raw=String(req.query.q||"").trim();
   const legacyCpf=req.query.cpf,legacySus=req.query.susCard;
   let records=[];
-  if(legacyCpf||legacySus||/^\\d+$/.test(raw)){
+  if(legacyCpf||legacySus||/^\d+$/.test(raw)){
    const identifier=patientIdentityInput.parse({
-    cpf:legacyCpf||(raw.replace(/\\D/g,"").length===11?raw:undefined),
-    susCard:legacySus||(raw.replace(/\\D/g,"").length===15?raw:undefined)
+    cpf:legacyCpf||(raw.replace(/\D/g,"").length===11?raw:undefined),
+    susCard:legacySus||(raw.replace(/\D/g,"").length===15?raw:undefined)
    });
    const where=identifier.cpf
     ?{cpfLookupHash:hashPatientIdentifier("CPF",identifier.cpf)}
@@ -680,19 +680,19 @@ app.post("/api/reception/patient-records",auth(),roles("RECEPTIONIST","ADMIN"),a
   const d=z.object({
    unitId:z.string().uuid(),
    name:z.string().trim().min(3).max(120),
-   cpf:z.string().optional().transform(v=>v?String(v).replace(/\\D/g,""):undefined),
-   susCard:z.string().optional().transform(v=>v?String(v).replace(/\\D/g,""):undefined),
+   cpf:z.string().optional().transform(v=>v?String(v).replace(/\D/g,""):undefined),
+   susCard:z.string().optional().transform(v=>v?String(v).replace(/\D/g,""):undefined),
    phone:z.string().trim().min(8).max(20).optional().nullable(),
-   birthDate:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional().nullable(),
+   birthDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
    addressLine:z.string().trim().max(160).optional().nullable(),
    addressNumber:z.string().trim().max(30).optional().nullable(),
    addressComplement:z.string().trim().max(100).optional().nullable(),
    neighborhood:z.string().trim().max(100).optional().nullable(),
    municipality:z.string().trim().max(100).optional().nullable(),
-   postalCode:z.string().transform(v=>v?String(v).replace(/\\D/g,""):undefined).optional().nullable()
+   postalCode:z.string().transform(v=>v?String(v).replace(/\D/g,""):undefined).optional().nullable()
   }).refine(v=>Boolean(v.cpf||v.susCard),"Informe CPF ou Cartão SUS.")
     .refine(v=>!v.cpf||cpfOk(v.cpf),"CPF inválido.")
-    .refine(v=>!v.susCard||/^\\d{15}$/.test(v.susCard),"Cartão SUS deve conter 15 dígitos.")
+    .refine(v=>!v.susCard||/^\d{15}$/.test(v.susCard),"Cartão SUS deve conter 15 dígitos.")
     .refine(v=>!v.postalCode||v.postalCode.length===8,"CEP deve conter 8 dígitos.")
     .parse(req.body);
   if(!await receptionUnitAccess(req.user,d.unitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
