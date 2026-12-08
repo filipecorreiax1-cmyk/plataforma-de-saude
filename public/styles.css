@@ -1951,3 +1951,15 @@ body.is-admin-layout .admin-user-logout:hover {
 .reception-queue-tabs .active{background:#e5f4f2;border-color:#087f8c;color:#066f79}
 .reception-walkin-item{margin:10px 0}
 @media(max-width:640px){.reception-walkin-panel{padding:17px}.walkin-search-action{align-items:stretch}.reception-queue-tabs .button{flex:1;min-width:90px}}
+
+
+/* Painel de triagem presencial da enfermagem */
+.nurse-triage-panel{margin:18px 0 26px;padding:22px;border:1px solid #dce9e7;border-radius:16px;background:#fff}
+.nurse-triage-panel h2{margin-top:0}
+.nurse-triage-toolbar{align-items:end;margin:16px 0 20px}
+.nurse-triage-item{margin:12px 0;padding:18px;border:1px solid #e0e9e8;border-radius:13px;background:#fff}
+.nurse-triage-form{display:grid;gap:14px;margin-top:18px;padding-top:16px;border-top:1px solid #e4eceb}
+.nurse-triage-form h4{margin:0}
+.nurse-triage-form textarea{width:100%;min-height:76px;resize:vertical}
+.nurse-triage-form .form-grid{gap:12px}
+@media(max-width:640px){.nurse-triage-panel{padding:16px}.nurse-triage-toolbar .walkin-search-action{align-items:stretch}}
