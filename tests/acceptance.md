@@ -151,6 +151,9 @@ Executar somente na prévia com banco isolado e cidadãos fictícios.
 - [ ] Criar família exige domicílio ativo da própria microárea.
 - [ ] Pesquisar cidadão retorna apenas identificação administrativa mínima, com CPF/CNS mascarados e sem prontuário ou contato privado.
 - [ ] Busca por nome parcial retorna somente cidadãos já vinculados a domicílios da microárea ativa.
+- [ ] Busca parcial só moradores vinculados à microárea atual.
+- [ ] Cidadão já vinculado a domicílio/família da microárea continua aparecendo na busca local mesmo que o campo município do cadastro esteja vazio; o vínculo territorial é a referência para a busca local.
+- [ ] Busca exata de cidadão fora da microárea exige município compatível com a unidade do ACS; se o município da unidade estiver vazio, a API bloqueia a pesquisa externa e informa a necessidade de correção cadastral.
 - [ ] Para localizar cadastro fora da microárea, exigir nome completo exato ou CPF/CNS completo; nunca retornar listagem municipal por nome parcial.
 - [ ] Resultados externos exibem apenas identificação administrativa mínima e indicam “Cadastro de outra área do município”, sem expor unidade específica.
 - [ ] Tentativa de pesquisar cidadãos de outro município não retorna registros.
