@@ -167,7 +167,11 @@ async function loadWalkInQueues(){
   list.innerHTML=encounters.length?encounters.map((item,index)=>{
    const patient=item.patientRecord||{};
    const last4=patient.cpfLast4?"CPF final "+esc(patient.cpfLast4):patient.susLast4?"Cartão SUS final "+esc(patient.susLast4):"Identificação conferida";
-   return '<article class="appointment-row reception-walkin-item"><div class="reception-queue-person"><b>'+(index+1)+'. '+esc(patient.name||"Cidadão")+'</b><span class="reception-status">'+esc(walkInStatusLabels[item.status]||item.status)+'</span></div><p>'+new Date(item.arrivalAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+last4+'</p><p><b>Motivo:</b> '+esc(item.reason)+'</p><p class="muted">Triagem: '+(item.triageDecision==="PENDING"?"A definir":esc(item.triageDecision))+'</p></article>';
+   const decision=item.triageDecision==="REQUIRED"?"Indicada":item.triageDecision==="WAIVED"?"Dispensada":"A definir";
+   const actions=item.status==="WAITING"&&item.triageDecision==="PENDING"
+    ?'<div class="staff-person-actions"><button class="button button-primary" type="button" data-triage-decision="REQUIRED" data-encounter-id="'+item.id+'">Encaminhar para triagem</button><button class="button button-outline" type="button" data-triage-decision="WAIVED" data-encounter-id="'+item.id+'">Dispensar triagem</button></div>'
+    :"";
+   return '<article class="appointment-row reception-walkin-item"><div class="reception-queue-person"><b>'+(index+1)+'. '+esc(patient.name||"Cidadão")+'</b><span class="reception-status">'+esc(walkInStatusLabels[item.status]||item.status)+'</span></div><p>'+new Date(item.arrivalAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+last4+'</p><p><b>Motivo:</b> '+esc(item.reason)+'</p><p class="muted">Triagem: '+decision+'</p>'+actions+'</article>';
   }).join(""):'<p class="muted">Não há pessoas nesta fila no momento.</p>';
  }catch(error){list.innerHTML='<p class="form-error">'+esc(error.message)+'</p>'}
 }
@@ -270,9 +274,72 @@ document.querySelectorAll("[data-walkin-filter]").forEach(button=>button.addEven
  document.querySelectorAll("[data-walkin-filter]").forEach(item=>item.classList.toggle("active",item===button));
  await loadWalkInQueues();
 }));
+
+$("#walkin-encounter-queue")?.addEventListener("click",async event=>{
+ const button=event.target.closest("[data-triage-decision]");
+ if(!button)return;
+ const decision=button.dataset.triageDecision;
+ if(decision==="WAIVED"&&!confirm("Confirmar que a triagem não é necessária neste atendimento?"))return;
+ button.disabled=true;
+ try{
+  const result=await api("/api/reception/encounters/"+button.dataset.encounterId+"/triage-decision",{method:"PATCH",body:JSON.stringify({decision})});
+  toast(result.message,"success");
+  await loadWalkInQueues();
+ }catch(error){toast(error.message,"error");button.disabled=false}
+});
 $("#reception-unit")?.addEventListener("change",()=>{clearWalkInSelection();loadWalkInQueues()});
 $("#reception-refresh")?.addEventListener("click",()=>loadWalkInQueues());
 
+
+function nurseUnitId(){return $("#nurse-unit")?.value||""}
+async function loadNurseUnits(){
+ const select=$("#nurse-unit");
+ if(!select)return;
+ const {units}=await api("/api/nurse/units");
+ select.innerHTML='<option value="">Selecione sua unidade</option>'+units.map(unit=>'<option value="'+unit.id+'">'+esc(unit.name)+' · '+esc(unit.municipality)+'</option>').join("");
+ if(units.length===1)select.value=units[0].id;
+ await loadNurseQueue();
+}
+async function loadNurseQueue(){
+ const unitId=nurseUnitId(),list=$("#nurse-queue");
+ if(!list)return;
+ if(!unitId){list.innerHTML='<p class="muted">Selecione uma unidade vinculada para consultar a fila.</p>';return}
+ list.innerHTML='<p class="muted">Carregando fila de triagem...</p>';
+ try{
+  const {encounters}=await api("/api/nurse/encounters?"+new URLSearchParams({unitId}).toString());
+  list.innerHTML=encounters.length?encounters.map(item=>{
+   const patient=item.patientRecord||{},record=item.triageRecords?.[0];
+   const identifiers=[patient.cpfLast4?"CPF final "+esc(patient.cpfLast4):"",patient.susLast4?"SUS final "+esc(patient.susLast4):""].filter(Boolean).join(" · ");
+   const start=item.status==="TRIAGE_PENDING"
+    ?'<div class="staff-person-actions"><button class="button button-primary" type="button" data-nurse-start="'+item.id+'">Iniciar triagem</button></div>'
+    :"";
+   const form=item.status==="TRIAGE_IN_PROGRESS"
+    ?'<form class="nurse-triage-form" data-nurse-triage="'+item.id+'"><h4>Registro da triagem</h4><p class="muted">Motivo informado na recepção: '+esc(item.reason)+'</p><label>Relato/sintomas informados<textarea name="symptoms" rows="3" maxlength="1000" placeholder="Registre o relato do cidadão, sem diagnóstico.">'+esc(record?.symptoms||"")+'</textarea></label><div class="form-grid"><label>Pressão sistólica (mmHg)<input name="systolicBp" type="number" min="50" max="300" step="1"></label><label>Pressão diastólica (mmHg)<input name="diastolicBp" type="number" min="30" max="200" step="1"></label><label>Temperatura (°C)<input name="temperatureC" type="number" min="25" max="45" step="0.1"></label><label>Peso (kg)<input name="weightKg" type="number" min="0.1" max="500" step="0.1"></label><label>Altura (cm)<input name="heightCm" type="number" min="20" max="250" step="0.1"></label></div><label>Observações objetivas<textarea name="notes" rows="3" maxlength="2000" placeholder="Anotações relevantes da avaliação.">'+esc(record?.notes||"")+'</textarea></label><button class="button button-primary" type="submit">Concluir triagem e devolver à recepção</button></form>'
+    :"";
+   return '<article class="appointment-row nurse-triage-item"><div class="reception-queue-person"><b>'+esc(patient.name||"Cidadão")+'</b><span class="reception-status">'+(item.status==="TRIAGE_PENDING"?"Aguardando enfermagem":"Em triagem")+'</span></div><p>'+new Date(item.arrivalAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(item.serviceType==="CONSULTATION"?"Consulta / avaliação":item.serviceType==="VACCINATION"?"Vacinação":"Outro serviço")+(identifiers?" · "+identifiers:"")+'</p><p><b>Motivo da chegada:</b> '+esc(item.reason)+'</p>'+start+form+'</article>';
+  }).join(""):'<p class="muted">Nenhum atendimento aguardando triagem nesta unidade.</p>';
+ }catch(error){list.innerHTML='<p class="form-error">'+esc(error.message)+'</p>'}
+}
+$("#nurse-refresh")?.addEventListener("click",loadNurseQueue);
+$("#nurse-unit")?.addEventListener("change",loadNurseQueue);
+$("#nurse-queue")?.addEventListener("click",async event=>{
+ const button=event.target.closest("[data-nurse-start]");
+ if(!button)return;
+ button.disabled=true;
+ try{const result=await api("/api/nurse/encounters/"+button.dataset.nurseStart+"/start",{method:"POST"});toast(result.message,"success");await loadNurseQueue()}
+ catch(error){toast(error.message,"error");button.disabled=false}
+});
+$("#nurse-queue")?.addEventListener("submit",async event=>{
+ const form=event.target.closest("form[data-nurse-triage]");
+ if(!form)return;
+ event.preventDefault();
+ const value=name=>form.elements[name].value.trim();
+ const numeric=name=>value(name)===""?undefined:Number(value(name));
+ const body={symptoms:value("symptoms"),notes:value("notes"),systolicBp:numeric("systolicBp"),diastolicBp:numeric("diastolicBp"),temperatureC:numeric("temperatureC"),weightKg:numeric("weightKg"),heightCm:numeric("heightCm")};
+ const button=event.submitter;button.disabled=true;button.textContent="Salvando triagem...";
+ try{const result=await api("/api/nurse/encounters/"+form.dataset.nurseTriage+"/triage",{method:"POST",body:JSON.stringify(body)});toast(result.message,"success");await loadNurseQueue()}
+ catch(error){toast(error.message,"error");button.disabled=false;button.textContent="Concluir triagem e devolver à recepção"}
+});
 async function init(){try{const d=await api("/api/auth/me");currentUser=d.user;setAppLoadingRole(currentUser.role);if(currentUser.role==="PATIENT"){location.replace("/");return}$("#staff-identity").textContent=currentUser.name+" · "+currentUser.role;$("#staff-title").textContent="Olá, "+currentUser.name.split(" ")[0];$("#staff-description").textContent="Gerencie as tarefas autorizadas para seu perfil.";
 if(currentUser.role==="DOCTOR"){$("#doctor-area").hidden=false;await loadDoctorAppointments()}
 if(currentUser.role==="ADMIN"){
@@ -285,7 +352,7 @@ if(currentUser.role==="ADMIN"){
   await Promise.all([loadStaff(),loadDoctors(),loadAdminAppointments(),loadUnits(),loadPeriods(),loadCampaigns()]);loadPeriodDoctors();showAdminView("overview");document.body.classList.add("is-admin-layout");setupAdminUserCard();$("#vaccine-area").hidden=false;
  }
 }
-if(currentUser.role==="NURSE"){$("#vaccine-area").hidden=false;$("#admin-view-vaccines").hidden=false;await loadCampaigns()}
+if(currentUser.role==="NURSE"){$("#nurse-area").hidden=false;$("#vaccine-area").hidden=false;$("#admin-view-vaccines").hidden=false;await Promise.all([loadNurseUnits(),loadCampaigns()])}
 if(["RECEPTIONIST","PHARMACIST","COORDINATOR"].includes(currentUser.role)){const area=$("#professional-area");if(area){area.hidden=false;$("#professional-area-title").textContent=({RECEPTIONIST:"Área da recepção",PHARMACIST:"Área da farmácia",COORDINATOR:"Coordenação da unidade"})[currentUser.role];$("#professional-area-description").textContent="Acesso limitado às unidades vinculadas ao seu perfil."}if(currentUser.role==="RECEPTIONIST"){await loadReceptionUnits();$("#reception-tools").hidden=false}}
 if(currentUser.role==="ADMIN"&&currentUser.twoFactorOn)$("#vaccine-area").hidden=false;
 }catch{location.replace("/?login=required")}finally{finishAppLoading()}}
