@@ -143,6 +143,7 @@ async function loadReceptionData(){
 
 let selectedWalkInPatientId="";
 let selectedWalkInServiceType="CONSULTATION";
+let walkInSearchResults=[];
 const walkInStatusLabels={WAITING:"Aguardando recepção",TRIAGE_PENDING:"Aguardando triagem",TRIAGE_IN_PROGRESS:"Em triagem",RETURNED_TO_RECEPTION:"Retornou à recepção",WAITING_FOR_SERVICE:"Aguardando atendimento",IN_SERVICE:"Em atendimento"};
 function walkInUnitId(){return $("#reception-unit")?.value||""}
 async function loadWalkInQueues(){
@@ -162,28 +163,66 @@ async function loadWalkInQueues(){
 }
 function clearWalkInSelection(){
  selectedWalkInPatientId="";
+ walkInSearchResults=[];
+ $("#walkin-search-results").innerHTML="";
  $("#walkin-patient-found").hidden=true;
  $("#walkin-new-patient-form").hidden=true;
  $("#walkin-encounter-form").hidden=true;
 }
+function selectWalkInPatient(record){
+ selectedWalkInPatientId=record.id;
+ const reference=record.referenceHealthUnit
+  ?esc(record.referenceHealthUnit.name)+" · "+esc(record.referenceHealthUnit.municipality)
+  :"Unidade de referência pendente de regularização.";
+ const identifiers=[
+  record.cpfLast4?"CPF final "+esc(record.cpfLast4):"",
+  record.susLast4?"Cartão SUS final "+esc(record.susLast4):""
+ ].filter(Boolean).join(" · ");
+ const birth=record.birthDate?" · Nascimento: "+new Date(record.birthDate).toLocaleDateString("pt-BR",{timeZone:"UTC"}):"";
+ $("#walkin-patient-found").innerHTML="<b>"+esc(record.name)+"</b><p>"+(identifiers||"Documentos não informados")+birth+"</p><p><b>Unidade de referência:</b> "+reference+"</p><p>Confirme presencialmente a identidade antes de continuar.</p>";
+ $("#walkin-patient-found").hidden=false;
+ $("#walkin-search-results").innerHTML="";
+ $("#walkin-encounter-form").hidden=false;
+}
+$("#walkin-search-results")?.addEventListener("click",event=>{
+ const button=event.target.closest("[data-walkin-result]");
+ if(!button)return;
+ const record=walkInSearchResults[Number(button.dataset.walkinResult)];
+ if(record)selectWalkInPatient(record);
+});
 $("#walkin-lookup")?.addEventListener("click",async()=>{
- const unitId=walkInUnitId(),raw=$("#walkin-identifier").value.trim(),digits=raw.replace(/\D/g,"");
+ const unitId=walkInUnitId(),raw=$("#walkin-identifier").value.trim(),digits=raw.replace(/\\D/g,"");
  clearWalkInSelection();
  $("#walkin-lookup-message").textContent="";
  if(!unitId){$("#walkin-lookup-message").textContent="Selecione primeiro a unidade de atendimento.";return}
- if(digits.length!==11&&digits.length!==15){$("#walkin-lookup-message").textContent="Informe um CPF com 11 números ou Cartão SUS com 15 números.";return}
+ const documentOnly=/^[\\d.\\-/\\s]+$/.test(raw);
+ const isDocument=digits.length===11||digits.length===15;
+ if(documentOnly&&!isDocument){$("#walkin-lookup-message").textContent="Confira o documento: CPF deve ter 11 números e Cartão SUS, 15.";return}
+ if(!isDocument&&raw.length<3){$("#walkin-lookup-message").textContent="Digite pelo menos 3 letras do nome ou informe um documento completo.";return}
  const restore=(()=>{const b=$("#walkin-lookup"),t=b.textContent;b.disabled=true;b.textContent="Localizando...";return()=>{b.disabled=false;b.textContent=t}})();
  try{
-  const params=new URLSearchParams({unitId,...(digits.length===11?{cpf:digits}:{susCard:digits})});
+  const params=new URLSearchParams({unitId,q:isDocument?digits:raw});
   const result=await api("/api/reception/patient-records/lookup?"+params.toString());
-  if(result.patient){
-   selectedWalkInPatientId=result.patient.id;
-   $("#walkin-patient-found").innerHTML='<b>'+esc(result.patient.name)+'</b><p>Cadastro localizado. '+(result.patient.cpfLast4?"CPF final "+esc(result.patient.cpfLast4):"")+(result.patient.susLast4?" · Cartão SUS final "+esc(result.patient.susLast4):"")+'</p><p>Confirme presencialmente a identidade antes de continuar.</p>';
-   $("#walkin-patient-found").hidden=false;
-   $("#walkin-encounter-form").hidden=false;
-  }else{
+  const records=result.patients|| (result.patient?[result.patient]:[]);
+  if(records.length){
+   walkInSearchResults=records;
+   if(isDocument&&records.length===1)selectWalkInPatient(records[0]);
+   else{
+    $("#walkin-search-results").innerHTML=records.map((record,index)=>{
+     const reference=record.referenceHealthUnit
+      ?esc(record.referenceHealthUnit.name)+" · "+esc(record.referenceHealthUnit.municipality)
+      :"Unidade de referência pendente";
+     const docs=[record.cpfLast4?"CPF final "+esc(record.cpfLast4):"",record.susLast4?"SUS final "+esc(record.susLast4):""].filter(Boolean).join(" · ");
+     const birth=record.birthDate?" · "+new Date(record.birthDate).toLocaleDateString("pt-BR",{timeZone:"UTC"}):"";
+     return '<article class="appointment-row"><b>'+esc(record.name)+'</b><p>'+(docs||"Documento não informado")+birth+'</p><p>Unidade de referência: '+reference+'</p><button class="button button-outline" type="button" data-walkin-result="'+index+'">Selecionar este cidadão</button></article>';
+    }).join("");
+    $("#walkin-lookup-message").textContent=records.length===20?"Exibindo até 20 resultados. Refine a pesquisa para localizar a pessoa correta.":result.message;
+   }
+  }else if(isDocument){
    $("#walkin-lookup-message").textContent="Cadastro não localizado. Se os documentos foram conferidos, preencha os dados básicos para criar a ficha.";
    $("#walkin-new-patient-form").hidden=false;
+  }else{
+   $("#walkin-lookup-message").textContent="Nenhum cidadão localizado por esse nome. Para criar uma ficha, pesquise pelo CPF ou Cartão SUS apresentado.";
   }
  }catch(error){$("#walkin-lookup-message").textContent=error.message}
  finally{restore()}
@@ -196,7 +235,7 @@ $("#walkin-new-patient-form")?.addEventListener("submit",async event=>{
  try{
   const result=await api("/api/reception/patient-records",{method:"POST",body:JSON.stringify(body)});
   selectedWalkInPatientId=result.patient.id;
-  $("#walkin-patient-found").innerHTML='<b>'+esc(result.patient.name)+'</b><p>Cadastro criado e selecionado. '+esc(result.message)+'</p>';
+  $("#walkin-patient-found").innerHTML='<b>'+esc(result.patient.name)+'</b><p>Cadastro criado e selecionado.</p><p><b>Unidade de referência:</b> '+esc(result.patient.referenceHealthUnit?.name||"Unidade não informada")+' · '+esc(result.patient.referenceHealthUnit?.municipality||"")+'</p><p>'+esc(result.message)+'</p>';
   $("#walkin-patient-found").hidden=false;$("#walkin-new-patient-form").hidden=true;$("#walkin-encounter-form").hidden=false;
   $("#walkin-lookup-message").textContent="Ficha criada. Agora registre a chegada.";
  }catch(error){$("#walkin-lookup-message").textContent=error.message}
