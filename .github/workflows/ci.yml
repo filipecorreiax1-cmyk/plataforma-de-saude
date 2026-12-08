@@ -1,4 +1,4 @@
-name: CI - Saúde Perto validation
+name: CI - Saúde Perto validation (normalização)
 
 on:
   push:
