@@ -49,12 +49,13 @@
 <section id="professional-area" class="staff-section" hidden><div class="staff-form"><h2 id="professional-area-title">Área profissional</h2><p id="professional-area-description" class="muted"></p><div id="reception-tools" hidden>
 <div class="reception-walkin-panel staff-form">
 <h3>Registrar chegada presencial</h3>
-<p class="muted">Localize o cadastro pelo CPF ou Cartão SUS. Confira os documentos apresentados antes de registrar a chegada.</p>
+<p class="muted">Pesquise cidadãos de qualquer unidade do município pelo nome, CPF ou Cartão SUS. A ficha informa a unidade de referência. Confira a identidade presencialmente antes de registrar a chegada.</p>
 <div class="form-grid">
-<label>CPF ou Cartão SUS<input id="walkin-identifier" inputmode="numeric" autocomplete="off" maxlength="18" placeholder="Digite o CPF ou os 15 números do SUS"></label>
+<label>Nome, CPF ou Cartão SUS<input id="walkin-identifier" inputmode="search" autocomplete="off" maxlength="120" placeholder="Digite o nome ou documento"></label>
 <div class="walkin-search-action"><button id="walkin-lookup" class="button button-outline" type="button">Localizar cidadão</button></div>
 </div>
 <p id="walkin-lookup-message" class="muted" role="status"></p>
+<div id="walkin-search-results" class="staff-list" aria-live="polite"></div>
 <div id="walkin-patient-found" class="location-note" hidden></div>
 <form id="walkin-new-patient-form" hidden>
 <h4>Novo cadastro administrativo</h4>
