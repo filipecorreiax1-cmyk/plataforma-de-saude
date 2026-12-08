@@ -287,7 +287,6 @@ model DoctorSpecialty {
   doctor    User     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
   @@unique([doctorId, name])
   @@index([name])
-  @@index([referenceHealthUnitId])
 }
 
 
@@ -434,6 +433,7 @@ model PatientRecord {
   reviews PatientReview[]
   addressChanges PatientAddressChange[]
   @@index([name])
+  @@index([referenceHealthUnitId])
   @@index([municipality, neighborhood])
 }
 
