@@ -16,6 +16,7 @@ function saveSelectedUnit(unitId) {
   }
 }
 let scheduleSlots = [];
+let redirectToRequestsAfterLogin = false;
 
 function setAuthenticatedUser(user) {
   currentUser = user || null;
@@ -24,6 +25,8 @@ function setAuthenticatedUser(user) {
   const mobileLogin = $("#mobile-login");
 
   const isPatient = Boolean(currentUser && currentUser.role === "PATIENT");
+  const requestsPanel = $("#patient-requests-panel");
+  if (requestsPanel) requestsPanel.hidden = !isPatient;
   loginButton.hidden = Boolean(currentUser);
   logoutButton.hidden = !currentUser;
   $("#mobile-dashboard-link").hidden = !isPatient;
@@ -50,6 +53,7 @@ async function restoreSession() {
       return;
     }
     setAuthenticatedUser(session.user);
+    loadPatientServiceRequests();
   } catch {
     setAuthenticatedUser(null);
   }
@@ -105,6 +109,69 @@ function toast(message) {
 }
 
 function openDialog(selector) { $(selector).showModal(); }
+ 
+async function loadPatientServiceRequests(){
+ const panel=$("#patient-requests-panel"),list=$("#patient-service-requests");
+ if(!panel||!list||currentUser?.role!=="PATIENT")return;
+ panel.hidden=false;
+ list.innerHTML='<p class="muted">Carregando suas solicitações...</p>';
+ try{
+  const {requests}=await api("/api/patient/service-requests");
+  const item=requests[0];
+  const labels={CONSULTATION:"Consulta ou avaliação",VACCINATION:"Vacinação",GUIDANCE:"Orientação sobre serviços"};
+  const status=item?(item.statusLabel||item.status):"";
+  const proposal=item?.proposedPeriodSchedule,appointment=item?.appointment;
+  const proposalInfo=item?.status==="PROPOSAL_SENT"&&proposal?'<div class="location-note"><b>Proposta da unidade</b><p>'+escapeHtml(item.proposedDoctor?.name||"Médico")+' · '+new Date(item.proposedStartsAt||proposal.startsAt).toLocaleString("pt-BR")+'</p><p>Responda até '+new Date(item.responseDeadlineAt).toLocaleString("pt-BR")+'</p></div>':item?.status==="CONFIRMED"&&appointment?'<div class="location-note"><b>Atendimento confirmado</b><p>'+escapeHtml(appointment.doctor?.name||"Médico")+' · '+new Date(appointment.startsAt).toLocaleString("pt-BR")+'</p></div>':"";
+  list.innerHTML=item?'<article class="appointment-row"><div class="reception-queue-person"><b>'+escapeHtml(labels[item.category]||item.category)+'</b><span class="reception-status">'+escapeHtml(status)+'</span></div><p><b>Unidade:</b> '+escapeHtml(item.healthUnit.name)+' · '+escapeHtml(item.healthUnit.municipality)+'</p><p>'+escapeHtml(item.description)+'</p>'+proposalInfo+(item.orientation?'<div class="location-note"><b>Orientação da unidade</b><p>'+escapeHtml(item.orientation)+'</p></div>':'<p class="muted">A unidade ainda não enviou uma orientação.</p>')+'<small>Enviada em '+new Date(item.createdAt).toLocaleString("pt-BR")+'</small><p><a class="link-button" href="/conta.html#solicitacoes">Acompanhar todas as solicitações</a></p></article>':'<p class="muted">Você ainda não enviou solicitações de atendimento.</p>';
+ }catch(error){list.innerHTML='<p class="form-error">'+escapeHtml(error.message)+'</p>';}
+}
+async function openCitizenRequest(){
+ if(currentUser?.role!=="PATIENT"){openDialog("#auth-dialog");return;}
+ const select=$("#citizen-request-unit");
+ select.innerHTML='<option value="">Carregando unidades...</option>';
+ try{
+  const {units}=await api("/api/units");
+  select.innerHTML=units.length?'<option value="">Selecione uma unidade</option>'+units.map(unit=>'<option value="'+unit.id+'">'+escapeHtml(unit.name+" — "+unit.municipality)+'</option>').join(""):'<option value="">Nenhuma unidade ativa disponível</option>';
+  if(selectedUnit&&units.some(unit=>unit.id===selectedUnit))select.value=selectedUnit;
+  if(!units.length)throw new Error("Não há unidades ativas disponíveis neste momento.");
+  $("#citizen-request-error").textContent="";
+  openDialog("#citizen-request-dialog");
+ }catch(error){toast(error.message);}
+}
+$("#request-open")?.addEventListener("click",openCitizenRequest);
+$("#service-request-open")?.addEventListener("click",openCitizenRequest);
+$("#requests-refresh")?.addEventListener("click",loadPatientServiceRequests);
+$("#track-requests-open")?.addEventListener("click", () => {
+  if (currentUser?.role === "PATIENT") {
+    window.location.href = "/conta.html#solicitacoes";
+    return;
+  }
+  if (currentUser && currentUser.role !== "PATIENT") {
+    window.location.href = "/staff.html";
+    return;
+  }
+  redirectToRequestsAfterLogin = true;
+  openDialog("#auth-dialog");
+});
+$("#citizen-request-form")?.addEventListener("submit",async event=>{
+ event.preventDefault();
+ const form=event.currentTarget;
+ const button=event.submitter||form.querySelector('[type="submit"]');
+ const restore=beginButtonLoading(button,"Enviando...");
+ $("#citizen-request-error").textContent="";
+ try{
+  const unitId=$("#citizen-request-unit").value;
+  saveSelectedUnit(unitId);
+  const result=await api("/api/patient/service-requests",{method:"POST",body:JSON.stringify({healthUnitId:unitId,category:$("#citizen-request-category").value,description:$("#citizen-request-description").value})});
+  form.reset();
+  closeDialog("#citizen-request-dialog");
+  toast(result.message);
+  await loadPatientServiceRequests();
+  $("#patient-requests-panel").scrollIntoView({behavior:"smooth",block:"start"});
+ }catch(error){$("#citizen-request-error").textContent=error.message;}
+ finally{restore();}
+});
+
 function closeDialog(selector) { $(selector).close(); }
 
 function beginButtonLoading(button, label) {
@@ -207,8 +274,8 @@ $("#logout-button").addEventListener("click", async () => {
     toast(error.message);
   }
 });
-$("#schedule-open").addEventListener("click", startSchedule);
-$("#service-schedule").addEventListener("click", startSchedule);
+$("#schedule-open")?.addEventListener("click", startSchedule);
+$("#service-schedule")?.addEventListener("click", startSchedule);
 
 $("#register-open").addEventListener("click", () => {
   closeDialog("#auth-dialog");
@@ -272,7 +339,7 @@ $("#auth-form").addEventListener("submit", async (event) => {
       window.location.href = "/staff.html";
       return;
     }
-    window.location.href = "/";
+    window.location.href = redirectToRequestsAfterLogin ? "/conta.html#solicitacoes" : "/";
   } catch (error) {
     $("#auth-error").textContent = error.message;
     if (error.message.includes("Código de autenticação em duas etapas")) {
