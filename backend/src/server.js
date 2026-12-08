@@ -642,6 +642,8 @@ app.get("/api/reception/patient-records/lookup",auth(),roles("RECEPTIONIST","ADM
   const unitId=String(req.query.unitId||"");
   if(!z.string().uuid().safeParse(unitId).success)return res.status(400).json({error:"Selecione uma unidade válida."});
   if(!await receptionUnitAccess(req.user,unitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
+  const receptionUnit=await prisma.healthUnit.findFirst({where:{id:unitId,active:true},select:{municipality:true}});
+  if(!receptionUnit)return res.status(409).json({error:"A unidade selecionada está inativa ou não foi encontrada."});
   const raw=String(req.query.q||"").trim();
   const legacyCpf=req.query.cpf,legacySus=req.query.susCard;
   let records=[];
@@ -658,7 +660,7 @@ app.get("/api/reception/patient-records/lookup",auth(),roles("RECEPTIONIST","ADM
   }else{
    if(raw.length<3)return res.status(400).json({error:"Digite pelo menos 3 letras do nome, CPF ou Cartão SUS."});
    records=await prisma.patientRecord.findMany({
-    where:{name:{contains:raw,mode:"insensitive"}},
+    where:{AND:[{name:{contains:raw,mode:"insensitive"}},{OR:[{municipality:receptionUnit.municipality},{referenceHealthUnit:{is:{municipality:receptionUnit.municipality}}}]}]},
     select:patientRecordLookupSelect,
     orderBy:[{name:"asc"},{createdAt:"desc"}],
     take:20
