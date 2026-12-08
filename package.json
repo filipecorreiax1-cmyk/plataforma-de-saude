@@ -12,7 +12,7 @@
     "test": "node --test",
     "admin:create": "node backend/src/create-admin.js",
     "postinstall": "prisma generate --schema=backend/prisma/schema.prisma",
-    "vercel-build": "node -e \"const {spawnSync}=require('node:child_process'); const wait=ms=>new Promise(r=>setTimeout(r,ms)); (async()=>{for(let i=0;i<5;i++){const r=spawnSync('npx',['prisma','migrate','deploy','--schema=backend/prisma/schema.prisma'],{stdio:'inherit'});if(r.status===0){const g=spawnSync('npx',['prisma','generate','--schema=backend/prisma/schema.prisma'],{stdio:'inherit'});process.exit(g.status??1)}if(i===4)process.exit(r.status??1);console.log('Migração bloqueada temporariamente; nova tentativa em instantes...');await wait(5000*(i+1));}})();\""
+    "vercel-build": "node scripts/vercel-build.js"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
