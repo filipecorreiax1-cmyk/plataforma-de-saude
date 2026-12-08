@@ -1,10 +1,11 @@
-name: CI
+name: CI - Saúde Perto validation (normalização)
 
 on:
   push:
     branches:
       - main
       - feature/calendario-fins-de-semana
+      - feat/patient-reference-unit-search
   pull_request:
     branches:
       - main
