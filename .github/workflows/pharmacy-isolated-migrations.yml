@@ -37,6 +37,7 @@ jobs:
             echo "Secret NEON_TEST_DATABASE_URL não configurado."
             exit 1
           fi
+          npx prisma migrate resolve --rolled-back 20261213120000_pharmacy_rt_active_unique --schema=backend/prisma/schema.prisma
           npx prisma migrate deploy --schema=backend/prisma/schema.prisma
 
       - name: Confirmar estado das migrações
