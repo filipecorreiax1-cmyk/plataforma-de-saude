@@ -1,9 +1,9 @@
-function calculateAvailableQuantity(quantityOnHand,reservedQuantity,status,expiresAt,now=new Date()){
+function calculateAvailableQuantity(quantityOnHand,reservedQuantity,status,expiresAt,now=new Date(),quarantinedQuantity=0){
  const physical=Number.isInteger(quantityOnHand)?quantityOnHand:0;
- const reserved=Number.isInteger(reservedQuantity)?reservedQuantity:0;
+ const reserved=Number.isInteger(reservedQuantity)?reservedQuantity:0;\n const quarantined=Number.isInteger(quarantinedQuantity)?quarantinedQuantity:0;
  const expiry=expiresAt instanceof Date?expiresAt:new Date(expiresAt);
  if(status!=="AVAILABLE"||!Number.isFinite(expiry.getTime())||expiry<=now)return 0;
- return Math.max(0,physical-Math.max(0,reserved));
+ return Math.max(0,physical-Math.max(0,reserved)-Math.max(0,quarantined));
 }
 function reservationExpiresAt(now,hours){
  if(!Number.isInteger(hours)||hours<1||hours>168)throw new RangeError("Prazo de reserva deve estar entre 1 e 168 horas.");
