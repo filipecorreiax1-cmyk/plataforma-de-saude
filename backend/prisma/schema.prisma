@@ -574,7 +574,6 @@ model PatientRecord {
   addressConfirmedBy User? @relation("AddressConfirmationActor", fields: [addressConfirmedById], references: [id], onDelete: SetNull)
   encounters InPersonEncounter[]
   medicationReservations MedicationReservation[]
-  citizenRequests PharmacyCitizenRequest[]
   pharmacyCitizenRequests PharmacyCitizenRequest[]
   dispensations Dispensation[]
   reviews PatientReview[]
@@ -770,6 +769,7 @@ model PharmacyLocation {
   medicationRules PharmacyMedicationRule[]
   medicationBatches MedicationBatch[]
   medicationReservations MedicationReservation[]
+  citizenRequests PharmacyCitizenRequest[]
   dispensations Dispensation[]
   stockMovements StockMovement[]
   inventorySessions InventorySession[] 
