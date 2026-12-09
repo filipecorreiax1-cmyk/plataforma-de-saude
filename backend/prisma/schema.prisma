@@ -51,6 +51,28 @@ enum PharmacyHabilitationStatus {
   EXPIRED
 }
 
+enum PharmacyPermissionType {
+  COUNTER_INTAKE
+  DOCUMENT_VIEW
+  TECHNICAL_REVIEW
+  DISPENSE
+  STOCK_RECEIVE
+  STOCK_TRANSFER_REQUEST
+  STOCK_TRANSFER_APPROVE
+  STOCK_ADJUST_REQUEST
+  STOCK_ADJUST_APPROVE
+  INVENTORY_COUNT
+  REPORT_VIEW
+  MANAGE_CATALOG
+  MANAGE_LOCAL_RULES
+}
+
+enum PharmacyTechnicalResponsibilityStatus {
+  ACTIVE
+  ENDED
+  REVOKED
+}
+
 enum AppointmentStatus {
   SCHEDULED
   CANCELLED
@@ -169,6 +191,11 @@ model User {
   medicationsUpdated Medication[] @relation("MedicationUpdatedBy")
   medicationImagesUploaded MedicationImage[] @relation("MedicationImageUploadedBy")
   pharmacyLocationsCreated PharmacyLocation[] @relation("PharmacyLocationCreatedBy")
+  pharmacyPermissions PharmacyStaffPermission[] @relation("PharmacyPermissionUser")
+  pharmacyPermissionsGranted PharmacyStaffPermission[] @relation("PharmacyPermissionGrantedBy")
+  pharmacyTechnicalResponsibilities PharmacyTechnicalResponsibility[] @relation("PharmacyRTProfessional")
+  pharmacyTechnicalAppointmentsMade PharmacyTechnicalResponsibility[] @relation("PharmacyRTAppointedBy")
+  pharmacyTechnicalAppointmentsEnded PharmacyTechnicalResponsibility[] @relation("PharmacyRTEndedBy")
 }
 
 model Appointment {
@@ -651,6 +678,53 @@ model PharmacyLocation {
   updatedAt           DateTime                 @updatedAt
   healthUnit          HealthUnit?              @relation(fields: [healthUnitId], references: [id], onDelete: Restrict)
   createdBy           User                     @relation("PharmacyLocationCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  staffPermissions    PharmacyStaffPermission[]
+  technicalResponsibilities PharmacyTechnicalResponsibility[]
   @@index([healthUnitId, active])
   @@index([municipality, type, habilitationStatus])
+}
+
+
+/// Concessão explícita de capacidade operacional por pessoa e local farmacêutico.
+model PharmacyStaffPermission {
+  id                String                @id @default(uuid())
+  userId            String
+  pharmacyLocationId String
+  permission        PharmacyPermissionType
+  grantedById       String
+  validFrom         DateTime              @default(now())
+  validUntil        DateTime?
+  revokedAt         DateTime?
+  reason            String                @db.VarChar(500)
+  createdAt         DateTime              @default(now())
+  user              User                  @relation("PharmacyPermissionUser", fields: [userId], references: [id], onDelete: Restrict)
+  pharmacyLocation  PharmacyLocation      @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
+  grantedBy         User                  @relation("PharmacyPermissionGrantedBy", fields: [grantedById], references: [id], onDelete: Restrict)
+  @@index([userId, pharmacyLocationId, permission, revokedAt])
+  @@index([pharmacyLocationId, permission, validFrom, validUntil])
+}
+
+/// Designação formal de responsável técnico; nunca concedida implicitamente pelo perfil.
+model PharmacyTechnicalResponsibility {
+  id                    String                                @id @default(uuid())
+  pharmacyLocationId    String
+  professionalUserId    String
+  registrationCouncil   String                                @db.VarChar(40)
+  registrationNumber    String                                @db.VarChar(80)
+  appointmentDocumentKey String?
+  validFrom             DateTime
+  validUntil            DateTime?
+  status                PharmacyTechnicalResponsibilityStatus @default(ACTIVE)
+  appointedById         String
+  endedById             String?
+  endedAt               DateTime?
+  endReason             String?                               @db.VarChar(500)
+  createdAt             DateTime                              @default(now())
+  updatedAt             DateTime                              @updatedAt
+  pharmacyLocation      PharmacyLocation                      @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
+  professional          User                                  @relation("PharmacyRTProfessional", fields: [professionalUserId], references: [id], onDelete: Restrict)
+  appointedBy           User                                  @relation("PharmacyRTAppointedBy", fields: [appointedById], references: [id], onDelete: Restrict)
+  endedBy               User?                                 @relation("PharmacyRTEndedBy", fields: [endedById], references: [id], onDelete: Restrict)
+  @@index([pharmacyLocationId, status, validFrom, validUntil])
+  @@index([professionalUserId, status])
 }
