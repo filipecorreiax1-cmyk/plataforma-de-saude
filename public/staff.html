@@ -57,6 +57,27 @@
 <p id="pharmacy-location-message" class="muted" role="status"></p>
 </form>
 <div id="pharmacy-location-list" class="staff-list" aria-live="polite"><p class="muted">Carregue esta seção para consultar os estabelecimentos.</p></div>
+<section class="staff-form" id="pharmacy-rt-management">
+<h3>Responsável técnico da farmácia</h3>
+<p class="muted">Registre a designação formal do farmacêutico, número de inscrição no conselho, vigência e referência do documento comprobatório no armazenamento institucional privado. Esta tela não faz upload de documentos.</p>
+<div class="form-grid">
+<label>Farmácia<select id="pharmacy-rt-location" required><option value="">Selecione uma farmácia</option></select></label>
+</div>
+<form id="pharmacy-rt-form">
+<div class="form-grid">
+<label>Farmacêutico responsável<select id="pharmacy-rt-professional" required><option value="">Selecione um farmacêutico ativo</option></select></label>
+<label>Conselho profissional<input id="pharmacy-rt-council" required maxlength="40" placeholder="Ex.: CRF-MG"></label>
+<label>Número de inscrição<input id="pharmacy-rt-registration" required maxlength="80"></label>
+<label>Referência do documento privado<input id="pharmacy-rt-document" required minlength="8" maxlength="500" placeholder="Chave já existente no armazenamento privado"></label>
+<label>Início da vigência<input id="pharmacy-rt-from" type="date" required></label>
+<label>Fim da vigência (opcional)<input id="pharmacy-rt-until" type="date"></label>
+</div>
+<button class="button button-primary" type="submit">Registrar responsável técnico</button>
+<p id="pharmacy-rt-message" class="muted" role="status"></p>
+</form>
+<h4>Designações e histórico</h4>
+<div id="pharmacy-rt-list" class="staff-list" aria-live="polite"><p class="muted">Selecione uma farmácia para consultar.</p></div>
+</section>
 </section><section class="staff-form" id="medication-catalog-management">
 <h3>Catálogo municipal de medicamentos</h3>
 <p class="muted">Cadastre os dados técnicos do medicamento. A imagem ilustrativa, os lotes, o estoque e a disponibilidade para retirada serão adicionados em etapas próprias.</p>
