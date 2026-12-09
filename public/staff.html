@@ -78,6 +78,38 @@
 <p id="medication-catalog-message" class="muted" role="status"></p>
 </form>
 <div id="medication-catalog-list" class="staff-list" aria-live="polite"><p class="muted">Carregue o catálogo para consultar os medicamentos.</p></div>
+</section>
+<section class="staff-form" id="pharmacy-permission-management">
+<h3>Permissões da equipe por farmácia</h3>
+<p class="muted">Conceda somente as tarefas necessárias em cada estabelecimento. O farmacêutico precisa estar vinculado à unidade e com 2FA ativo para receber permissões técnicas. A permissão não designa responsável técnico.</p>
+<form id="pharmacy-permission-form">
+<div class="form-grid">
+<label>Farmácia<select id="pharmacy-permission-location" required><option value="">Selecione uma farmácia</option></select></label>
+<label>Profissional<select id="pharmacy-permission-user" required><option value="">Carregue os profissionais</option></select></label>
+<label>Permissão<select id="pharmacy-permission-type" required>
+<option value="COUNTER_INTAKE">Recepção e conferência administrativa</option>
+<option value="DOCUMENT_VIEW">Visualizar documentos</option>
+<option value="TECHNICAL_REVIEW">Avaliação técnica</option>
+<option value="DISPENSE">Dispensação</option>
+<option value="STOCK_RECEIVE">Receber estoque</option>
+<option value="STOCK_TRANSFER_REQUEST">Solicitar transferência (origem)</option>
+<option value="STOCK_TRANSFER_APPROVE">Aprovar/despachar transferência (origem)</option>
+<option value="STOCK_TRANSFER_RECEIVE">Conferir recebimento (destino)</option>
+<option value="STOCK_ADJUST_REQUEST">Solicitar bloqueio/perda/ajuste</option>
+<option value="STOCK_ADJUST_APPROVE">Aprovar ajustes de inventário</option>
+<option value="INVENTORY_COUNT">Contar e enviar inventário</option>
+<option value="REPORT_VIEW">Consultar relatórios e saldos</option>
+<option value="MANAGE_CATALOG">Gerenciar catálogo</option>
+<option value="MANAGE_LOCAL_RULES">Gerenciar regras locais</option>
+</select></label>
+<label>Validade (opcional)<input id="pharmacy-permission-until" type="date"></label>
+<label class="form-grid-full">Motivo da concessão<input id="pharmacy-permission-reason" required minlength="5" maxlength="500" placeholder="Ex.: atribuição formal de tarefas na unidade"></label>
+</div>
+<button class="button button-primary" type="submit">Conceder permissão</button>
+<p id="pharmacy-permission-message" class="muted" role="status"></p>
+</form>
+<h4>Permissões registradas</h4>
+<div id="pharmacy-permission-list" class="staff-list" aria-live="polite"><p class="muted">Selecione uma farmácia para consultar.</p></div>
 </section></div><div id="admin-view-security" class="admin-view" hidden><div class="staff-form" id="twofa-management"><h3>Ativar autenticação em duas etapas</h3><p class="muted">Selecione o profissional, gere a chave e entregue-a por canal seguro. Depois confirme o código do aplicativo autenticador.</p><label for="staff-select">Profissional</label><select id="staff-select"><option value="">Selecione</option></select><button id="setup-2fa" class="button button-outline" type="button">Gerar configuração 2FA</button><div id="twofa-key" class="secret-panel" hidden></div><form id="confirm-2fa" hidden><label for="twofa-code">Código de seis dígitos</label><input id="twofa-code" inputmode="numeric" maxlength="6" required><button class="button button-primary" type="submit">Confirmar 2FA</button></form><p id="twofa-message" role="status" class="muted"></p></div>
 </div><div id="admin-view-periods" class="admin-view" hidden><div class="staff-form" id="schedule-management"><h3>Agenda por período de atendimento</h3><p class="muted">Cadastre a faixa de atendimento do médico por dia. O cidadão reserva o período, sem escolher um horário individual. A capacidade limita quantas pessoas podem reservar aquele período.</p><form id="period-form"><div class="form-grid"><label>Unidade de saúde<select id="period-unit" required><option value="">Selecione uma unidade ativa</option></select></label><label>Médico<select id="period-doctor" required><option value="">Selecione a unidade primeiro</option></select></label><label>Data de início<input id="period-date" type="date" required></label><label class="form-check-row"><input id="period-recurring" type="checkbox"> Repetir semanalmente</label><label>Repetir até (opcional)<input id="period-until" type="date"></label><fieldset id="period-weekdays" class="weekday-picker" hidden><legend>Dias de atendimento</legend><label><input type="checkbox" value="1" checked> Segunda</label><label><input type="checkbox" value="2" checked> Terça</label><label><input type="checkbox" value="3" checked> Quarta</label><label><input type="checkbox" value="4" checked> Quinta</label><label><input type="checkbox" value="5" checked> Sexta</label><label><input type="checkbox" value="6"> Sábado</label><label><input type="checkbox" value="0"> Domingo</label></fieldset><label>Período<select id="period-name" required><option value="MORNING">Manhã (06h às 12h)</option><option value="AFTERNOON">Tarde (12h às 18h)</option></select></label><label>Início do atendimento<input id="period-start" type="time" required value="07:00"></label><label>Fim do atendimento<input id="period-end" type="time" required value="12:00"></label><label>Especialidade atendida<select id="period-specialty" required disabled><option value="">Selecione primeiro o médico</option></select></label><label>Quantidade de pacientes no período<input id="period-capacity" type="number" min="1" max="200" value="20" required></label></div><p class="muted">A capacidade vale para cada ocorrência da repetição. Se sábado e domingo precisarem de capacidades diferentes, cadastre uma repetição separada para cada dia.</p><button class="button button-primary" type="submit">Salvar período de atendimento</button><p id="period-message" role="status" class="muted"></p></form><div id="recurring-period-list" class="staff-list" aria-live="polite"></div><div id="period-list" class="staff-list" aria-live="polite"></div></div>
 </div><div id="admin-view-appointments" class="admin-view" hidden><section class="staff-form" id="appointments-management"><h3>Agenda geral</h3><div id="admin-appointments" class="staff-list"></div></section></div></div></section>
