@@ -17,6 +17,40 @@ enum Role {
   ADMIN
 }
 
+enum MedicationClassification {
+  BASIC
+  SPECIALIZED
+  CONTROLLED
+  OTHER
+}
+
+enum ControlledMedicationCategory {
+  ANTIMICROBIAL
+  CONTROLLED_A
+  CONTROLLED_B
+  CONTROLLED_C
+  OTHER
+}
+
+enum MedicationImageStatus {
+  ACTIVE
+  REPLACED
+  REJECTED
+}
+
+enum PharmacyLocationType {
+  CENTRAL
+  UNIT
+  SPECIALIZED
+}
+
+enum PharmacyHabilitationStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  EXPIRED
+}
+
 enum AppointmentStatus {
   SCHEDULED
   CANCELLED
@@ -131,6 +165,10 @@ model User {
   requestedAddressChanges PatientAddressChange[] @relation("AddressChangeRequester")
   reviewedAddressChanges PatientAddressChange[] @relation("AddressChangeReviewer")
   moderatedReviews PatientReview[] @relation("ReviewModerator")
+  medicationsCreated Medication[] @relation("MedicationCreatedBy")
+  medicationsUpdated Medication[] @relation("MedicationUpdatedBy")
+  medicationImagesUploaded MedicationImage[] @relation("MedicationImageUploadedBy")
+  pharmacyLocationsCreated PharmacyLocation[] @relation("PharmacyLocationCreatedBy")
 }
 
 model Appointment {
@@ -238,6 +276,7 @@ model HealthUnit {
   inPersonEncounters InPersonEncounter[]
   patientReviews PatientReview[]
   patientRecords PatientRecord[] @relation("PatientReferenceHealthUnit")
+  pharmacyLocations PharmacyLocation[]
   @@unique([name, municipality])
   @@index([municipality, active])
 }
@@ -545,4 +584,73 @@ model PatientAddressChange {
   reviewedBy User? @relation("AddressChangeReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   @@index([patientRecordId, status, requestedAt])
   @@index([requestedById, requestedAt])
+}
+
+
+/// Catálogo municipal de medicamentos; lotes e saldos ficam em entidades próprias.
+model Medication {
+  id                    String                    @id @default(uuid())
+  code                  String?                   @unique
+  name                  String
+  activeIngredient      String
+  concentration         String
+  pharmaceuticalForm    String
+  presentation          String
+  unitOfMeasure         String
+  classification        MedicationClassification  @default(BASIC)
+  requiresPrescription  Boolean                   @default(true)
+  controlledCategory    ControlledMedicationCategory?
+  storageInstructions   String?                   @db.VarChar(1000)
+  active                Boolean                   @default(true)
+  createdById           String
+  updatedById           String?
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+  createdBy             User                      @relation("MedicationCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy             User?                     @relation("MedicationUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  images                MedicationImage[]
+  @@index([name, active])
+  @@index([activeIngredient, concentration])
+  @@index([classification, active])
+}
+
+/// Metadados de imagem; o arquivo permanece em storage privado, nunca em base64 no banco.
+model MedicationImage {
+  id           String               @id @default(uuid())
+  medicationId String
+  storageKey   String               @unique
+  mimeType     String               @db.VarChar(80)
+  byteSize     Int
+  width        Int?
+  height       Int?
+  altText      String               @db.VarChar(240)
+  status       MedicationImageStatus @default(ACTIVE)
+  uploadedById String
+  createdAt    DateTime             @default(now())
+  replacedAt   DateTime?
+  medication   Medication           @relation(fields: [medicationId], references: [id], onDelete: Restrict)
+  uploadedBy   User                 @relation("MedicationImageUploadedBy", fields: [uploadedById], references: [id], onDelete: Restrict)
+  @@index([medicationId, status, createdAt])
+}
+
+/// Local físico de estoque. Um local central não precisa ser uma unidade assistencial.
+model PharmacyLocation {
+  id                  String                   @id @default(uuid())
+  healthUnitId        String?
+  code                String                   @unique
+  name                String
+  type                PharmacyLocationType
+  municipality        String
+  address             String?
+  active              Boolean                  @default(false)
+  habilitationStatus  PharmacyHabilitationStatus @default(PENDING)
+  habilitatedFrom     DateTime?
+  habilitatedUntil    DateTime?
+  createdById         String
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+  healthUnit          HealthUnit?              @relation(fields: [healthUnitId], references: [id], onDelete: Restrict)
+  createdBy           User                     @relation("PharmacyLocationCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  @@index([healthUnitId, active])
+  @@index([municipality, type, habilitationStatus])
 }
