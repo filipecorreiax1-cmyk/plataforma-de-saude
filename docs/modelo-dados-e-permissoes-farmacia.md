@@ -466,9 +466,9 @@ A interface de estoque foi adicionada ao painel administrativo e à área do far
 A interface respeita as permissões locais e esconde/desabilita operações sem autorização; o backend continua sendo a autoridade final e valida cada operação. O painel deixa explícito que saldo físico não significa disponibilidade para dispensação.
 
 Limitações conhecidas desta etapa:
-- a interface de transferência suporta uma linha de lote por solicitação; o backend aceita múltiplos itens, mas a composição múltipla será ampliada;
+- a interface permite incluir múltiplos lotes em uma mesma solicitação de transferência;
 - a ocorrência de divergência durante transporte ainda depende de fluxo formal próprio; a conferência rejeita a operação sem crédito parcial;
-- o histórico de movimentos ainda não tem tela detalhada própria;
+- o histórico exibe as últimas 50 movimentações por estabelecimento, com medicamento, lote, quantidade, responsável, data, documento e motivo;
 - não há testes de integração com banco isolado nem validação visual manual em navegador;
 - a etapa de reservas e dispensação ainda não foi iniciada.
 
@@ -484,6 +484,6 @@ Esta seção atualiza os estados históricos descritos nas etapas anteriores:
 - a consulta de estoque é permitida apenas a quem tem uma permissão operacional compatível;
 - o ADMIN mantém supervisão global sujeita à autenticação de dois fatores.
 
-O CI da branch valida schema Prisma, geração do cliente, sintaxe do backend e frontend e testes automatizados existentes. Isso não equivale a teste de integração com banco ou validação visual em navegador. A interface suporta uma linha de lote por solicitação de transferência; a seleção de múltiplos lotes e uma tela própria de histórico detalhado de movimentos ainda precisam ser ampliadas.
+O CI da branch valida schema Prisma, geração do cliente, sintaxe do backend e frontend e testes automatizados existentes. Isso não equivale a teste de integração com banco ou validação visual em navegador. A interface suporta múltiplos lotes por solicitação de transferência e consulta das últimas 50 movimentações por estabelecimento. A paginação e filtros avançados do histórico poderão ser ampliados posteriormente.
 
 Continuam pendentes antes de integração: teste isolado de ponta a ponta com contas fictícias, revisão de segurança das permissões, formalização do fluxo de responsável técnico, armazenamento privado para imagens/documentos, reservas e dispensação. Nenhuma migração desta branch foi aplicada ao banco oficial e nenhum dado oficial foi alterado.
