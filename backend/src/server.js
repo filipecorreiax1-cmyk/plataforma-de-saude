@@ -1115,7 +1115,7 @@ app.get("/api/admin/pharmacy/locations/:locationId/medications",auth(),roles("AD
 });
 app.get("/api/admin/pharmacy/locations/:locationId/movements",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
-  if(!await requirePharmacyPermission(req,res,req.params.locationId,["REPORT_VIEW","STOCK_RECEIVE","INVENTORY_COUNT","STOCK_ADJUST_REQUEST","STOCK_ADJUST_APPROVE","STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_TRANSFER_RECEIVE"]))return;
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["REPORT_VIEW","TECHNICAL_REVIEW","DISPENSE","STOCK_RECEIVE","INVENTORY_COUNT","STOCK_ADJUST_REQUEST","STOCK_ADJUST_APPROVE","STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_TRANSFER_RECEIVE"]))return;
   const take=Math.min(Math.max(Number.parseInt(req.query.take,10)||50,1),100);
   const where={pharmacyLocationId:req.params.locationId};
   if(req.query.type)where.movementType=req.query.type;
