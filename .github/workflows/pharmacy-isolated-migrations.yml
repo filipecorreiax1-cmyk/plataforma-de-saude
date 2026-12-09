@@ -1,6 +1,9 @@
 name: Validar migrações farmacêuticas (banco isolado)
 
 on:
+  push:
+    branches:
+      - feature/modulo-farmaceutico-arquitetura
   workflow_dispatch:
 
 permissions:
