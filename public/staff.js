@@ -394,7 +394,7 @@ async function mountPharmacyOperations(prefix,adminMode){
   if(!can("STOCK_ADJUST_REQUEST"))$p("batches").querySelectorAll("[data-batch-status],[data-loss-quantity],[data-loss-reason],[data-loss-save]").forEach(el=>el.disabled=true);
   const eligible=state.batches.filter(b=>b.status==="AVAILABLE"&&b.availableQuantity>0&&new Date(b.expiresAt)>new Date());
   const batchOptions='<option value="">Selecione o lote</option>'+eligible.map(b=>'<option value="'+b.id+'">'+esc(b.medication.name)+' · '+esc(b.batchNumber)+' · disponível '+b.availableQuantity+'</option>').join("");
-  $p("transfer-batch").innerHTML=batchOptions;$p("reserve-batch").innerHTML=batchOptions;
+  $p("transfer-batch").innerHTML=batchOptions;$p("reserve-batch").innerHTML=batchOptions;renderRequiredDocuments();
  }
 
  async function loadMovements(){
@@ -447,7 +447,7 @@ async function mountPharmacyOperations(prefix,adminMode){
   $p("message").textContent="Atualizando estoque e operações...";
   try{const canReadStock=["REPORT_VIEW","TECHNICAL_REVIEW","DISPENSE","STOCK_RECEIVE","INVENTORY_COUNT","STOCK_ADJUST_REQUEST","STOCK_ADJUST_APPROVE","STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_TRANSFER_RECEIVE"].some(can);await Promise.all([canReadStock?loadStock():Promise.resolve(),canReadStock?loadMovements():Promise.resolve(),(can("TECHNICAL_REVIEW")||can("DISPENSE"))?loadReservations():Promise.resolve(),can("TECHNICAL_REVIEW")?loadReservationRules():Promise.resolve(),loadMedications(),can("INVENTORY_COUNT")||can("STOCK_ADJUST_APPROVE")?loadInventory():Promise.resolve(),can("STOCK_TRANSFER_REQUEST")||can("STOCK_TRANSFER_APPROVE")||can("STOCK_TRANSFER_RECEIVE")?loadTransfers():Promise.resolve()]);if(!canReadStock)$p("batches").innerHTML='<p class="muted">Seu perfil não possui permissão de consulta ao estoque deste estabelecimento.</p>';
    $p("receipt").closest("section").hidden=!can("STOCK_RECEIVE");$p("reservation-form").closest("section").hidden=!(can("TECHNICAL_REVIEW")||can("DISPENSE"));$p("reservation-form").hidden=!can("TECHNICAL_REVIEW");$p("patient-query").closest(".form-grid").hidden=!can("TECHNICAL_REVIEW");$p("patient-results").closest("label").hidden=!can("TECHNICAL_REVIEW");$p("inventory-start").closest("section").hidden=!(can("INVENTORY_COUNT")||can("STOCK_ADJUST_APPROVE"));$p("inventory-start").hidden=!can("INVENTORY_COUNT");$p("transfer-form").hidden=!can("STOCK_TRANSFER_REQUEST");$p("destination").disabled=!can("STOCK_TRANSFER_REQUEST");
-   $p("message").textContent="Dados atualizados. O saldo exibido é físico e não representa disponibilidade para dispensação."}
+   $p("message").textContent="Dados atualizados. O saldo disponível já desconta as reservas ativas; o saldo físico só diminui quando a entrega é confirmada."}
   catch(e){$p("message").textContent=e.message}
  }
  $p("patient-search").addEventListener("click",loadPatientLookup);$p("reserve-batch").addEventListener("change",renderRequiredDocuments);$p("reserve-program").addEventListener("change",renderRequiredDocuments);
