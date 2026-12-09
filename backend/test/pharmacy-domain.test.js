@@ -1,6 +1,6 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments}=require("../src/pharmacy-domain");
+const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable}=require("../src/pharmacy-domain");
 
 test("saldo disponível desconta reservas sem alterar saldo físico",()=>{
  assert.equal(calculateAvailableQuantity(20,7,"AVAILABLE",new Date("2027-01-01"),new Date("2026-12-01")),13);
@@ -22,4 +22,11 @@ test("prazo de reserva usa horas configuradas e rejeita valores fora da faixa",(
 test("reserva só é aceita com todos os documentos obrigatórios conferidos",()=>{
  assert.deepEqual(missingRequiredDocuments(["Receita","Laudo","Exame"],["Receita","Exame"]),["Laudo"]);
  assert.deepEqual(missingRequiredDocuments(["Receita"],["Receita"]),[]);
+});
+
+test("cidadão só pode cancelar pedido ainda não analisado ou aguardando documentos",()=>{
+ assert.equal(isCitizenRequestCancellable("REQUESTED"),true);
+ assert.equal(isCitizenRequestCancellable("WAITING_DOCUMENTS"),true);
+ assert.equal(isCitizenRequestCancellable("IN_REVIEW"),false);
+ assert.equal(isCitizenRequestCancellable("APPROVED"),false);
 });
