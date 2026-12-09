@@ -619,6 +619,97 @@ app.post("/api/admin/staff",auth(),roles("ADMIN"),async(req,res)=>{
   res.status(201).json({staff:{id:u.id,name:u.name,email:u.email,role:u.role,twoFactorOn:false},message:d.role==="PHARMACIST"?"Farmacêutico cadastrado e vinculado às unidades selecionadas. Configure o 2FA e as permissões de cada farmácia antes de liberar o acesso.":"Profissional cadastrado. Configure o 2FA antes de liberar o acesso."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível cadastrar o profissional."})}
 });
+
+// Catálogo municipal: inativação preserva referências e histórico.
+app.get("/api/admin/pharmacy/medications",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const medications=await prisma.medication.findMany({orderBy:[{active:"desc"},{name:"asc"}],include:{_count:{select:{pharmacyRules:true}}}});
+  res.json({medications});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar o catálogo de medicamentos."})}
+});
+app.post("/api/admin/pharmacy/medications",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({
+   code:z.string().trim().max(60).regex(/^[A-Za-z0-9._-]+$/).optional().nullable(),
+   name:z.string().trim().min(2).max(180),activeIngredient:z.string().trim().min(2).max(180),
+   concentration:z.string().trim().min(1).max(100),pharmaceuticalForm:z.string().trim().min(2).max(100),
+   presentation:z.string().trim().min(1).max(160),unitOfMeasure:z.string().trim().min(1).max(40),
+   classification:z.enum(["BASIC","SPECIALIZED","CONTROLLED","OTHER"]).default("BASIC"),
+   requiresPrescription:z.boolean().default(true),
+   controlledCategory:z.enum(["ANTIMICROBIAL","CONTROLLED_A","CONTROLLED_B","CONTROLLED_C","OTHER"]).nullable().optional(),
+   storageInstructions:z.string().trim().max(1000).optional().nullable()
+  }).parse(req.body);
+  if(d.classification==="CONTROLLED"&&!d.controlledCategory)return res.status(400).json({error:"Informe a categoria regulatória do medicamento controlado."});
+  if(d.classification!=="CONTROLLED"&&d.controlledCategory)return res.status(400).json({error:"Categoria controlada só pode ser informada para classificação CONTROLLED."});
+  if(d.classification==="CONTROLLED"&&!d.requiresPrescription)return res.status(400).json({error:"Medicamento controlado deve exigir receita."});
+  const medication=await prisma.medication.create({data:{...d,code:d.code?.toUpperCase()||null,createdById:req.user.id}});
+  await log(req.user.id,"PHARMACY_MEDICATION_CREATED","Medication",medication.id);
+  res.status(201).json({medication,message:"Medicamento cadastrado no catálogo. Ainda não há estoque nem disponibilidade de retirada associados."});
+ }catch(e){logError(e,req);res.status(e.code==="P2002"?409:400).json({error:e.code==="P2002"?"Já existe medicamento com esse código.":validationMessage(e)||"Não foi possível cadastrar o medicamento."})}
+});
+app.patch("/api/admin/pharmacy/medications/:medicationId",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({
+   code:z.string().trim().max(60).regex(/^[A-Za-z0-9._-]+$/).nullable().optional(),
+   name:z.string().trim().min(2).max(180).optional(),activeIngredient:z.string().trim().min(2).max(180).optional(),
+   concentration:z.string().trim().min(1).max(100).optional(),pharmaceuticalForm:z.string().trim().min(2).max(100).optional(),
+   presentation:z.string().trim().min(1).max(160).optional(),unitOfMeasure:z.string().trim().min(1).max(40).optional(),
+   classification:z.enum(["BASIC","SPECIALIZED","CONTROLLED","OTHER"]).optional(),
+   requiresPrescription:z.boolean().optional(),
+   controlledCategory:z.enum(["ANTIMICROBIAL","CONTROLLED_A","CONTROLLED_B","CONTROLLED_C","OTHER"]).nullable().optional(),
+   storageInstructions:z.string().trim().max(1000).nullable().optional(),active:z.boolean().optional()
+  }).refine(v=>Object.keys(v).length>0).parse(req.body);
+  const current=await prisma.medication.findUnique({where:{id:req.params.medicationId},select:{id:true,classification:true,controlledCategory:true,requiresPrescription:true}});
+  if(!current)return res.status(404).json({error:"Medicamento não encontrado."});
+  const classification=d.classification??current.classification,category=d.controlledCategory!==undefined?d.controlledCategory:current.controlledCategory,requires=d.requiresPrescription??current.requiresPrescription;
+  if(classification==="CONTROLLED"&&(!category||!requires))return res.status(400).json({error:"Medicamento controlado exige categoria regulatória e receita obrigatória."});
+  if(classification!=="CONTROLLED"&&category)return res.status(400).json({error:"Remova a categoria controlada antes de alterar a classificação."});
+  const medication=await prisma.medication.update({where:{id:current.id},data:{...d,code:d.code===undefined?undefined:(d.code?.toUpperCase()||null),updatedById:req.user.id}});
+  await log(req.user.id,d.active===false?"PHARMACY_MEDICATION_DEACTIVATED":"PHARMACY_MEDICATION_UPDATED","Medication",medication.id);
+  res.json({medication,message:d.active===false?"Medicamento inativado. Regras e histórico foram preservados.":"Cadastro do medicamento atualizado."});
+ }catch(e){logError(e,req);res.status(e.code==="P2002"?409:e.code==="P2025"?404:400).json({error:e.code==="P2002"?"Já existe medicamento com esse código.":e.code==="P2025"?"Medicamento não encontrado.":validationMessage(e)||"Não foi possível atualizar o medicamento."})}
+});
+app.get("/api/admin/pharmacy/medications/:medicationId/rules",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const rules=await prisma.pharmacyMedicationRule.findMany({where:{medicationId:req.params.medicationId},include:{pharmacyLocation:{select:{id:true,code:true,name:true,type:true,active:true,habilitationStatus:true}}},orderBy:[{program:"asc"},{createdAt:"desc"}]});
+  res.json({rules});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar as regras do medicamento."})}
+});
+app.put("/api/admin/pharmacy/medications/:medicationId/rules/:locationId/:program",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const program=z.enum(["MUNICIPAL_BASIC","CEAF","CONTROLLED","OTHER"]).parse(req.params.program);
+  const d=z.object({
+   enabled:z.boolean(),requiresColdChain:z.boolean().default(false),storageConfirmed:z.boolean().default(false),
+   authorizationReference:z.string().trim().max(160).optional().nullable(),
+   authorizationAuthority:z.string().trim().max(160).optional().nullable(),
+   validFrom:z.coerce.date().nullable().optional(),validUntil:z.coerce.date().nullable().optional(),
+   requiredDocuments:z.array(z.string().trim().min(2).max(120)).max(30).default([]),
+   notes:z.string().trim().max(1000).optional().nullable()
+  }).parse(req.body);
+  const [medication,location]=await Promise.all([
+   prisma.medication.findUnique({where:{id:req.params.medicationId},select:{id:true,active:true,classification:true,controlledCategory:true}}),
+   prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,active:true,habilitationStatus:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}})
+  ]);
+  if(!medication||!location)return res.status(404).json({error:"Medicamento ou farmácia não encontrado."});
+  if(d.enabled&&(!medication.active||!location.active||location.habilitationStatus!=="ACTIVE"||(location.habilitatedUntil&&location.habilitatedUntil<=new Date())||(location.healthUnitId&&!location.healthUnit?.active)))return res.status(409).json({error:"Só é possível habilitar a regra para medicamento ativo e farmácia vigente, habilitada e vinculada a unidade ativa."});
+  if(d.enabled&&medication.classification==="SPECIALIZED"&&program!=="CEAF")return res.status(400).json({error:"Medicamento especializado só pode ser configurado no programa CEAF."});
+  if(d.enabled&&medication.classification==="CONTROLLED"&&program!=="CONTROLLED")return res.status(400).json({error:"Medicamento controlado exige regra do programa CONTROLLED."});
+  if(d.enabled&&program==="CEAF"&&(!d.authorizationReference||!d.authorizationAuthority||!d.validFrom))return res.status(400).json({error:"CEAF exige referência de autorização, autoridade emissora e início de vigência."});
+  if(d.enabled&&program==="CONTROLLED"&&(!medication.controlledCategory||!d.authorizationReference||!d.authorizationAuthority||!d.validFrom))return res.status(400).json({error:"Medicamento controlado exige categoria, referência de autorização, autoridade e início de vigência."});
+  if(d.enabled&&d.requiresColdChain&&!d.storageConfirmed)return res.status(409).json({error:"Confirme formalmente que o local possui estrutura e monitoramento adequados para a condição de armazenamento."});
+  if(d.validUntil&&d.validFrom&&d.validUntil<=d.validFrom)return res.status(400).json({error:"A data final da regra deve ser posterior à inicial."});
+  if(d.enabled&&d.validFrom&&d.validFrom>new Date())return res.status(400).json({error:"A regra ainda não entrou em vigor."});
+  if(d.enabled&&d.validUntil&&d.validUntil<=new Date())return res.status(400).json({error:"A validade da regra já terminou."});
+  const rule=await prisma.pharmacyMedicationRule.upsert({
+   where:{medicationId_pharmacyLocationId_program:{medicationId:medication.id,pharmacyLocationId:location.id,program}},
+   create:{...d,program,medicationId:medication.id,pharmacyLocationId:location.id,configuredById:req.user.id},
+   update:{...d,configuredById:req.user.id}
+  });
+  await log(req.user.id,d.enabled?"PHARMACY_MEDICATION_RULE_ENABLED":"PHARMACY_MEDICATION_RULE_UPDATED","PharmacyMedicationRule",rule.id);
+  res.json({rule,message:d.enabled?"Regra de atendimento habilitada. Isso não confirma estoque nem disponibilidade para retirada.":"Regra salva desabilitada; o medicamento não será elegível neste local."});
+ }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível salvar a regra do medicamento."})}
+});
+
 app.post("/api/admin/pharmacy/locations/:locationId/permissions",auth(),roles("ADMIN"),async(req,res)=>{
  try{
   const d=z.object({userId:z.string().uuid(),permission:z.enum(["COUNTER_INTAKE","DOCUMENT_VIEW","TECHNICAL_REVIEW","DISPENSE","STOCK_RECEIVE","STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_ADJUST_REQUEST","STOCK_ADJUST_APPROVE","INVENTORY_COUNT","REPORT_VIEW","MANAGE_CATALOG","MANAGE_LOCAL_RULES"]),validUntil:z.string().datetime().optional(),reason:z.string().trim().min(5).max(500)}).parse(req.body);
