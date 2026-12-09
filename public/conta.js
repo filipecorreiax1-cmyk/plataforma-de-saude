@@ -43,9 +43,28 @@ async function loadAppointments(){
  if(window.lucide)lucide.createIcons();
  }catch(e){toast(e.message)}
 }
-async function load(){await Promise.all([loadRequests(),loadAppointments()])}
+async function loadPharmacyHistory(){
+ const box=$("#account-pharmacy-history");if(!box)return;
+ box.innerHTML='<p class="muted">Carregando histórico de medicamentos...</p>';
+ try{
+  const {dispensations}=await api("/api/patient/pharmacy-dispensations");
+  box.innerHTML=dispensations.length?dispensations.map(item=>{
+   const med=item.batch.medication,dt=new Date(item.deliveredAt),code=item.id.replace(/-/g,"").slice(0,12).toUpperCase();
+   return '<article class="dashboard-appointment pharmacy-receipt" data-dispensation-receipt="'+esc(item.id)+'"><div class="dashboard-appointment-top"><b>'+esc(med.name)+' · '+esc(med.concentration||"")+'</b><span class="status-pill">Entregue</span></div><p><i data-lucide="package-check"></i>Quantidade: '+item.quantity+' '+esc(med.unitOfMeasure||"unidade(s)")+'</p><p><i data-lucide="calendar-check"></i>Entrega confirmada: '+esc(dt.toLocaleString("pt-BR"))+'</p><p><i data-lucide="map-pin"></i>'+esc(item.pharmacyLocation.name)+' · '+esc(item.pharmacyLocation.municipality)+'</p><p><i data-lucide="user-round"></i>Profissional responsável: '+esc(item.dispensedBy.name)+'</p>'+(item.documentReference?'<p>Referência do documento: '+esc(item.documentReference)+'</p>':'')+(item.notes?'<p>Observação: '+esc(item.notes)+'</p>':'')+'<p class="muted">Comprovante nº '+code+'</p><button class="button button-outline" type="button" data-print-dispensation="'+esc(item.id)+'"><i data-lucide="printer"></i> Imprimir comprovante</button></article>';
+  }).join(""):'<div class="dashboard-empty"><i data-lucide="pill"></i><p>Nenhum medicamento foi registrado como entregue.</p><small>Quando uma farmácia confirmar a entrega, o comprovante aparecerá aqui.</small></div>';
+  box.querySelectorAll("[data-print-dispensation]").forEach(button=>button.addEventListener("click",()=>{
+   const card=button.closest("[data-dispensation-receipt]");if(!card)return;
+   document.body.dataset.printingDispensation=card.dataset.dispensationReceipt;
+   window.print();
+  }));
+  if(window.lucide)lucide.createIcons();
+ }catch(error){box.innerHTML='<p class="form-error">'+esc(error.message)+'</p>'}
+}
+window.addEventListener("afterprint",()=>{delete document.body.dataset.printingDispensation});
+async function load(){await Promise.all([loadRequests(),loadAppointments(),loadPharmacyHistory()])}
 async function init(){try{const s=await api("/api/auth/me");if(s.user.role!=="PATIENT"){location.href="/staff.html";return}$("#account-name").textContent=s.user.name||"cidadão";$("#account-email").textContent=s.user.email||"—";$("#account-cpf").textContent=s.user.cpf||"—";$("#account-sus").textContent=s.user.susCard||"Não informado";$("#account-phone").textContent=s.user.phone||"—";["#account-email","#account-cpf","#account-sus","#account-phone"].forEach(selector=>$(selector).classList.remove("skeleton-text"));await load()}catch{location.href="/?login=required"}}
 $("#account-refresh").addEventListener("click",loadAppointments);
 $("#requests-refresh").addEventListener("click",loadRequests);
+$("#pharmacy-history-refresh").addEventListener("click",loadPharmacyHistory);
 $("#account-logout").addEventListener("click",async()=>{try{await api("/api/auth/logout",{method:"POST"});location.href="/"}catch(e){toast(e.message)}});
 if(window.lucide)lucide.createIcons();init();
