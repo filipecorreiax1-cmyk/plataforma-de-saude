@@ -20,10 +20,10 @@ const {saoPauloDate,isOperatingDate,isAllowedPeriod,isAllowedOperatingSchedule,i
 const {isUnitOpenForDate,isUnitOpenForSchedule}=require("./unit-operating-calendar");
 const {isUnitOpenAt,nextUnitResponseDeadline}=require("./service-request-deadline");
 const safe=u=>({id:u.id,name:u.name,email:u.email,role:u.role,cpf:cpfMask(u.cpf),susCard:susMask(u.susCard),phone:u.phone,twoFactorOn:u.twoFactorOn});
-const token=u=>jwt.sign({sub:u.id},SECRET,{expiresIn:"8h",issuer:"saude",audience:"portal"});
-const auth=()=>async(req,res,next)=>{try{const t=req.cookies.saude_session||(req.headers.authorization||"").replace(/^Bearer /i,"");if(!t)return res.status(401).json({error:"Faça login para continuar."});const p=jwt.verify(t,SECRET,{issuer:"saude",audience:"portal"});const u=await prisma.user.findUnique({where:{id:p.sub}});if(!u||!u.active)return res.status(401).json({error:"Sessão inválida."});req.user=u;next()}catch{return res.status(401).json({error:"Sessão expirada ou inválida."})}};
+const token=(u,mfaVerified=false)=>jwt.sign({sub:u.id,mfa:Boolean(mfaVerified)},SECRET,{expiresIn:"8h",issuer:"saude",audience:"portal"});
+const auth=()=>async(req,res,next)=>{try{const t=req.cookies.saude_session||(req.headers.authorization||"").replace(/^Bearer /i,"");if(!t)return res.status(401).json({error:"Faça login para continuar."});const p=jwt.verify(t,SECRET,{issuer:"saude",audience:"portal"});const u=await prisma.user.findUnique({where:{id:p.sub}});if(!u||!u.active)return res.status(401).json({error:"Sessão inválida."});req.user=u;req.authClaims=p;next()}catch{return res.status(401).json({error:"Sessão expirada ou inválida."})}};
 const roles=(...r)=>(req,res,next)=>{
- if(req.user.role==="ADMIN"&&!req.user.twoFactorOn&&!req.path.includes("/2fa/"))return res.status(403).json({error:"Configure a autenticação em duas etapas da conta administradora antes de continuar."});
+ if(req.user.role==="ADMIN"&&(!req.user.twoFactorOn||req.authClaims?.mfa!==true)&&!req.path.includes("/2fa/"))return res.status(403).json({error:"Entre novamente com o código de autenticação em duas etapas para continuar."});
  return r.includes(req.user.role)?next():res.status(403).json({error:"Acesso não autorizado."});
 };
 const log=(actorId,action,entity,entityId)=>prisma.auditEvent.create({data:{actorId,action,entity,entityId}}).catch(()=>{});
@@ -41,7 +41,7 @@ app.get("/api/internal/expire-service-requests",async(req,res)=>{
 });
 
 app.post("/api/auth/register",registerLimiter,async(req,res)=>{try{const d=z.object({name:z.string().trim().min(3).max(100),email:z.string().email().max(160),password:z.string().min(10).max(72),cpf:cpfSchema,phone:z.string().min(10).max(20),susCard:z.string().optional(),privacyNoticeAccepted:z.literal(true)}).parse(req.body);const email=d.email.toLowerCase();if(await prisma.user.findFirst({where:{OR:[{email},{cpf:d.cpf}]}}))return res.status(409).json({error:"Já existe cadastro com este e-mail ou CPF."});const u=await prisma.user.create({data:{name:d.name,email,cpf:d.cpf,phone:d.phone,susCard:d.susCard?d.susCard.replace(/\D/g,""):null,privacyNoticeAcceptedAt:new Date(),passwordHash:await bcrypt.hash(d.password,12),role:"PATIENT"}});await log(u.id,"PATIENT_REGISTERED","User",u.id);res.status(201).json({message:"Cadastro realizado. Faça login para continuar.",user:safe(u)})}catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível realizar o cadastro."})}});
-app.post("/api/auth/login",loginLimiter,async(req,res)=>{try{const d=z.object({email:z.string().email(),password:z.string().min(1),otp:z.string().optional()}).parse(req.body);const u=await prisma.user.findUnique({where:{email:d.email.toLowerCase()}});if(!u||!u.active||!await bcrypt.compare(d.password,u.passwordHash))return res.status(401).json({error:"E-mail ou senha incorretos."});const requires2FA=["DOCTOR","NURSE","RECEPTIONIST","PHARMACIST","COORDINATOR"].includes(u.role)||(u.role==="ADMIN"&&u.twoFactorOn);if(requires2FA&&(!u.twoFactorOn||!u.twoFactorSecret))return res.status(403).json({error:"Esta conta profissional precisa ter a autenticação em duas etapas configurada e ativada pelo administrador antes do primeiro acesso."});if(requires2FA&&!d.otp)return res.json({requiresTwoFactor:true,message:"Senha confirmada. Informe o código de 6 dígitos do aplicativo autenticador e entre novamente."});if(requires2FA&&!speakeasy.totp.verify({secret:u.twoFactorSecret,encoding:"base32",token:d.otp,window:1}))return res.status(401).json({error:"Código de autenticação em duas etapas inválido. Confira o código atual do aplicativo autenticador."});res.cookie("saude_session",token(u),{httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"strict",maxAge:28800000,path:"/"});await log(u.id,"LOGIN","User",u.id);res.json({user:safe(u)})}catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Dados de acesso inválidos."})}});
+app.post("/api/auth/login",loginLimiter,async(req,res)=>{try{const d=z.object({email:z.string().email(),password:z.string().min(1),otp:z.string().optional()}).parse(req.body);const u=await prisma.user.findUnique({where:{email:d.email.toLowerCase()}});if(!u||!u.active||!await bcrypt.compare(d.password,u.passwordHash))return res.status(401).json({error:"E-mail ou senha incorretos."});const requires2FA=["DOCTOR","NURSE","RECEPTIONIST","PHARMACIST","COORDINATOR"].includes(u.role)||(u.role==="ADMIN"&&u.twoFactorOn);if(requires2FA&&(!u.twoFactorOn||!u.twoFactorSecret))return res.status(403).json({error:"Esta conta profissional precisa ter a autenticação em duas etapas configurada e ativada pelo administrador antes do primeiro acesso."});if(requires2FA&&!d.otp)return res.json({requiresTwoFactor:true,message:"Senha confirmada. Informe o código de 6 dígitos do aplicativo autenticador e entre novamente."});if(requires2FA&&!speakeasy.totp.verify({secret:u.twoFactorSecret,encoding:"base32",token:d.otp,window:1}))return res.status(401).json({error:"Código de autenticação em duas etapas inválido. Confira o código atual do aplicativo autenticador."});res.cookie("saude_session",token(u,requires2FA),{httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"strict",maxAge:28800000,path:"/"});await log(u.id,"LOGIN","User",u.id);res.json({user:safe(u)})}catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Dados de acesso inválidos."})}});
 app.post("/api/auth/logout",(q,s)=>s.clearCookie("saude_session",{httpOnly:true,sameSite:"strict",secure:process.env.NODE_ENV==="production",path:"/"}).json({message:"Sessão encerrada."}));
 app.get("/api/auth/me",auth(),(q,s)=>s.json({user:safe(q.user)}));
 // Provisionamento de 2FA: somente administrador pode iniciar; o profissional confirma o código no app autenticador.
@@ -863,7 +863,7 @@ app.patch("/api/admin/pharmacy/locations/:locationId/habilitation",auth(),roles(
 // A origem só baixa no despacho; o destino só recebe saldo após conferência física.
 app.get("/api/admin/pharmacy/transfers",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
-  if(req.user.role==="PHARMACIST"&&(!req.user.twoFactorOn||!req.user.twoFactorSecret))return res.status(403).json({error:"Ative a autenticação em duas etapas para consultar transferências."});
+  if(req.user.role==="PHARMACIST"&&(!req.user.twoFactorOn||!req.user.twoFactorSecret||req.authClaims?.mfa!==true))return res.status(403).json({error:"Entre novamente com o código de autenticação em duas etapas para consultar transferências."});
   const where={};
   if(req.user.role==="PHARMACIST")where.OR=[{sourceLocation:{staffPermissions:{some:{userId:req.user.id,permission:{in:["STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE"]},revokedAt:null,validFrom:{lte:new Date()},OR:[{validUntil:null},{validUntil:{gt:new Date()}}]}}}},{destinationLocation:{staffPermissions:{some:{userId:req.user.id,permission:"STOCK_TRANSFER_RECEIVE",revokedAt:null,validFrom:{lte:new Date()},OR:[{validUntil:null},{validUntil:{gt:new Date()}}]}}}}];
   if(req.query.locationId)where.AND=[{OR:[{sourceLocationId:req.query.locationId},{destinationLocationId:req.query.locationId}]}];
@@ -1210,7 +1210,7 @@ app.post("/api/admin/pharmacy/locations/:locationId/reservations",auth(),roles("
   const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
   const reservation=await prisma.$transaction(async tx=>{
    const citizenRequest=d.citizenRequestId?await tx.pharmacyCitizenRequest.findUnique({where:{id:d.citizenRequestId}}):null;
-   if(d.citizenRequestId&&!citizenRequestMatchesReservation(citizenRequest,{pharmacyLocationId:req.params.locationId,patientRecordId:d.patientRecordId,medicationId:citizenRequest?.medicationId,program:d.program,quantity:d.quantity}))throw Object.assign(new Error("O pedido do cidadão não está em análise ou os dados da reserva não correspondem à solicitação."),{status:409});
+   if(d.citizenRequestId&&!citizenRequest)throw Object.assign(new Error("Pedido do cidadão não encontrado."),{status:404});
    const [location,batch,patient]=await Promise.all([
     tx.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,municipality:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}}),
     tx.medicationBatch.findFirst({where:{id:d.batchId,pharmacyLocationId:req.params.locationId},include:{medication:{select:{id:true,name:true,active:true,requiresPrescription:true,classification:true,controlledCategory:true}}}}),
@@ -1220,6 +1220,7 @@ app.post("/api/admin/pharmacy/locations/:locationId/reservations",auth(),roles("
    if(!batch||batch.status!=="AVAILABLE"||batch.expiresAt<=today||!batch.medication.active)throw Object.assign(new Error("Lote indisponível, vencido ou medicamento inativo."),{status:409});
    if(citizenRequest&&batch.medicationId!==citizenRequest.medicationId)throw Object.assign(new Error("O lote selecionado não corresponde ao medicamento solicitado pelo cidadão."),{status:409});
    if(!patient||(patient.municipality!==location.municipality&&patient.referenceHealthUnit?.municipality!==location.municipality))throw Object.assign(new Error("Cidadão não pertence ao município atendido por esta farmácia."),{status:404});
+    if(citizenRequest&&!citizenRequestMatchesReservation(citizenRequest,{pharmacyLocationId:location.id,patientRecordId:patient.id,medicationId:batch?.medicationId,program:d.program,quantity:d.quantity}))throw Object.assign(new Error("O pedido do cidadão não está em análise ou os dados da reserva não correspondem à solicitação."),{status:409});
    if(batch.medication.requiresPrescription&&!d.prescriptionReference)throw Object.assign(new Error("Informe a referência da receita antes de reservar este medicamento."),{status:400});
    if(batch.medication.classification==="SPECIALIZED"&&d.program!=="CEAF")throw Object.assign(new Error("Medicamento especializado exige o programa CEAF."),{status:400});
    if(batch.medication.classification==="CONTROLLED"&&d.program!=="CONTROLLED")throw Object.assign(new Error("Medicamento controlado exige o programa CONTROLLED."),{status:400});
@@ -1356,9 +1357,9 @@ app.post("/api/admin/pharmacy/locations/:locationId/stock/receipts",auth(),roles
 });
 
 
-async function hasPharmacyPermission(user,locationId,permissions){
- if(user.role==="ADMIN")return true;
- if(user.role!=="PHARMACIST"||!user.twoFactorOn||!user.twoFactorSecret)return false;
+async function hasPharmacyPermission(user,locationId,permissions,mfaVerified=false){
+ if(user.role==="ADMIN")return mfaVerified===true;
+ if(user.role!=="PHARMACIST"||!user.twoFactorOn||!user.twoFactorSecret||mfaVerified!==true)return false;
  const now=new Date();
  const location=await prisma.pharmacyLocation.findUnique({where:{id:locationId},select:{id:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}});
  if(!location||!location.active||location.habilitationStatus!=="ACTIVE"||(location.habilitatedFrom&&location.habilitatedFrom>now)||(location.habilitatedUntil&&location.habilitatedUntil<=now)||(location.healthUnitId&&!location.healthUnit?.active))return false;
@@ -1370,7 +1371,7 @@ async function hasPharmacyPermission(user,locationId,permissions){
  return Boolean(permission);
 }
 async function requirePharmacyPermission(req,res,locationId,permissions){
- if(await hasPharmacyPermission(req.user,locationId,permissions))return true;
+ if(await hasPharmacyPermission(req.user,locationId,permissions,req.authClaims?.mfa===true))return true;
  res.status(403).json({error:"Você não possui permissão vigente para esta operação nesta farmácia. Confirme também o vínculo à unidade e a autenticação em duas etapas."});
  return false;
 }
