@@ -80,6 +80,26 @@ enum PharmacyTechnicalResponsibilityStatus {
   REVOKED
 }
 
+enum MedicationBatchStatus {
+  AVAILABLE
+  QUARANTINE
+  BLOCKED
+  RECALLED
+  EXPIRED
+  DEPLETED
+}
+
+enum StockMovementType {
+  RECEIPT
+  LOSS
+  ADJUSTMENT
+  TRANSFER_OUT
+  TRANSFER_IN
+  DISPENSE
+  RESERVATION_HOLD
+  RESERVATION_RELEASE
+}
+
 enum AppointmentStatus {
   SCHEDULED
   CANCELLED
@@ -198,6 +218,8 @@ model User {
   medicationsUpdated Medication[] @relation("MedicationUpdatedBy")
   medicationImagesUploaded MedicationImage[] @relation("MedicationImageUploadedBy")
   pharmacyLocationsCreated PharmacyLocation[] @relation("PharmacyLocationCreatedBy")
+  medicationBatchesReceived MedicationBatch[] @relation("MedicationBatchReceivedBy")
+  stockMovements StockMovement[] @relation("StockMovementActor")
   pharmacyRulesConfigured PharmacyMedicationRule[]
   pharmacyPermissions PharmacyStaffPermission[] @relation("PharmacyPermissionUser")
   pharmacyPermissionsGranted PharmacyStaffPermission[] @relation("PharmacyPermissionGrantedBy")
@@ -645,6 +667,7 @@ model Medication {
   updatedBy             User?                     @relation("MedicationUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
   images                MedicationImage[]
   pharmacyRules         PharmacyMedicationRule[]
+  batches               MedicationBatch[]
   @@index([name, active])
   @@index([activeIngredient, concentration])
   @@index([classification, active])
@@ -693,6 +716,8 @@ model PharmacyLocation {
   staffPermissions    PharmacyStaffPermission[]
   technicalResponsibilities PharmacyTechnicalResponsibility[]
   medicationRules PharmacyMedicationRule[]
+  medicationBatches MedicationBatch[]
+  stockMovements StockMovement[]
   @@index([healthUnitId, active])
   @@index([municipality, type, habilitationStatus])
 }
@@ -767,4 +792,56 @@ model PharmacyMedicationRule {
   @@unique([medicationId, pharmacyLocationId, program])
   @@index([pharmacyLocationId, program, enabled])
   @@index([medicationId, enabled])
+}
+
+
+/// Lote físico por medicamento e local. Saldos só mudam junto com movimento registrado.
+model MedicationBatch {
+  id                      String                @id @default(uuid())
+  medicationId            String
+  pharmacyLocationId      String
+  manufacturer            String                @db.VarChar(160)
+  batchNumber             String                @db.VarChar(100)
+  manufacturedAt          DateTime?             @db.Date
+  expiresAt               DateTime              @db.Date
+  receivedAt              DateTime              @default(now())
+  sourceDocumentReference String?               @db.VarChar(160)
+  quantityReceived        Int
+  quantityOnHand          Int
+  status                  MedicationBatchStatus @default(AVAILABLE)
+  receivedById            String
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+  medication              Medication            @relation(fields: [medicationId], references: [id], onDelete: Restrict)
+  pharmacyLocation        PharmacyLocation      @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
+  receivedBy              User                  @relation("MedicationBatchReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
+  movements               StockMovement[]
+  @@unique([medicationId, pharmacyLocationId, manufacturer, batchNumber])
+  @@index([pharmacyLocationId, status, expiresAt])
+  @@index([medicationId, pharmacyLocationId, expiresAt])
+}
+
+/// Livro-razão imutável: movimentos positivos; sentido define entrada ou saída.
+model StockMovement {
+  id                    String            @id @default(uuid())
+  batchId               String
+  pharmacyLocationId    String
+  movementType          StockMovementType
+  quantity              Int
+  sourceLocationId      String?
+  destinationLocationId String?
+  referenceType         String?           @db.VarChar(60)
+  referenceId           String?           @db.VarChar(100)
+  documentReference     String?           @db.VarChar(160)
+  reason                String?           @db.VarChar(500)
+  actorId               String
+  approvedById          String?
+  occurredAt            DateTime          @default(now())
+  createdAt             DateTime          @default(now())
+  batch                 MedicationBatch   @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  pharmacyLocation      PharmacyLocation  @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
+  actor                 User              @relation("StockMovementActor", fields: [actorId], references: [id], onDelete: Restrict)
+  @@index([pharmacyLocationId, createdAt])
+  @@index([batchId, createdAt])
+  @@index([movementType, createdAt])
 }
