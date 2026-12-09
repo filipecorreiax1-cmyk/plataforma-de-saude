@@ -166,8 +166,10 @@ $("#pharmacy-citizen-form")?.addEventListener("submit",async event=>{
  event.preventDefault();const form=event.currentTarget,button=event.submitter||form.querySelector('[type="submit"]'),restore=beginButtonLoading(button,"Enviando...");
  $("#pharmacy-citizen-error").textContent="";
  try{
-  const selected=pharmacyCitizenCatalog[Number($("#pharmacy-citizen-item").value)];
-  if(!selected)throw new Error("Selecione um medicamento e uma farmácia.");
+  const selectedIndex=$("#pharmacy-citizen-item").value;
+  if(selectedIndex==="")throw new Error("Selecione um medicamento e uma farmácia.");
+  const selected=pharmacyCitizenCatalog[Number(selectedIndex)];
+  if(!selected)throw new Error("A opção selecionada não está mais disponível. Atualize o catálogo.");
   const result=await api("/api/patient/pharmacy-requests",{method:"POST",body:JSON.stringify({medicationId:selected.medication.id,pharmacyLocationId:selected.pharmacyLocation.id,program:selected.program,quantity:Number($("#pharmacy-citizen-quantity").value),prescriptionReference:$("#pharmacy-citizen-prescription").value.trim()||null,notes:$("#pharmacy-citizen-notes").value.trim()||null})});
   form.reset();$("#pharmacy-citizen-quantity").value="1";toast(result.message);await loadPharmacyCitizenRequests();
  }catch(error){$("#pharmacy-citizen-error").textContent=error.message;}
