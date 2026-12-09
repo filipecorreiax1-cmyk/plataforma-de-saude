@@ -979,6 +979,8 @@ app.post("/api/admin/pharmacy/transfers/:transferId/incident",auth(),roles("ADMI
    for(const input of d.items){
     const item=t.items.find(x=>x.id===input.itemId);
     if(!item||input.dispatchedQuantity!==item.quantity)throw Object.assign(new Error("A quantidade despachada informada não corresponde ao registro original."),{status:409});
+    if(input.receivedQuantity>item.quantity&&d.incidentType!=="QUANTITY_EXCESS")throw Object.assign(new Error("Quantidade recebida acima do despacho exige ocorrência do tipo excesso."),{status:400});
+    if(input.condition==="MISSING"&&input.receivedQuantity!==0)throw Object.assign(new Error("Item marcado como não localizado não pode ter quantidade recebida."),{status:400});
     if(input.receivedQuantity===item.quantity&&input.condition==="INTACT")throw Object.assign(new Error("Este item não apresenta divergência. Registre apenas itens com diferença ou avaria."),{status:400});
    }
    const incident=await tx.stockTransferIncident.create({data:{
@@ -1029,9 +1031,11 @@ app.post("/api/admin/pharmacy/transfers/:transferId/incident/resolve",auth(),rol
     const item=t.items.find(x=>x.id===input.itemId),report=reported.find(x=>x.itemId===input.itemId);
     if(!item||!report||report.dispatchedQuantity!==item.quantity)throw Object.assign(new Error("Os dados da ocorrência não correspondem aos itens despachados."),{status:409});
     const physical=input.acceptedQuantity+input.quarantineQuantity+input.returnQuantity;
-    if(physical+input.missingQuantity!==item.quantity||physical!==report.receivedQuantity)throw Object.assign(new Error("A soma das destinações precisa corresponder exatamente à quantidade conferida e à quantidade despachada."),{status:400});
+    const expectedMissing=Math.max(0,item.quantity-report.receivedQuantity);
+    const excess=Math.max(0,report.receivedQuantity-item.quantity);
+    if(physical!==report.receivedQuantity||input.missingQuantity!==expectedMissing||input.quarantineQuantity<excess)throw Object.assign(new Error("As destinações devem corresponder ao recebido; faltantes devem refletir a diferença e qualquer excesso precisa ficar em quarentena."),{status:400});
     if(input.acceptedQuantity>0&&report.condition!=="INTACT")throw Object.assign(new Error("Somente itens registrados como íntegros podem ser classificados como aceitos. Itens avariados, vencidos ou com condição incerta devem ficar em quarentena ou devolução."),{status:409});
-    resolution.push({itemId:item.id,medicationId:item.sourceBatch.medicationId,batchNumber:item.sourceBatch.batchNumber,dispatchedQuantity:item.quantity,physicallyReceivedQuantity:physical,acceptedQuantity:input.acceptedQuantity,quarantineQuantity:input.quarantineQuantity,returnQuantity:input.returnQuantity,missingQuantity:input.missingQuantity,reportedCondition:report.condition});
+    resolution.push({itemId:item.id,medicationId:item.sourceBatch.medicationId,batchNumber:item.sourceBatch.batchNumber,dispatchedQuantity:item.quantity,physicallyReceivedQuantity:physical,acceptedQuantity:input.acceptedQuantity,quarantineQuantity:input.quarantineQuantity,returnQuantity:input.returnQuantity,missingQuantity:input.missingQuantity,excessQuantity:excess,reportedCondition:report.condition});
    }
    return tx.stockTransferIncident.update({where:{id:incident.id},data:{status:"RESOLVED",resolvedById:req.user.id,resolvedAt:new Date(),resolutionNote:d.note,resolutionDocumentReference:d.documentReference,resolutionItems:resolution}});
   },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
