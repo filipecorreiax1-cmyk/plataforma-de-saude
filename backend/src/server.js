@@ -1113,7 +1113,7 @@ app.get("/api/admin/pharmacy/locations/:locationId/inventory",auth(),roles("ADMI
 });
 app.get("/api/admin/pharmacy/locations/:locationId/stock",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
-  if(!await requirePharmacyPermission(req,res,req.params.locationId,["REPORT_VIEW","STOCK_RECEIVE","INVENTORY_COUNT","STOCK_ADJUST_REQUEST"]))return;
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["REPORT_VIEW","STOCK_RECEIVE","INVENTORY_COUNT","STOCK_ADJUST_REQUEST","STOCK_TRANSFER_RECEIVE"]))return;
   const location=await prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,name:true,active:true,habilitationStatus:true}});
   if(!location)return res.status(404).json({error:"Farmácia não encontrada."});
   const batches=await prisma.medicationBatch.findMany({
