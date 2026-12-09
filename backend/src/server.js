@@ -1146,7 +1146,7 @@ app.get("/api/pharmacy/locations/:locationId/patient-lookup",auth(),roles("ADMIN
   const raw=String(req.query.q||"").trim();
   const scope={OR:[{municipality:location.municipality},{referenceHealthUnit:{is:{municipality:location.municipality}}}]};
   let patients=[];
-  if(/^[\d.\\/\\-\\s]+$/.test(raw)&&raw.replace(/\D/g,"").length>0){
+  if(/^[0-9./\s-]+$/.test(raw)&&raw.replace(/\D/g,"").length>0){
    const digits=raw.replace(/\D/g,"");
    const identity=patientIdentityInput.parse({cpf:digits.length===11?digits:undefined,susCard:digits.length===15?digits:undefined});
    const where=identity.cpf?{cpfLookupHash:hashPatientIdentifier("CPF",identity.cpf)}:{susLookupHash:hashPatientIdentifier("SUS",identity.susCard)};
