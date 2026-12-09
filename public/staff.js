@@ -367,6 +367,7 @@ async function mountPharmacyOperations(prefix,adminMode){
  root.innerHTML=pharmacyOpsMarkup(prefix);
  const $p=id=>$("#"+prefix+"-"+id);
  const state={locations:[],batches:[],medications:[],sessions:[],transfers:[]};
+ const can=permission=>adminMode||Boolean(state.locations.find(x=>x.id===$p("location").value)?.staffPermissions?.some(x=>x.permission===permission));
  async function loadLocations(){
   const d=await api(adminMode?"/api/admin/pharmacy/locations":"/api/pharmacy/locations");
   state.locations=d.locations||[];const select=$p("location");
@@ -390,6 +391,7 @@ async function mountPharmacyOperations(prefix,adminMode){
   $p("blocked").textContent=Number(d.summary?.blockedUnits||0).toLocaleString("pt-BR");
   $p("expired").textContent=Number(d.summary?.expiredLots||0).toLocaleString("pt-BR");
   $p("batches").innerHTML=state.batches.length?state.batches.map(b=>'<article class="appointment-row"><b>'+esc(b.medication.name)+' · '+esc(b.medication.concentration||"")+'</b><p>Princípio ativo: '+esc(b.medication.activeIngredient||"—")+' · Unidade: '+esc(b.medication.unitOfMeasure||"—")+'</p><p>Fabricante: '+esc(b.manufacturer)+' · Lote: '+esc(b.batchNumber)+'</p><p>Validade: '+pharmacyDate(b.expiresAt)+' · Quantidade física: <b>'+b.quantityOnHand+'</b> · '+esc(pharmacyStatusLabel(b.status))+'</p><div class="form-grid"><label>Alterar situação<select data-batch-status="'+b.id+'"><option value="">Manter situação</option><option value="AVAILABLE">Disponível</option><option value="QUARANTINE">Quarentena</option><option value="BLOCKED">Bloquear</option><option value="RECALLED">Recolhido</option></select></label><label>Registrar perda (unidades)<input type="number" min="1" max="'+Math.max(1,b.quantityOnHand)+'" data-loss-quantity="'+b.id+'" '+(b.quantityOnHand<1?'disabled':'')+'></label><label>Motivo da perda<input maxlength="500" data-loss-reason="'+b.id+'"></label><div class="walkin-search-action"><button type="button" class="button button-outline" data-loss-save="'+b.id+'" '+(b.quantityOnHand<1?'disabled':'')+'>Registrar perda</button></div></div></article>').join(""):'<p class="muted">Nenhum lote cadastrado nesta farmácia.</p>';
+  if(!can("STOCK_ADJUST_REQUEST"))$p("batches").querySelectorAll("[data-batch-status],[data-loss-quantity],[data-loss-reason],[data-loss-save]").forEach(el=>el.disabled=true);
   $p("transfer-batch").innerHTML='<option value="">Selecione o lote</option>'+state.batches.filter(b=>b.status==="AVAILABLE"&&b.quantityOnHand>0&&new Date(b.expiresAt)>new Date()).map(b=>'<option value="'+b.id+'">'+esc(b.medication.name)+' · '+esc(b.batchNumber)+' · saldo '+b.quantityOnHand+'</option>').join("");
  }
  async function loadInventory(){
@@ -401,13 +403,15 @@ async function mountPharmacyOperations(prefix,adminMode){
   const locationId=$p("location").value;if(!locationId)return;
   const d=await api("/api/admin/pharmacy/transfers?locationId="+encodeURIComponent(locationId));state.transfers=d.transfers||[];
   const names=new Map(state.locations.map(x=>[x.id,x.name]));
-  $p("destination").innerHTML='<option value="">Selecione o destino</option>'+state.locations.filter(x=>x.id!==locationId&&x.active!==false).map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join("");
+  $p("destination").innerHTML='<option value="">Selecione o destino</option>'+state.locations.filter(x=>x.id!==locationId&&x.active!==false&&x.habilitationStatus==="ACTIVE").map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join("");
   $p("transfers").innerHTML=state.transfers.length?state.transfers.map(t=>'<article class="appointment-row"><b>Transferência · '+esc(({REQUESTED:"Solicitada",APPROVED:"Aprovada",DISPATCHED:"Em trânsito",RECEIVED:"Recebida",REJECTED:"Rejeitada",CANCELLED:"Cancelada"})[t.status]||t.status)+'</b><p>Origem: '+esc(t.sourceLocation.name)+' · Destino: '+esc(t.destinationLocation.name)+'</p><p>Solicitada em '+pharmacyDate(t.requestedAt)+' · Itens: '+t.items.length+'</p><ul>'+t.items.map(it=>'<li>'+esc(it.sourceBatch.medication.name)+' · lote '+esc(it.sourceBatch.batchNumber)+' · '+it.quantity+' unidades</li>').join("")+'</ul>'+(t.status==="REQUESTED"?'<button type="button" class="button button-primary" data-transfer-review="'+t.id+'" data-decision="APPROVE">Aprovar</button> <button type="button" class="button button-outline" data-transfer-review="'+t.id+'" data-decision="REJECT">Rejeitar</button>':'')+(t.status==="APPROVED"?'<button type="button" class="button button-primary" data-transfer-dispatch="'+t.id+'">Registrar despacho</button>':'')+(t.status==="DISPATCHED"?'<button type="button" class="button button-primary" data-transfer-receive="'+t.id+'">Conferir recebimento</button>':'')+'</article>').join(""):'<p class="muted">Nenhuma transferência relacionada a esta farmácia.</p>';
  }
  async function loadAll(){
   const locationId=$p("location").value;if(!locationId)return;
   $p("message").textContent="Atualizando estoque e operações...";
-  try{await Promise.all([loadStock(),loadMedications(),loadInventory(),loadTransfers()]);$p("message").textContent="Dados atualizados. O saldo exibido é físico e não representa disponibilidade para dispensação."}
+  try{await Promise.all([loadStock(),loadMedications(),can("INVENTORY_COUNT")||can("STOCK_ADJUST_APPROVE")?loadInventory():Promise.resolve(),can("STOCK_TRANSFER_REQUEST")||can("STOCK_TRANSFER_APPROVE")||can("STOCK_TRANSFER_RECEIVE")?loadTransfers():Promise.resolve()]);
+   $p("receipt").closest("section").hidden=!can("STOCK_RECEIVE");$p("inventory-start").closest("section").hidden=!(can("INVENTORY_COUNT")||can("STOCK_ADJUST_APPROVE"));$p("inventory-start").hidden=!can("INVENTORY_COUNT");$p("transfer-form").hidden=!can("STOCK_TRANSFER_REQUEST");$p("destination").disabled=!can("STOCK_TRANSFER_REQUEST");
+   $p("message").textContent="Dados atualizados. O saldo exibido é físico e não representa disponibilidade para dispensação."}
   catch(e){$p("message").textContent=e.message}
  }
  $p("location").addEventListener("change",loadAll);$p("refresh").addEventListener("click",loadAll);
