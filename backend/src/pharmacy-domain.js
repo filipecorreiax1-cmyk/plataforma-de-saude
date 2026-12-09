@@ -14,4 +14,6 @@ function missingRequiredDocuments(required=[],confirmed=[]){
  return required.filter(item=>!accepted.has(item));
 }
 function isCitizenRequestCancellable(status){return status==="REQUESTED"||status==="WAITING_DOCUMENTS";}
-module.exports={calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable};
+function isCitizenRequestTransitionAllowed(current,next){const allowed={REQUESTED:["IN_REVIEW","WAITING_DOCUMENTS","REJECTED"],IN_REVIEW:["WAITING_DOCUMENTS","REJECTED"],WAITING_DOCUMENTS:["IN_REVIEW","REJECTED"]};return Boolean(allowed[current]?.includes(next));}
+function citizenRequestMatchesReservation(request,data){return Boolean(request&&request.status==="IN_REVIEW"&&request.pharmacyLocationId===data.pharmacyLocationId&&request.patientRecordId===data.patientRecordId&&request.medicationId===data.medicationId&&request.program===data.program&&Number.isInteger(data.quantity)&&data.quantity>0&&data.quantity<=request.requestedQuantity);}
+module.exports={calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation};
