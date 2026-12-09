@@ -371,3 +371,33 @@ Limites importantes:
 - a migração ainda não foi aplicada a nenhum banco real.
 
 A próxima etapa deverá adicionar bloqueios/quarentena/recolhimento e inventário com divergência auditada, antes de liberar transferências ou dispensação.
+
+## 13. Bloqueios, perdas e inventário físico
+
+A branch inclui uma primeira camada administrativa de controle:
+- lote pode ser marcado como disponível, quarentena, bloqueado ou recolhido; motivo obrigatório e evento de auditoria;
+- lote vencido ou recolhido não pode ser reativado como disponível;
+- perda exige quantidade positiva, motivo e referência documental opcional; atualização de saldo usa condição atômica para impedir saldo negativo;
+- inventário captura fotografia do saldo por lote e local;
+- apenas um inventário aberto/em contagem/aguardando aprovação por farmácia;
+- cada lote precisa ser contado; divergência exige justificativa;
+- envio do inventário bloqueia novas contagens;
+- aprovação/rejeição exige outro administrador, diferente de quem abriu ou contou;
+- aprovação cria movimentos ADJUSTMENT imutáveis para cada divergência e atualiza saldo na mesma transação;
+- rejeição não altera saldo;
+- a quantidade física pode superar a soma das entradas documentadas quando um ajuste positivo é aprovado; o movimento de ajuste registra a diferença, mantendo a trilha histórica.
+
+Rotas administrativas:
+- PATCH /api/admin/pharmacy/locations/:locationId/stock/batches/:batchId/status
+- POST /api/admin/pharmacy/locations/:locationId/stock/batches/:batchId/losses
+- POST /api/admin/pharmacy/locations/:locationId/inventory
+- PATCH /api/admin/pharmacy/inventory/:sessionId/counts/:countId
+- POST /api/admin/pharmacy/inventory/:sessionId/submit
+- POST /api/admin/pharmacy/inventory/:sessionId/review
+
+Limites mantidos:
+- rotas nesta etapa restritas a ADMIN; permissões granulares de estoque para farmacêuticos e estoquistas serão conectadas após testes de segregação;
+- não existe tela de estoque/inventário;
+- ainda não existem transferências entre locais, reservas ou dispensação;
+- nenhuma migração foi aplicada a banco real;
+- o inventário é por lote; movimentos durante inventário são reconciliados comparando contagem com saldo atual no momento da aprovação, sem sobrescrever a trilha de movimentos.
