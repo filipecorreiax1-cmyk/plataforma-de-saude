@@ -401,3 +401,32 @@ Limites mantidos:
 - ainda não existem transferências entre locais, reservas ou dispensação;
 - nenhuma migração foi aplicada a banco real;
 - o inventário é por lote; movimentos durante inventário são reconciliados comparando contagem com saldo atual no momento da aprovação, sem sobrescrever a trilha de movimentos.
+
+## 14. Transferências entre farmácias
+
+A branch passa a incluir um fluxo inicial de transferência entre locais:
+- solicitação identifica origem, destino e lotes/quantidades; origem e destino precisam ser diferentes e ambos habilitados/vigentes;
+- cada medicamento precisa ter regra de atendimento ativa e vigente no destino;
+- solicitação não baixa nem reserva saldo;
+- aprovação é segregada: solicitante não pode aprovar;
+- despacho é segregado: aprovador não pode executar o despacho;
+- no despacho, o saldo da origem é decrementado atomicamente e cada lote gera movimento TRANSFER_OUT;
+- o destino não recebe crédito no despacho;
+- recebimento exige conferência de todos os itens, quantidade integral e conferente diferente do despachante;
+- só após conferência o sistema cria/atualiza o lote correspondente no destino e registra TRANSFER_IN;
+- lote mantém fabricante, número e validade; conflitos de validade ou lote bloqueado impedem crédito;
+- transferência e movimentos ficam relacionados por referência, preservando rastreabilidade.
+
+Rotas administrativas:
+- GET /api/admin/pharmacy/transfers
+- POST /api/admin/pharmacy/transfers
+- POST /api/admin/pharmacy/transfers/:transferId/approve
+- POST /api/admin/pharmacy/transfers/:transferId/dispatch
+- POST /api/admin/pharmacy/transfers/:transferId/receive
+
+Limites e salvaguardas:
+- fluxo ainda restrito a ADMIN enquanto as permissões granulares por local e 2FA não forem integradas e testadas;
+- divergência física no recebimento não credita parcialmente o lote: a transferência permanece pendente para apuração, sem criar saldo fictício;
+- não existe cancelamento após despacho nem fluxo de ocorrência de transporte nesta entrega;
+- reservas e dispensação ainda não estão implementadas;
+- nenhuma migração foi aplicada a banco real.
