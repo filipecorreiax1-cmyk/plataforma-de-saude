@@ -736,9 +736,12 @@ app.post("/api/admin/pharmacy/locations/:locationId/permissions",auth(),roles("A
   }
   const now=new Date(),validUntil=d.validUntil?new Date(d.validUntil):null;
   if(validUntil&&validUntil<=now)return res.status(400).json({error:"A validade da permissão deve ser futura."});
-  const existing=await prisma.pharmacyStaffPermission.findFirst({where:{userId:staff.id,pharmacyLocationId:location.id,permission:d.permission,revokedAt:null,OR:[{validUntil:null},{validUntil:{gt:now}}]},select:{id:true}});
-  if(existing)return res.status(409).json({error:"Esta permissão já está ativa para o profissional nesta farmácia."});
-  const permission=await prisma.pharmacyStaffPermission.create({data:{userId:staff.id,pharmacyLocationId:location.id,permission:d.permission,grantedById:req.user.id,validUntil,reason:d.reason}});
+  const existing=await prisma.pharmacyStaffPermission.findFirst({where:{userId:staff.id,pharmacyLocationId:location.id,permission:d.permission,revokedAt:null},select:{id:true,validUntil:true}});
+  if(existing&&(!existing.validUntil||existing.validUntil>now))return res.status(409).json({error:"Esta permissão já está ativa para o profissional nesta farmácia."});
+  const permission=await prisma.$transaction(async tx=>{
+   if(existing)await tx.pharmacyStaffPermission.update({where:{id:existing.id},data:{revokedAt:now}});
+   return tx.pharmacyStaffPermission.create({data:{userId:staff.id,pharmacyLocationId:location.id,permission:d.permission,grantedById:req.user.id,validUntil,reason:d.reason}});
+  });
   await log(req.user.id,"PHARMACY_PERMISSION_GRANTED","PharmacyStaffPermission",permission.id);
   res.status(201).json({permission,message:"Permissão concedida somente para esta farmácia."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível conceder a permissão."})}
