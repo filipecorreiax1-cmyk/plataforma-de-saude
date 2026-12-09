@@ -1109,6 +1109,61 @@ app.post("/api/admin/pharmacy/transfers/:transferId/incident/physical-receipt",a
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível registrar a conferência física da ocorrência."})}
 });
 
+
+app.post("/api/admin/pharmacy/transfers/:transferId/return/dispatch",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({documentReference:z.string().trim().min(2).max(160)}).parse(req.body);
+  const pre=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{destinationLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.destinationLocationId,["STOCK_TRANSFER_APPROVE"]))return;
+  const result=await prisma.$transaction(async tx=>{
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{returnProcess:true}});
+   const process=t?.returnProcess;
+   if(!t||t.status!=="RETURN_PENDING"||!process||process.status!=="PENDING")throw Object.assign(new Error("Não há devolução pendente para despacho nesta transferência."),{status:409});
+   if(process.createdById===req.user.id||t.dispatchedById===req.user.id)throw Object.assign(new Error("Quem confirmou o recebimento ou despachou a transferência original não pode despachar a devolução."),{status:403});
+   const items=Array.isArray(process.items)?process.items:[];
+   if(!items.length)throw Object.assign(new Error("A devolução não possui itens registrados."),{status:409});
+   for(const item of items){
+    const batch=await tx.medicationBatch.findFirst({where:{id:item.batchId,pharmacyLocationId:t.destinationLocationId}});
+    if(!batch||batch.quantityOnHand<item.quantity||batch.quantityQuarantined<item.quantity)throw Object.assign(new Error("O saldo segregado para devolução não confere com o lote de destino."),{status:409});
+    const updated=await tx.medicationBatch.update({where:{id:batch.id},data:{quantityOnHand:{decrement:item.quantity},quantityQuarantined:{decrement:item.quantity},status:batch.quantityOnHand===item.quantity?"DEPLETED":batch.status}});
+    await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:t.destinationLocationId,movementType:"TRANSFER_RETURN_OUT",quantity:item.quantity,sourceLocationId:t.destinationLocationId,destinationLocationId:t.sourceLocationId,referenceType:"TRANSFER_RETURN",referenceId:process.id,documentReference:d.documentReference,reason:"Devolução despachada; saldo retirado da quarentena no destino e ainda não creditado na origem.",actorId:req.user.id}});
+   }
+   return tx.stockTransferReturn.update({where:{id:process.id},data:{status:"DISPATCHED",dispatchedById:req.user.id,dispatchedAt:new Date(),dispatchDocumentReference:d.documentReference}});
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:30000});
+  await log(req.user.id,"PHARMACY_TRANSFER_RETURN_DISPATCHED","StockTransferReturn",result.id);
+  res.json({returnProcess:result,message:"Devolução despachada. O estoque da farmácia de origem ainda não foi creditado; aguarda recebimento físico."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível despachar a devolução."})}
+});
+app.post("/api/admin/pharmacy/transfers/:transferId/return/receive",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({documentReference:z.string().trim().min(2).max(160)}).parse(req.body);
+  const pre=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{sourceLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.sourceLocationId,["STOCK_TRANSFER_RECEIVE"]))return;
+  const result=await prisma.$transaction(async tx=>{
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{returnProcess:true}});
+   const process=t?.returnProcess;
+   if(!t||t.status!=="RETURN_PENDING"||!process||process.status!=="DISPATCHED")throw Object.assign(new Error("A devolução ainda não foi despachada ou já foi recebida."),{status:409});
+   if(process.dispatchedById===req.user.id||process.createdById===req.user.id)throw Object.assign(new Error("Quem preparou ou despachou a devolução não pode confirmar seu recebimento na origem."),{status:403});
+   const items=Array.isArray(process.items)?process.items:[];
+   const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
+   for(const item of items){
+    const batch=await tx.medicationBatch.findFirst({where:{id:item.sourceBatchId,pharmacyLocationId:t.sourceLocationId}});
+    if(!batch)throw Object.assign(new Error("Lote original não encontrado no estoque de origem."),{status:409});
+    const quarantine=batch.expiresAt<=today||["QUARANTINE","BLOCKED","RECALLED","EXPIRED"].includes(batch.status);
+    await tx.medicationBatch.update({where:{id:batch.id},data:{quantityOnHand:{increment:item.quantity},...(quarantine?{quantityQuarantined:{increment:item.quantity}}:{}),status:quarantine?batch.status:(batch.status==="DEPLETED"?"AVAILABLE":batch.status)}});
+    await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:t.sourceLocationId,movementType:"TRANSFER_RETURN_IN",quantity:item.quantity,sourceLocationId:t.destinationLocationId,destinationLocationId:t.sourceLocationId,referenceType:"TRANSFER_RETURN",referenceId:process.id,documentReference:d.documentReference,reason:quarantine?"Devolução recebida na origem e mantida em quarentena por condição ou status do lote.":"Devolução recebida fisicamente e recreditada ao lote original.",actorId:req.user.id}});
+   }
+   const updated=await tx.stockTransferReturn.update({where:{id:process.id},data:{status:"RECEIVED",receivedById:req.user.id,receivedAt:now,receiptDocumentReference:d.documentReference}});
+   const transfer=await tx.stockTransfer.update({where:{id:t.id},data:{status:"RECEIVED"}});
+   return {returnProcess:updated,transfer};
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:30000});
+  await log(req.user.id,"PHARMACY_TRANSFER_RETURN_RECEIVED","StockTransferReturn",result.returnProcess.id);
+  res.json({...result,message:"Devolução recebida na origem. O saldo foi recreditado somente após a confirmação física; lotes vencidos ou bloqueados permanecem em quarentena."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível confirmar o recebimento da devolução."})}
+});
+
 app.post("/api/admin/pharmacy/transfers/:transferId/receive",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   const d=z.object({documentReference:z.string().trim().min(2).max(160),items:z.array(z.object({itemId:z.string().uuid(),receivedQuantity:z.number().int().positive().max(1000000)})).min(1).max(100)}).parse(req.body);
