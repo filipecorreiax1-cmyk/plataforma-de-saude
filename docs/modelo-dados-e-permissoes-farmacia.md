@@ -283,3 +283,13 @@ Limites ainda intencionais:
 - nenhuma migração foi aplicada e nenhuma validação Prisma/runtime foi executada.
 
 Esses limites impedem que o módulo seja tratado como pronto para operação. A próxima fase deve completar a gestão dos locais farmacêuticos e sua habilitação antes de liberar operações.
+
+
+### Complemento da implementação de permissões
+
+- O cadastro de farmacêutico agora recebe `unitIds` e cria os vínculos múltiplos em transação única; a interface administrativa apresenta seleção múltipla.
+- A rota de concessão aceita apenas profissionais ativos e farmácias habilitadas. Permissões técnicas exigem perfil PHARMACIST, 2FA ativo e vínculo com a unidade da farmácia.
+- A listagem operacional considera permissões vigentes, habilitação do local e unidade ativa.
+- A desativação de farmacêutico revoga suas permissões locais; se houver designação RT ativa, a desativação fica bloqueada até o encerramento formal.
+- A remoção de vínculo de unidade bloqueia RT ativo e revoga permissões daquele local, mantendo os registros históricos.
+- A nomeação/encerramento de RT continua sem endpoint: não será criada uma atribuição automática nem presumida autoridade de nomeação.
