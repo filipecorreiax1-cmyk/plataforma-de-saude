@@ -127,6 +127,12 @@ enum InventorySessionStatus {
   CANCELLED
 }
 
+enum StockTransferIncidentStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+}
+
 enum StockTransferStatus {
   REQUESTED
   APPROVED
@@ -265,6 +271,7 @@ model User {
   stockTransfersDispatched StockTransfer[] @relation("StockTransferDispatchedBy")
   stockTransfersReceived StockTransfer[] @relation("StockTransferReceivedBy")
   stockTransferIncidentsReported StockTransferIncident[] @relation("TransferIncidentReporter")
+  stockTransferIncidentsReviewed StockTransferIncident[] @relation("TransferIncidentReviewer")
   pharmacyRulesConfigured PharmacyMedicationRule[]
   pharmacyPermissions PharmacyStaffPermission[] @relation("PharmacyPermissionUser")
   pharmacyPermissionsGranted PharmacyStaffPermission[] @relation("PharmacyPermissionGrantedBy")
@@ -1078,10 +1085,15 @@ model StockTransferIncident {
   reportedById      String
   documentReference String        @db.VarChar(160)
   incidentType      String        @db.VarChar(40)
+  status            StockTransferIncidentStatus @default(OPEN)
+  reviewedById      String?
+  reviewedAt        DateTime?
+  reviewNote        String?       @db.VarChar(500)
   details           String        @db.VarChar(1000)
   reportedItems     Json
   createdAt         DateTime      @default(now())
   transfer          StockTransfer @relation(fields: [transferId], references: [id], onDelete: Restrict)
   reportedBy        User          @relation("TransferIncidentReporter", fields: [reportedById], references: [id], onDelete: Restrict)
+  reviewedBy        User?         @relation("TransferIncidentReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
   @@index([reportedById, createdAt])
 }
