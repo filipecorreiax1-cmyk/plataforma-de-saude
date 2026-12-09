@@ -893,7 +893,7 @@ app.post("/api/admin/pharmacy/transfers",auth(),roles("ADMIN","PHARMACIST"),asyn
     if(!rule)throw Object.assign(new Error("O destino não possui regra vigente para um dos medicamentos."),{status:409});
    }
    return tx.stockTransfer.create({data:{sourceLocationId:d.sourceLocationId,destinationLocationId:d.destinationLocationId,requestNote:d.requestNote,requestedById:req.user.id,items:{create:d.items.map(x=>({sourceBatchId:x.sourceBatchId,quantity:x.quantity}))}},include:{items:true}});
-  },{maxWait:10000,timeout:20000});
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
   await log(req.user.id,"PHARMACY_TRANSFER_REQUESTED","StockTransfer",transfer.id);
   res.status(201).json({transfer,message:"Solicitação registrada. Nenhum saldo foi baixado ou reservado nesta fase."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível solicitar a transferência."})}
@@ -939,7 +939,7 @@ app.post("/api/admin/pharmacy/transfers/:transferId/dispatch",auth(),roles("ADMI
     if(after.quantityOnHand===0)await tx.medicationBatch.update({where:{id:batch.id},data:{status:"DEPLETED"}});
    }
    return tx.stockTransfer.update({where:{id:t.id},data:{status:"DISPATCHED",dispatchedById:req.user.id,dispatchedAt:new Date(),documentReference:d.documentReference},include:{items:true}});
-  },{maxWait:10000,timeout:30000});
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:30000});
   await log(req.user.id,"PHARMACY_TRANSFER_DISPATCHED","StockTransfer",result.id);
   res.json({transfer:result,message:"Despacho registrado. O estoque do destino ainda não foi creditado; aguarda conferência física."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível despachar a transferência."})}
@@ -991,7 +991,7 @@ app.patch("/api/admin/pharmacy/locations/:locationId/stock/batches/:batchId/stat
    if(d.status!=="AVAILABLE"){const reserved=await tx.medicationReservation.aggregate({where:{batchId:batch.id,status:"ACTIVE",expiresAt:{gt:new Date()}},_sum:{quantity:true}});if((reserved._sum.quantity||0)>0)throw Object.assign(new Error("Não é possível bloquear o lote enquanto houver reservas ativas. Libere ou finalize as reservas primeiro."),{status:409});}
    const updated=await tx.medicationBatch.update({where:{id:batch.id},data:{status:d.status}});
    return {before:batch,after:updated};
-  });
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:15000});
   await log(req.user.id,"PHARMACY_BATCH_STATUS_CHANGED","MedicationBatch",result.after.id);
   res.json({batch:result.after,message:"Situação do lote atualizada. O histórico da alteração foi registrado."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível alterar a situação do lote."})}
@@ -1011,7 +1011,7 @@ app.post("/api/admin/pharmacy/locations/:locationId/stock/batches/:batchId/losse
    const after=await tx.medicationBatch.findUnique({where:{id:batch.id}});
    if(after.quantityOnHand===0&&after.status==="AVAILABLE")await tx.medicationBatch.update({where:{id:batch.id},data:{status:"DEPLETED"}});
    return {batch:after,movement};
-  },{maxWait:10000,timeout:15000});
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:15000});
   await log(req.user.id,"PHARMACY_STOCK_LOSS_RECORDED","StockMovement",result.movement.id);
   res.status(201).json({batch:result.batch,movement:result.movement,message:"Perda registrada e saldo atualizado com trilha de auditoria."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível registrar a perda."})}
@@ -1097,7 +1097,7 @@ app.post("/api/admin/pharmacy/inventory/:sessionId/review",auth(),roles("ADMIN",
    }
    const approved=await tx.inventorySession.update({where:{id:session.id},data:{status:"APPROVED",reviewedById:req.user.id,reviewedAt:new Date(),reviewNote:d.reviewNote}});
    return {session:approved,adjustments};
-  },{maxWait:10000,timeout:30000});
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:30000});
   await log(req.user.id,"PHARMACY_INVENTORY_"+d.decision,"InventorySession",result.session.id);
   res.json({...result,message:d.decision==="APPROVE"?"Inventário aprovado; divergências foram registradas como movimentos de ajuste.":"Inventário rejeitado; nenhum saldo foi alterado."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível revisar o inventário."})}
