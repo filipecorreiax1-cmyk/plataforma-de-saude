@@ -487,3 +487,27 @@ Esta seção atualiza os estados históricos descritos nas etapas anteriores:
 O CI da branch valida schema Prisma, geração do cliente, sintaxe do backend e frontend e testes automatizados existentes. Isso não equivale a teste de integração com banco ou validação visual em navegador. A interface suporta múltiplos lotes por solicitação de transferência e consulta das últimas 50 movimentações por estabelecimento. A paginação e filtros avançados do histórico poderão ser ampliados posteriormente.
 
 Continuam pendentes antes de integração: teste isolado de ponta a ponta com contas fictícias, revisão de segurança das permissões, formalização do fluxo de responsável técnico, armazenamento privado para imagens/documentos, reservas e dispensação. Nenhuma migração desta branch foi aplicada ao banco oficial e nenhum dado oficial foi alterado.
+
+## 18. Reservas e dispensação
+
+### Regras implementadas
+- A reserva é vinculada ao cadastro municipal existente (`PatientRecord`), ao estabelecimento e a um lote específico.
+- A reserva não reduz `quantityOnHand`; ela reduz somente o saldo disponível calculado como estoque físico menos reservas ativas e não expiradas.
+- O prazo é configurável por regra de medicamento/programa, de 1 a 168 horas, com padrão de 48 horas.
+- A regra também define documentos obrigatórios. O farmacêutico confirma individualmente os documentos exigidos; a confirmação fica registrada na reserva.
+- Medicamentos que exigem receita precisam de referência da receita. CEAF e controlados continuam sujeitos às regras e autorizações aplicáveis.
+- A reserva só é criada após validação da habilitação da farmácia, regra vigente, lote disponível e cidadão pertencente ao município atendido.
+- Operações de reserva usam transação serializável para reduzir risco de duas reservas comprometerem o mesmo saldo.
+- Reservas expiradas deixam de reduzir o saldo disponível imediatamente pelo critério de validade. Ao atualizar a fila, são marcadas como expiradas e recebem movimento de liberação no histórico.
+- Cancelamento exige justificativa e libera a quantidade sem alterar o saldo físico.
+- A dispensação exige permissão `DISPENSE`, 2FA para farmacêutico, confirmação da identidade, conferência documental e reserva ativa/vigente.
+- A baixa física e o movimento `DISPENSE` são gravados na mesma transação que encerra a reserva e cria o registro de entrega.
+- Perdas, bloqueios, inventários e transferências não podem consumir quantidades comprometidas em reservas ativas.
+
+### Limitações desta etapa
+- A referência da receita/documento e o checklist conferido são registrados, mas os arquivos digitais ainda não são enviados ou armazenados; o storage privado permanece pendente.
+- O fluxo de reserva é iniciado pela equipe farmacêutica após conferência; a solicitação autônoma pelo cidadão no portal e a escolha prévia de outra farmácia habilitada ainda precisam ser desenvolvidas.
+- A expiração é refletida imediatamente no cálculo de saldo e consolidada no estado/histórico quando a fila de reservas é consultada. Ainda não há tarefa agendada externa para atualizar reservas sem acesso à fila.
+- O comprovante formal de dispensação e assinatura/recibo do cidadão ainda precisam ser desenvolvidos.
+- Não foram realizados testes de integração com banco isolado nem validação visual manual em navegador.
+- Nenhuma migração foi aplicada ao banco oficial e nenhum dado oficial foi alterado.
