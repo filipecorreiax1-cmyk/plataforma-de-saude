@@ -471,3 +471,19 @@ Limitações conhecidas desta etapa:
 - o histórico de movimentos ainda não tem tela detalhada própria;
 - não há testes de integração com banco isolado nem validação visual manual em navegador;
 - a etapa de reservas e dispensação ainda não foi iniciada.
+
+## 17. Estado consolidado após a interface operacional
+
+Esta seção atualiza os estados históricos descritos nas etapas anteriores:
+- permissões locais já estão conectadas às rotas de estoque, inventário e transferências;
+- o painel administrativo e a área do farmacêutico já possuem interface operacional inicial;
+- a lista de medicamentos para recebimento é filtrada pelas regras vigentes do estabelecimento;
+- o acesso do farmacêutico exige 2FA, vínculo à unidade quando aplicável e permissão local válida;
+- ações de aprovação, despacho e recebimento são limitadas pela segregação de funções também na interface, além da validação obrigatória no backend;
+- no recebimento de transferência, a equipe informa a quantidade fisicamente conferida; qualquer divergência é rejeitada sem crédito parcial;
+- a consulta de estoque é permitida apenas a quem tem uma permissão operacional compatível;
+- o ADMIN mantém supervisão global sujeita à autenticação de dois fatores.
+
+O CI da branch valida schema Prisma, geração do cliente, sintaxe do backend e frontend e testes automatizados existentes. Isso não equivale a teste de integração com banco ou validação visual em navegador. A interface suporta uma linha de lote por solicitação de transferência; a seleção de múltiplos lotes e uma tela própria de histórico detalhado de movimentos ainda precisam ser ampliadas.
+
+Continuam pendentes antes de integração: teste isolado de ponta a ponta com contas fictícias, revisão de segurança das permissões, formalização do fluxo de responsável técnico, armazenamento privado para imagens/documentos, reservas e dispensação. Nenhuma migração desta branch foi aplicada ao banco oficial e nenhum dado oficial foi alterado.
