@@ -1,6 +1,6 @@
 require("dotenv").config();
 const path=require("node:path"),express=require("express"),helmet=require("helmet"),cookieParser=require("cookie-parser"),rateLimit=require("express-rate-limit"),bcrypt=require("bcryptjs"),jwt=require("jsonwebtoken"),speakeasy=require("speakeasy"),{PrismaClient}=require("@prisma/client"),{z}=require("zod");
-const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments}=require("./pharmacy-domain");
+const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable}=require("./pharmacy-domain");
 const app=express(),prisma=new PrismaClient(),PORT=process.env.PORT||3000,SECRET=process.env.JWT_SECRET;
 if (!SECRET || SECRET.length < 32) {
   throw new Error("Configure JWT_SECRET com ao menos 32 caracteres.");
@@ -1677,7 +1677,7 @@ app.get("/api/pharmacy/catalog",auth(),roles("PATIENT"),async(req,res)=>{
   for(const rule of rules){
    if(rule.medication.classification==="SPECIALIZED"&&rule.program!=="CEAF")continue;
    if(rule.medication.classification==="CONTROLLED"&&rule.program!=="CONTROLLED")continue;
-   const available=rule.medication.batches.filter(b=>b.pharmacyLocationId===rule.pharmacyLocationId).reduce((sum,b)=>sum+Math.max(0,b.quantityOnHand-b.reservations.reduce((n,r)=>n+r.quantity,0)),0);
+   const available=rule.medication.batches.filter(b=>b.pharmacyLocationId===rule.pharmacyLocationId).reduce((sum,b)=>sum+calculateAvailableQuantity(b.quantityOnHand,b.reservations.reduce((n,r)=>n+r.quantity,0),"AVAILABLE",b.expiresAt,now),0);
    if(available>0)catalog.push({medication:((({batches,...m})=>m)(rule.medication)),pharmacyLocation:rule.pharmacyLocation,program:rule.program,requiresPrescription:rule.medication.requiresPrescription,availability:"AVAILABLE_FOR_REQUEST"});
   }
   res.json({catalog});
@@ -1709,8 +1709,8 @@ app.post("/api/patient/pharmacy-requests",auth(),roles("PATIENT"),async(req,res)
    if(!medication?.active)throw Object.assign(new Error("Medicamento indisponível para solicitação."),{status:404});
    if((medication.classification==="SPECIALIZED"&&d.program!=="CEAF")||(medication.classification==="CONTROLLED"&&d.program!=="CONTROLLED"))throw Object.assign(new Error("O programa selecionado não corresponde à classificação deste medicamento."),{status:400});
    if(!rule?.enabled||(rule.validFrom&&rule.validFrom>now)||(rule.validUntil&&rule.validUntil<=now))throw Object.assign(new Error("Este medicamento não está habilitado nesta farmácia para o programa selecionado."),{status:409});
-   const batches=await tx.medicationBatch.findMany({where:{medicationId:d.medicationId,pharmacyLocationId:location.id,status:"AVAILABLE",expiresAt:{gt:today}},select:{id:true,quantityOnHand:true,reservations:{where:{status:"ACTIVE",expiresAt:{gt:now}},select:{quantity:true}}}});
-   const available=batches.reduce((sum,b)=>sum+Math.max(0,b.quantityOnHand-b.reservations.reduce((n,r)=>n+r.quantity,0)),0);
+   const batches=await tx.medicationBatch.findMany({where:{medicationId:d.medicationId,pharmacyLocationId:location.id,status:"AVAILABLE",expiresAt:{gt:today}},select:{id:true,quantityOnHand:true,status:true,expiresAt:true,reservations:{where:{status:"ACTIVE",expiresAt:{gt:now}},select:{quantity:true}}}});
+   const available=batches.reduce((sum,b)=>sum+calculateAvailableQuantity(b.quantityOnHand,b.reservations.reduce((n,r)=>n+r.quantity,0),b.status,b.expiresAt,now),0);
    if(available<d.quantity)throw Object.assign(new Error("A quantidade solicitada não está disponível neste momento. Atualize o catálogo ou escolha outra farmácia habilitada."),{status:409});
    const active=await tx.pharmacyCitizenRequest.findFirst({where:{patientRecordId:patient.id,medicationId:d.medicationId,status:{in:["REQUESTED","IN_REVIEW","WAITING_DOCUMENTS","APPROVED"]}},select:{id:true}});
    if(active)throw Object.assign(new Error("Você já possui um pedido deste medicamento em andamento."),{status:409});
@@ -1726,7 +1726,7 @@ app.patch("/api/patient/pharmacy-requests/:requestId/cancel",auth(),roles("PATIE
   if(!patient)return res.status(409).json({error:"Seu cadastro municipal ainda não está vinculado à sua conta."});
   const item=await prisma.pharmacyCitizenRequest.findFirst({where:{id:req.params.requestId,patientRecordId:patient.id},select:{id:true,status:true}});
   if(!item)return res.status(404).json({error:"Pedido não encontrado."});
-  if(item.status!=="REQUESTED"&&item.status!=="WAITING_DOCUMENTS")return res.status(409).json({error:"Este pedido já está em análise ou foi processado e não pode ser cancelado pelo portal."});
+  if(!isCitizenRequestCancellable(item.status))return res.status(409).json({error:"Este pedido já está em análise ou foi processado e não pode ser cancelado pelo portal."});
   const changed=await prisma.pharmacyCitizenRequest.updateMany({where:{id:item.id,patientRecordId:patient.id,status:item.status},data:{status:"CANCELLED"}});
   if(changed.count!==1)return res.status(409).json({error:"O pedido foi atualizado por outro atendimento. Atualize a página."});
   await log(req.user.id,"PHARMACY_CITIZEN_REQUEST_CANCELLED","PharmacyCitizenRequest",item.id);
