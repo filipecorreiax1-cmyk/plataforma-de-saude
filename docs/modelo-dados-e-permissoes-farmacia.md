@@ -1,0 +1,257 @@
+# Saúde Perto — Modelo de dados e matriz de permissões da farmácia
+
+Status: desenho técnico para revisão; não é migração executável.
+Base: schema Prisma e rotas atuais inspecionados na branch de arquitetura.
+
+## 1. Constatações do código atual
+
+- `Role.PHARMACIST` já existe.
+- `HealthUnitStaff` já permite vários vínculos por usuário, um por unidade.
+- A rota administrativa `POST /api/admin/units/:id/staff` aceita PHARMACIST e grava vínculo em `HealthUnitStaff`.
+- A rota de cadastro `POST /api/admin/staff` hoje só aceita `unitId` para RECEPTIONIST; PHARMACIST não recebe vínculo inicial pelo formulário.
+- A remoção de vínculo `DELETE /api/admin/units/:id/staff/:userId` hoje remove o vínculo genérico sem verificar se há designação técnica ou operação farmacêutica em andamento. Antes de generalizar, será necessário proteger designações ativas e preservar históricos.
+- O helper `receptionUnitAccess` é específico da recepção e não deve ser usado para autorizar ações farmacêuticas.
+- A rota de status do profissional desativa a conta, mas não encerra vínculos nem designações; o módulo deve impedir novas ações e exigir tratamento explícito das designações ativas.
+- `Vaccine` e `ImmunizationEvent` guardam `imageData` como texto. O catálogo farmacêutico não deve copiar automaticamente esse padrão: base64 aumenta o tamanho do banco e dificulta cache, validação e controle de acesso.
+
+## 2. Alteração planejada para cadastro e vínculos
+
+No cadastro administrativo de profissionais:
+- aceitar `unitIds: string[]` somente quando `role === PHARMACIST`;
+- validar todos os IDs, unidades ativas e duplicidades antes de criar usuário;
+- criar o usuário e seus vínculos numa única transação;
+- manter a regra atual de `unitId` único para RECEPTIONIST;
+- rejeitar `unitId` e `unitIds` em combinações incompatíveis, para não criar ambiguidade;
+- não conceder RT no cadastro;
+- a conta deve continuar bloqueada para o fluxo profissional até configurar 2FA, conforme política atual.
+
+As rotas de vínculo devem validar o papel do usuário. A rota genérica existente não deve permitir que a interface trate qualquer vínculo como autorização farmacêutica: a autorização do módulo depende de papel PHARMACIST, vínculo ativo, unidade habilitada como farmácia e permissão específica.
+
+A retirada de vínculo deve ser recusada se existir designação RT ativa ou operação que exija continuidade. A gestão deverá primeiro encerrar/substituir formalmente a designação. O histórico de dispensações e movimentações não deve ser apagado.
+
+## 3. Entidades propostas e relações
+
+### Medication
+
+Campos:
+- id UUID;
+- code opcional, único quando fornecido;
+- name;
+- activeIngredient;
+- concentration;
+- pharmaceuticalForm;
+- presentation;
+- unitOfMeasure;
+- manufacturer opcional (catálogo não deve multiplicar medicamento por fabricante se a identidade técnica for a mesma; fabricante/lote pode ser detalhe do lote);
+- classification;
+- requiresPrescription;
+- controlledCategory opcional, com enum validado e não texto livre;
+- storageInstructions;
+- active;
+- createdAt, updatedAt, createdById, updatedById.
+
+Índices: code unique quando não nulo; busca normalizada por name e activeIngredient; índices para active e classificação. A política de duplicidade deve usar identidade técnica (princípio ativo + concentração + forma + apresentação), com possibilidade de exceção administrativa auditada.
+
+### MedicationImage
+
+Separar imagem do catálogo permite histórico e substituição:
+- id UUID;
+- medicationId;
+- storageKey (referência a objeto privado, não base64);
+- mimeType permitido;
+- byteSize;
+- width, height;
+- altText;
+- status ACTIVE/REPLACED/REJECTED;
+- uploadedById, createdAt, replacedAt.
+
+Uma imagem ativa por medicamento deve ser garantida por transação/índice parcial na migração SQL, ou regra transacional robusta. Imagem ilustrativa deve ser claramente identificada na interface. O arquivo deve ser inspecionado pelo conteúdo real, não confiar na extensão; rejeitar SVG e HTML; impor limite de bytes e dimensões; remover EXIF quando aplicável.
+
+### PharmacyLocation
+
+- id UUID;
+- healthUnitId opcional, relação com HealthUnit;
+- code único;
+- name;
+- type CENTRAL/UNIT/SPECIALIZED;
+- municipality;
+- address opcional;
+- active;
+- habilitationStatus e datas de vigência;
+- createdAt, updatedAt.
+
+O local central não deve ser artificialmente cadastrado como unidade assistencial. Evitar mais de um local ativo duplicado por unidade sem autorização. Uma unidade pode, se necessário, ter locais de estoque distintos (ex.: dispensário e depósito), com nomes e códigos diferentes.
+
+### PharmacyStaffPermission
+
+Permissões granulares por pessoa e local:
+- id;
+- userId;
+- pharmacyLocationId;
+- permission enum: COUNTER_INTAKE, DOCUMENT_VIEW, TECHNICAL_REVIEW, DISPENSE, STOCK_RECEIVE, STOCK_TRANSFER_REQUEST, STOCK_TRANSFER_APPROVE, STOCK_ADJUST_REQUEST, STOCK_ADJUST_APPROVE, INVENTORY_COUNT, REPORT_VIEW, MANAGE_CATALOG, MANAGE_LOCAL_RULES;
+- grantedById;
+- validFrom, validUntil;
+- revokedAt;
+- reason;
+- createdAt.
+
+O papel PHARMACIST é pré-requisito para permissões técnicas. Permissões de atendente são atribuídas separadamente e não incluem avaliação técnica, autorização ou ato privativo. A matriz deve ser configurada por política municipal, com defaults restritivos. Gestor municipal não recebe permissão clínica por ser gestor.
+
+### PharmacyTechnicalResponsibility
+
+Designação formal de RT:
+- id;
+- pharmacyLocationId;
+- professionalUserId;
+- registrationCouncil e registrationNumber (dados profissionais mínimos e com acesso restrito);
+- appointmentDocumentKey opcional;
+- validFrom, validUntil;
+- status ACTIVE/ENDED/REVOKED;
+- appointedById;
+- endedById, endedAt, endReason;
+- createdAt, updatedAt.
+
+Restrições:
+- profissional deve ser PHARMACIST, ativo, 2FA habilitado e vinculado ao local durante toda a vigência;
+- não permitir duas designações ativas incompatíveis no mesmo local;
+- encerramento deve ser explícito e auditado;
+- nomeação não concede automaticamente poderes de gestor de estoque nem acesso a outros locais.
+
+### PharmacyMedicationRule
+
+- id;
+- medicationId ou category/program code;
+- pharmacyLocationId;
+- canReceive, canStore, canDispense;
+- requiredDocuments JSON tipado/validado ou tabelas de requisitos;
+- validFrom, validUntil;
+- enabled;
+- configuredById, reason, createdAt, updatedAt.
+
+A consulta de disponibilidade deve retornar somente farmácias com regra ativa para o medicamento/programa, local habilitado, condições de armazenamento compatíveis e saldo disponível. Não confiar apenas em `HealthUnit.active`.
+
+### MedicationBatch
+
+- id;
+- medicationId;
+- pharmacyLocationId;
+- manufacturer;
+- batchNumber;
+- manufacturedAt opcional;
+- expiresAt;
+- receivedAt;
+- sourceType e sourceDocumentReference;
+- quantityReceived;
+- quantityOnHand;
+- status AVAILABLE/QUARANTINE/BLOCKED/RECALLED/EXPIRED/DEPLETED;
+- createdById, createdAt, updatedAt.
+
+Identidade de lote deve considerar medicamento + local + fabricante + número do lote; lote igual recebido em remessas distintas deve permitir referência documental sem duplicar saldo incorretamente. Validade e quantidade devem ser validadas na entrada. Saldo não pode ficar negativo.
+
+### StockMovement
+
+- id;
+- batchId;
+- pharmacyLocationId;
+- movementType RECEIPT/TRANSFER_OUT/TRANSFER_IN/DISPENSE/LOSS/ADJUSTMENT/RETURN/RESERVATION_RELEASE;
+- quantity positiva;
+- sourceLocationId/destinationLocationId opcionais;
+- referenceType/referenceId;
+- reason;
+- actorId, approvedById;
+- occurredAt, createdAt.
+
+Registros append-only. Aplicar restrição de banco ou camada de escrita que impeça update/delete por rotas comuns. Ajuste corretivo cria novo movimento compensatório. Cada evento deve ser idempotente.
+
+### StockTransfer e StockTransferItem
+
+Cabeçalho:
+- id, originLocationId, destinationLocationId;
+- status REQUESTED/APPROVED/SEPARATED/IN_TRANSIT/RECEIVED/PARTIALLY_RECEIVED/CANCELLED/DISPUTED;
+- requestedById, approvedById, dispatchedById, receivedById;
+- requestedAt, approvedAt, dispatchedAt, receivedAt;
+- note e discrepancyReason.
+
+Item:
+- transferId, batchId de origem, medicationId, quantitySent, quantityReceived;
+- lote de destino: preservar rastreabilidade do lote fabricante, sem recriar lote de origem sem conferência;
+- divergência e motivo.
+
+Na saída, mover quantidade para estado em trânsito/reservado; no recebimento, creditar o destino após conferência. Divergência não pode ser descartada.
+
+### PharmacyRequest, PharmacyDocument, Dispensation, DispensationItem e MedicationReservation
+
+- PharmacyRequest referencia PatientRecord (onDelete Restrict), nunca duplica CPF/CNS; guarda programa, situação, unidade solicitante, autor e timestamps.
+- PharmacyDocument guarda tipo, referência privada de arquivo, MIME, tamanho, validade, situação de conferência, autor e datas; sem URL pública permanente.
+- Dispensation referencia PatientRecord, PharmacyLocation, solicitação, avaliador e entregador; status DRAFT/UNDER_REVIEW/PENDING_DOCUMENTS/AUTHORIZED/RESERVED/READY/PARTIALLY_DISPENSED/DISPENSED/CANCELLED/EXPIRED.
+- DispensationItem referencia Medication, quantidade prescrita/autorizada/entregue, unidade e estado; permite múltiplos lotes via relação DispensationBatchAllocation.
+- MedicationReservation referencia dispensação, local, item e lote, quantidade, estado ACTIVE/RELEASED/CONSUMED/EXPIRED/CANCELLED, expiresAt, renewedAt, renewalReason, actorId e approverId.
+
+A entrega só consome reserva e baixa o estoque quando confirmada. Reserva expirada só é liberada após revalidar que o lote segue apto. Entrega parcial exige autorização e deixa saldo pendente explícito.
+
+## 4. Matriz de permissões proposta
+
+| Ação | Atendente | Farmacêutico vinculado | RT designado | Gestor autorizado | ADMIN |
+|---|---|---|---|---|---|
+| Buscar cidadão / PatientRecord | Sim | Sim | Sim | Conforme escopo | Não automaticamente |
+| Receber documentos | Sim | Sim | Sim | Conforme escopo | Não automaticamente |
+| Ver documentos clínico-farmacêuticos | Somente o mínimo necessário | Sim | Sim | Somente se necessário e autorizado | Não automaticamente |
+| Conferir receita/documentação tecnicamente | Não | Sim | Sim | Não | Não |
+| Autorizar dispensação | Não | Sim, conforme regra e atribuição | Sim | Não | Não |
+| Separar medicamento | Conforme designação local | Sim | Sim | Não automaticamente | Não |
+| Confirmar entrega | Conforme permissão operacional e validação | Sim | Sim | Não | Não |
+| Receber lote | Conforme designação | Sim | Sim | Conforme permissão | Não automaticamente |
+| Solicitar transferência | Conforme permissão | Sim | Sim | Sim | Não automaticamente |
+| Aprovar transferência | Não | Conforme delegação | Conforme delegação | Sim, conforme escopo | Não automaticamente |
+| Contar inventário | Conforme designação | Sim | Sim | Sim | Não automaticamente |
+| Solicitar ajuste/perda | Não | Sim | Sim | Sim | Não automaticamente |
+| Aprovar ajuste/perda | Não | Conforme segregação e política | Conforme segregação | Sim, conforme política | Não automaticamente |
+| Gerenciar catálogo | Não | Não por padrão | Conforme delegação | Sim, conforme delegação | Administração de acesso, sem decisão técnica |
+| Consultar indicadores locais | Não | Sim | Sim | Sim | Conforme necessidade administrativa |
+| Consultar indicadores municipais | Não | Não por padrão | Não por padrão | Sim | Conforme necessidade administrativa |
+| Designar RT | Não | Não | Não | Somente autoridade formalmente delegada | Não automaticamente |
+
+Segregação de funções: sempre que possível, quem solicita ajuste/transferência não aprova a própria operação. Exceções devem ser configuradas com justificativa e trilha de auditoria.
+
+## 5. Verificações de autorização no backend
+
+Criar helpers distintos, sem reaproveitar `receptionUnitAccess`:
+- `requirePharmacyRole`: papel permitido e conta ativa.
+- `requirePharmacyLocationAccess`: vínculo ativo HealthUnitStaff ou vínculo próprio do PharmacyLocation para estoque central.
+- `requirePharmacyPermission`: permissão explícita vigente no local.
+- `requireActiveTechnicalResponsibility`: designação RT vigente quando a operação exigir.
+- `requireMedicationLocationEligibility`: regra ativa de dispensação/armazenamento para medicamento e programa.
+
+Todas as rotas devem verificar autorização no servidor, inclusive leitura e download de documentos/imagens privadas. IDs enviados pelo cliente não são prova de acesso. Evitar autorização baseada só em role ou unidade informada no body.
+
+## 6. Testes de segurança obrigatórios
+
+- PHARMACIST sem vínculo não acessa o local.
+- Farmacêutico vinculado a A não acessa estoque de B.
+- Profissional vinculado a A e B mantém estoques separados.
+- RECEPTIONIST não acessa revisão técnica, autorização ou ajuste de estoque.
+- COORDINATOR não dispensa por padrão.
+- ADMIN não recebe autorização técnica por padrão.
+- RT expirado/revogado não autoriza operação RT.
+- Conta inativa ou sem 2FA não executa operações profissionais.
+- Documento de outro cidadão/local não pode ser acessado alterando ID.
+- Medicamento não habilitado no local não aparece como opção de retirada.
+- Duas dispensações concorrentes não consomem o mesmo saldo.
+- Transferência não credita destino antes de recebimento.
+- Ajustes e movimentos históricos não podem ser editados/excluídos por APIs comuns.
+
+## 7. Decisões ainda necessárias antes de migração executável
+
+1. Identificar formalmente farmácias, depósitos centrais e locais especializados existentes.
+2. Definir quais permissões operacionais serão atribuídas a atendentes.
+3. Definir autoridade municipal que poderá nomear/substituir RT e aprovar ajustes.
+4. Definir requisitos e retenção de documentos com a gestão e assessoria jurídica/sanitária.
+5. Escolher e configurar storage privado para imagens/documentos, após verificar credenciais, backup e política de acesso.
+6. Definir códigos/programas e regras por medicamento; CEAF só quando o serviço estiver habilitado.
+7. Definir política de reserva e prazo por programa/categoria.
+
+Nenhuma dessas decisões deve ser inventada ou codificada como se já estivesse aprovada.
+
+## 8. Proteção de produção
+
+Esta especificação não altera schema, banco, usuários, agendamentos ou deploy. Quando a implementação for iniciada, as migrações serão aditivas e validadas em ambiente isolado com dados sintéticos, sem usar os registros oficiais existentes.
