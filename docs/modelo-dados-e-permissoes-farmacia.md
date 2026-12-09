@@ -317,3 +317,30 @@ Rotas:
 O painel administrativo ganhou a seção **Farmácias municipais**, separada da tela de unidades de saúde.
 
 A habilitação geral do estabelecimento não substitui a habilitação específica de programas como CEAF, nem autoriza automaticamente medicamentos controlados ou condições especiais de armazenamento. Essas regras serão vinculadas ao catálogo e ao local em etapa própria. O upload e a guarda de documentos comprobatórios ainda não estão implementados; por enquanto são registrados os dados de referência do ato.
+
+
+## 11. Catálogo e elegibilidade por estabelecimento
+
+A branch também passou a incluir a primeira implementação do catálogo:
+- cadastro e edição de medicamentos com código opcional único, nome, princípio ativo, concentração, forma, apresentação, unidade de medida, classificação, exigência de receita, categoria controlada e instruções de armazenamento;
+- medicamento controlado exige categoria regulatória e receita obrigatória; categoria controlada não pode ser usada em outras classificações;
+- inativação lógica preserva referências e histórico; não existe exclusão física pela API;
+- regras por medicamento + farmácia + programa, com unicidade composta;
+- programas previstos: municipal básico, CEAF, controlados e outros;
+- regras começam desabilitadas; ativação exige medicamento e estabelecimento vigentes/habilitados;
+- medicamento especializado só pode ser configurado no programa CEAF; exige referência de autorização, autoridade e vigência;
+- medicamento controlado só pode ser configurado no programa CONTROLLED, com categoria e referência formal de autorização;
+- condição de cadeia fria exige confirmação explícita de estrutura adequada no estabelecimento;
+- documentos exigidos e observações podem ser registrados por regra;
+- ações de cadastro, atualização, inativação e habilitação/desabilitação de regras geram auditoria.
+
+Rotas:
+- `GET /api/admin/pharmacy/medications`
+- `POST /api/admin/pharmacy/medications`
+- `PATCH /api/admin/pharmacy/medications/:medicationId`
+- `GET /api/admin/pharmacy/medications/:medicationId/rules`
+- `PUT /api/admin/pharmacy/medications/:medicationId/rules/:locationId/:program`
+
+A regra significa somente que o local está configurado para atender aquele medicamento/programa. **Não representa estoque, saldo disponível, reserva, autorização clínica individual nem promessa de retirada.** O cidadão ainda não deve receber indicação de disponibilidade. Estoque por lote, validade, reservas, transferências e dispensação permanecem fora desta etapa.
+
+A imagem ilustrativa do medicamento também permanece pendente de integração com storage privado. Nenhum arquivo ou base64 é gravado nesta fase.
