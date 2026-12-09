@@ -141,7 +141,7 @@ async function openCitizenRequest(){
 }
 
 let pharmacyCitizenCatalog=[];
-const pharmacyRequestStatusLabels={REQUESTED:"Recebido",IN_REVIEW:"Em análise",WAITING_DOCUMENTS:"Aguardando documentos",APPROVED:"Aprovado para próxima etapa",REJECTED:"Não aprovado",CANCELLED:"Cancelado",FULFILLED:"Concluído"};
+const pharmacyRequestStatusLabels={REQUESTED:"Recebido",IN_REVIEW:"Em análise",WAITING_DOCUMENTS:"Aguardando documentos",APPROVED:"Aprovado e reservado",REJECTED:"Não aprovado",CANCELLED:"Cancelado",FULFILLED:"Concluído"};
 async function loadPharmacyCitizenRequests(){
  const list=$("#pharmacy-citizen-requests");if(!list||currentUser?.role!=="PATIENT")return;
  list.innerHTML='<p class="muted">Carregando seus pedidos...</p>';
