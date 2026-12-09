@@ -293,3 +293,27 @@ Esses limites impedem que o módulo seja tratado como pronto para operação. A 
 - A desativação de farmacêutico revoga suas permissões locais; se houver designação RT ativa, a desativação fica bloqueada até o encerramento formal.
 - A remoção de vínculo de unidade bloqueia RT ativo e revoga permissões daquele local, mantendo os registros históricos.
 - A nomeação/encerramento de RT continua sem endpoint: não será criada uma atribuição automática nem presumida autoridade de nomeação.
+
+
+## 10. Gestão administrativa dos estabelecimentos
+
+A branch agora inclui a primeira gestão administrativa dos locais farmacêuticos:
+- cadastro de farmácia central, farmácia de unidade e estabelecimento especializado;
+- código interno único, município, endereço e vínculo opcional à unidade de saúde;
+- estabelecimentos do tipo Unidade exigem vínculo com uma unidade de saúde;
+- todo novo cadastro começa como `PENDING` e inativo;
+- registro de protocolo/ato, autoridade emissora, início/fim de vigência e observações;
+- ativação somente com protocolo, autoridade e início de vigência já alcançado; se houver unidade vinculada, ela precisa estar ativa;
+- suspensão exige justificativa registrada; estabelecimentos suspensos, pendentes ou vencidos ficam indisponíveis;
+- alteração de tipo ou unidade vinculada exige suspender primeiro a habilitação;
+- ações administrativas são registradas na auditoria.
+
+Rotas:
+- `GET /api/admin/pharmacy/locations`
+- `POST /api/admin/pharmacy/locations`
+- `PATCH /api/admin/pharmacy/locations/:locationId`
+- `PATCH /api/admin/pharmacy/locations/:locationId/habilitation`
+
+O painel administrativo ganhou a seção **Farmácias municipais**, separada da tela de unidades de saúde.
+
+A habilitação geral do estabelecimento não substitui a habilitação específica de programas como CEAF, nem autoriza automaticamente medicamentos controlados ou condições especiais de armazenamento. Essas regras serão vinculadas ao catálogo e ao local em etapa própria. O upload e a guarda de documentos comprobatórios ainda não estão implementados; por enquanto são registrados os dados de referência do ato.
