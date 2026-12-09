@@ -916,6 +916,20 @@ app.post("/api/admin/pharmacy/transfers/:transferId/approve",auth(),roles("ADMIN
   res.json({transfer,message:d.decision==="APPROVE"?"Transferência aprovada. O saldo será baixado somente no despacho.":"Transferência rejeitada; nenhum saldo foi alterado."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível revisar a transferência."})}
 });
+app.post("/api/admin/pharmacy/transfers/:transferId/cancel",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({reason:z.string().trim().min(5).max(500)}).parse(req.body);
+  const current=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{id:true,sourceLocationId:true,requestedById:true,status:true}});
+  if(!current)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,current.sourceLocationId,["STOCK_TRANSFER_REQUEST"]))return;
+  if(current.requestedById!==req.user.id)return res.status(403).json({error:"Somente o profissional que solicitou pode cancelar esta solicitação."});
+  if(current.status!=="REQUESTED")return res.status(409).json({error:"Somente transferências ainda não aprovadas podem ser canceladas por quem solicitou."});
+  const changed=await prisma.stockTransfer.updateMany({where:{id:current.id,requestedById:req.user.id,status:"REQUESTED"},data:{status:"CANCELLED",decisionNote:d.reason}});
+  if(changed.count!==1)return res.status(409).json({error:"A transferência foi atualizada por outro profissional. Atualize a fila."});
+  await log(req.user.id,"PHARMACY_TRANSFER_CANCELLED","StockTransfer",current.id);
+  res.json({message:"Solicitação cancelada. Nenhum saldo de estoque foi alterado."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível cancelar a transferência."})}
+});
 app.post("/api/admin/pharmacy/transfers/:transferId/dispatch",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   const d=z.object({documentReference:z.string().trim().min(2).max(160)}).parse(req.body);
