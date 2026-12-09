@@ -426,7 +426,7 @@ async function mountPharmacyOperations(prefix,adminMode){
    $p("message").textContent="Dados atualizados. O saldo exibido é físico e não representa disponibilidade para dispensação."}
   catch(e){$p("message").textContent=e.message}
  }
- $p("location").addEventListener("change",loadAll);$p("refresh").addEventListener("click",loadAll);
+ $p("location").addEventListener("change",()=>{state.transferItems=[];renderTransferCart();loadAll()});$p("refresh").addEventListener("click",loadAll);
  $p("receipt").addEventListener("submit",async e=>{
   e.preventDefault();const form=e.currentTarget,fd=new FormData(form),body=Object.fromEntries(fd.entries());
   body.medicationId=$p("medication").value;body.quantity=Number(body.quantity);
