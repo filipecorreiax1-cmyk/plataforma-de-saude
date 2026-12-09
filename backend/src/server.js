@@ -618,10 +618,10 @@ app.post("/api/admin/pharmacy/locations/:locationId/permissions",auth(),roles("A
  try{
   const d=z.object({userId:z.string().uuid(),permission:z.enum(["COUNTER_INTAKE","DOCUMENT_VIEW","TECHNICAL_REVIEW","DISPENSE","STOCK_RECEIVE","STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_ADJUST_REQUEST","STOCK_ADJUST_APPROVE","INVENTORY_COUNT","REPORT_VIEW","MANAGE_CATALOG","MANAGE_LOCAL_RULES"]),validUntil:z.string().datetime().optional(),reason:z.string().trim().min(5).max(500)}).parse(req.body);
   const [location,staff]=await Promise.all([
-   prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,healthUnitId:true,active:true,habilitationStatus:true}}),
+   prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,healthUnitId:true,active:true,habilitationStatus:true,healthUnit:{select:{active:true}}}}),
    prisma.user.findUnique({where:{id:d.userId},select:{id:true,role:true,active:true,twoFactorOn:true,twoFactorSecret:true}})
   ]);
-  if(!location||!location.active||location.habilitationStatus!=="ACTIVE")return res.status(404).json({error:"Farmácia não encontrada ou ainda não habilitada."});
+  if(!location||!location.active||location.habilitationStatus!=="ACTIVE"||(location.healthUnitId&&!location.healthUnit?.active))return res.status(404).json({error:"Farmácia não encontrada, unidade inativa ou estabelecimento ainda não habilitado."});
   if(!staff||!staff.active||!["PHARMACIST","RECEPTIONIST"].includes(staff.role))return res.status(400).json({error:"Selecione um farmacêutico ou recepcionista ativo."});
   const technicalPermissions=["TECHNICAL_REVIEW","DISPENSE","STOCK_RECEIVE","STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_ADJUST_REQUEST","STOCK_ADJUST_APPROVE","INVENTORY_COUNT","MANAGE_CATALOG","MANAGE_LOCAL_RULES"];
   if(technicalPermissions.includes(d.permission)&&staff.role!=="PHARMACIST")return res.status(403).json({error:"Esta permissão exige perfil de farmacêutico."});
@@ -652,7 +652,7 @@ app.get("/api/pharmacy/locations",auth(),roles("PHARMACIST","RECEPTIONIST"),asyn
   if(!req.user.twoFactorOn||!req.user.twoFactorSecret)return res.status(403).json({error:"Ative a autenticação em duas etapas para acessar a farmácia."});
   const now=new Date();
   const locations=await prisma.pharmacyLocation.findMany({
-   where:{active:true,habilitationStatus:"ACTIVE",OR:[{habilitatedUntil:null},{habilitatedUntil:{gt:now}}],staffPermissions:{some:{userId:req.user.id,revokedAt:null,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]}}},
+   where:{active:true,habilitationStatus:"ACTIVE",AND:[{OR:[{habilitatedUntil:null},{habilitatedUntil:{gt:now}}]},{OR:[{healthUnitId:null},{healthUnit:{is:{active:true}}}]}],staffPermissions:{some:{userId:req.user.id,revokedAt:null,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]}}},
    select:{id:true,code:true,name:true,type:true,municipality:true,healthUnitId:true,staffPermissions:{where:{userId:req.user.id,revokedAt:null,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},select:{permission:true,validUntil:true}}},orderBy:[{municipality:"asc"},{name:"asc"}]
   });
   res.json({locations});
