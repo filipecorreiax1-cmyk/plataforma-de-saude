@@ -241,7 +241,7 @@ app.get("/api/admin/period-schedules",auth(),roles("ADMIN"),async(req,res)=>{
 app.patch("/api/admin/period-schedules/:id",auth(),roles("ADMIN"),async(req,res)=>{
  try{
   const {active}=z.object({active:z.boolean()}).parse(req.body);
-  const {item,available}=await prisma.$transaction(async tx=>{
+  const item=await prisma.$transaction(async tx=>{
    const current=await tx.doctorPeriodSchedule.findUnique({where:{id:req.params.id}});
    if(!current)throw Object.assign(new Error("Período não encontrado."),{status:404});
    await tx.$queryRaw`SELECT "id" FROM "HealthUnit" WHERE "id"=${current.healthUnitId} FOR UPDATE`;
@@ -1728,7 +1728,7 @@ app.post("/api/patient/pharmacy-requests",auth(),roles("PATIENT"),async(req,res)
  try{
   const d=z.object({medicationId:z.string().uuid(),pharmacyLocationId:z.string().uuid(),program:z.enum(["MUNICIPAL_BASIC","CEAF","CONTROLLED","OTHER"]),quantity:z.number().int().positive().max(100),prescriptionReference:z.string().trim().min(2).max(160).optional().nullable(),notes:z.string().trim().max(500).optional().nullable()}).parse(req.body);
   const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
-  const item=await prisma.$transaction(async tx=>{
+  const {item,available}=await prisma.$transaction(async tx=>{
    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${req.user.id} FOR UPDATE`;
    const patient=await tx.patientRecord.findUnique({where:{portalUserId:req.user.id},select:{id:true,municipality:true,referenceHealthUnit:{select:{municipality:true}}}});
    if(!patient)throw Object.assign(new Error("Seu cadastro municipal ainda não está vinculado à sua conta. Procure a recepção da unidade de referência."),{status:409});
