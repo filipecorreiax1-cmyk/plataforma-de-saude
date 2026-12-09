@@ -2349,6 +2349,7 @@ app.post("/api/admin/pharmacy/technical-responsibilities/:id/replace",auth(),rol
   const result=await prisma.$transaction(async tx=>{
    const current=await tx.pharmacyTechnicalResponsibility.findUnique({where:{id:prior.id}});
    if(!current||current.status!=="ACTIVE")throw Object.assign(new Error("A designação atual não está ativa; atualize a tela."),{status:409});
+   if(current.professionalUserId===professional.id)throw Object.assign(new Error("Selecione um profissional diferente do responsável atual para registrar uma substituição."),{status:409});
    await tx.pharmacyTechnicalResponsibility.update({where:{id:current.id},data:{status:"ENDED",endedById:req.user.id,endedAt:now,endReason:d.reason}});
    const replacement=await tx.pharmacyTechnicalResponsibility.create({data:{
     pharmacyLocationId:location.id,professionalUserId:professional.id,registrationCouncil:d.registrationCouncil,
