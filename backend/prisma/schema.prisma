@@ -147,6 +147,7 @@ enum StockTransferStatus {
   REJECTED
   CANCELLED
   INCIDENT
+  RETURN_PENDING
 }
 
 enum AppointmentStatus {
@@ -279,6 +280,7 @@ model User {
   stockTransferIncidentsReported StockTransferIncident[] @relation("TransferIncidentReporter")
   stockTransferIncidentsReviewed StockTransferIncident[] @relation("TransferIncidentReviewer")
   stockTransferIncidentsResolved StockTransferIncident[] @relation("TransferIncidentResolver")
+  stockTransferIncidentReceipts StockTransferIncidentPhysicalReceipt[]
   pharmacyRulesConfigured PharmacyMedicationRule[]
   pharmacyPermissions PharmacyStaffPermission[] @relation("PharmacyPermissionUser")
   pharmacyPermissionsGranted PharmacyStaffPermission[] @relation("PharmacyPermissionGrantedBy")
@@ -1101,6 +1103,7 @@ model StockTransferIncident {
   reportedItems     Json
   createdAt         DateTime      @default(now())
   transfer          StockTransfer @relation(fields: [transferId], references: [id], onDelete: Restrict)
+  physicalReceipt   StockTransferIncidentPhysicalReceipt?
   reportedBy        User          @relation("TransferIncidentReporter", fields: [reportedById], references: [id], onDelete: Restrict)
   reviewedBy        User?         @relation("TransferIncidentReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
   resolvedById      String?
@@ -1111,4 +1114,18 @@ model StockTransferIncident {
   resolvedBy        User?         @relation("TransferIncidentResolver", fields: [resolvedById], references: [id], onDelete: Restrict)
   @@index([reportedById, createdAt])
   @@index([resolvedById, resolvedAt])
+}
+
+
+/// Confirmação física única da destinação aprovada de uma ocorrência de transferência.
+model StockTransferIncidentPhysicalReceipt {
+  id                String               @id @default(uuid())
+  incidentId        String               @unique
+  confirmedById     String
+  documentReference String               @db.VarChar(160)
+  items             Json
+  confirmedAt       DateTime             @default(now())
+  incident          StockTransferIncident @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+  confirmedBy       User                 @relation(fields: [confirmedById], references: [id], onDelete: Restrict)
+  @@index([confirmedById, confirmedAt])
 }
