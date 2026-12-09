@@ -1097,7 +1097,7 @@ app.post("/api/admin/pharmacy/inventory/:sessionId/review",auth(),roles("ADMIN",
 });
 
 
-app.get("/api/pharmacy/locations/:locationId/medications",auth(),roles("PHARMACIST"),async(req,res)=>{
+app.get("/api/admin/pharmacy/locations/:locationId/medications",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   if(!await requirePharmacyPermission(req,res,req.params.locationId,["STOCK_RECEIVE"]))return;
   const rules=await prisma.pharmacyMedicationRule.findMany({where:{pharmacyLocationId:req.params.locationId,enabled:true,validFrom:{lte:new Date()},OR:[{validUntil:null},{validUntil:{gt:new Date()}}],medication:{active:true}},select:{medication:{select:{id:true,name:true,activeIngredient:true,concentration:true,unitOfMeasure:true,classification:true}}},orderBy:{medication:{name:"asc"}}});
