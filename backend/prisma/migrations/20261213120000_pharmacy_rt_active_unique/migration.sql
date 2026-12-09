@@ -4,3 +4,5 @@
 CREATE UNIQUE INDEX IF NOT EXISTS "PharmacyTechnicalResponsibility_one_active_per_location"
 ON "PharmacyTechnicalResponsibility" ("pharmacyLocationId")
 WHERE "status" = 'ACTIVE';
+
+-- Re-run safe: the index definition is intentionally idempotent for isolated QA recovery.
