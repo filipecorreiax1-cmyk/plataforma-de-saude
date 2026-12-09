@@ -2261,6 +2261,107 @@ app.get("/api/staff/patients",auth(),roles("DOCTOR","ADMIN"),async(req,res)=>{
  const p=await prisma.user.findMany({where:{role:"PATIENT",active:true,...(patientIds?{id:{in:patientIds}}:{})},select:{id:true,name:true,cpf:true,susCard:true,phone:true}});
  res.json({patients:p.map(x=>({...x,cpf:cpfMask(x.cpf),susCard:susMask(x.susCard)}))});
 });
+
+/* Designação formal de responsável técnico farmacêutico.
+ * A chave do documento deve apontar para um arquivo previamente armazenado
+ * em serviço privado; este endpoint não recebe nem armazena o arquivo em si.
+ */
+app.get("/api/admin/pharmacy/locations/:locationId/technical-responsibility",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const location=await prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,name:true}});
+  if(!location)return res.status(404).json({error:"Farmácia não encontrada."});
+  const appointments=await prisma.pharmacyTechnicalResponsibility.findMany({
+   where:{pharmacyLocationId:location.id},
+   include:{professional:{select:{id:true,name:true,email:true,active:true,twoFactorOn:true}},appointedBy:{select:{id:true,name:true}},endedBy:{select:{id:true,name:true}}},
+   orderBy:[{createdAt:"desc"}],take:100
+  });
+  res.json({location,appointments});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar as designações de responsabilidade técnica."})}
+});
+app.post("/api/admin/pharmacy/locations/:locationId/technical-responsibility",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({
+   professionalUserId:z.string().uuid(),
+   registrationCouncil:z.string().trim().min(2).max(40),
+   registrationNumber:z.string().trim().min(2).max(80),
+   appointmentDocumentKey:z.string().trim().min(8).max(500),
+   validFrom:z.string().datetime(),
+   validUntil:z.string().datetime().optional().nullable()
+  }).parse(req.body);
+  const from=new Date(d.validFrom),until=d.validUntil?new Date(d.validUntil):null,now=new Date();
+  if(until&&until<=from)return res.status(400).json({error:"O fim da vigência deve ser posterior ao início."});
+  if(until&&until<=now)return res.status(400).json({error:"A vigência informada já terminou."});
+  const [location,professional]=await Promise.all([
+   prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}}),
+   prisma.user.findUnique({where:{id:d.professionalUserId},select:{id:true,name:true,role:true,active:true,twoFactorOn:true,twoFactorSecret:true}})
+  ]);
+  if(!location||!location.active||location.habilitationStatus!=="ACTIVE"||(location.habilitatedFrom&&location.habilitatedFrom>now)||(location.habilitatedUntil&&location.habilitatedUntil<=now)||(location.healthUnitId&&!location.healthUnit?.active))return res.status(409).json({error:"A farmácia precisa estar ativa e com habilitação vigente."});
+  if(!professional||professional.role!=="PHARMACIST"||!professional.active||!professional.twoFactorOn||!professional.twoFactorSecret)return res.status(409).json({error:"O responsável técnico deve ser um farmacêutico ativo com autenticação em duas etapas configurada."});
+  if(location.healthUnitId){
+   const linked=await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:location.healthUnitId,userId:professional.id}},select:{id:true}});
+   if(!linked)return res.status(409).json({error:"O farmacêutico precisa estar vinculado à unidade da farmácia."});
+  }
+  const appointment=await prisma.$transaction(async tx=>{
+   const current=await tx.pharmacyTechnicalResponsibility.findFirst({where:{pharmacyLocationId:location.id,status:"ACTIVE"},select:{id:true}});
+   if(current)throw Object.assign(new Error("Já existe um responsável técnico ativo. Use a operação de substituição formal."),{status:409});
+   return tx.pharmacyTechnicalResponsibility.create({data:{
+    pharmacyLocationId:location.id,professionalUserId:professional.id,
+    registrationCouncil:d.registrationCouncil,registrationNumber:d.registrationNumber,
+    appointmentDocumentKey:d.appointmentDocumentKey,validFrom:from,validUntil:until,
+    appointedById:req.user.id,status:"ACTIVE"
+   },include:{professional:{select:{id:true,name:true}},appointedBy:{select:{id:true,name:true}}}});
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:15000});
+  await log(req.user.id,"PHARMACY_RT_APPOINTED","PharmacyTechnicalResponsibility",appointment.id);
+  res.status(201).json({appointment,message:"Designação registrada. O documento deve permanecer disponível no armazenamento institucional privado indicado pela chave informada."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:e.code==="P2002"?"Já existe uma designação ativa para esta farmácia.":validationMessage(e)||"Não foi possível registrar a designação."})}
+});
+app.post("/api/admin/pharmacy/technical-responsibilities/:id/end",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({reason:z.string().trim().min(10).max(500)}).parse(req.body);
+  const ended=await prisma.$transaction(async tx=>{
+   const current=await tx.pharmacyTechnicalResponsibility.findUnique({where:{id:req.params.id},select:{id:true,status:true,pharmacyLocationId:true}});
+   if(!current)throw Object.assign(new Error("Designação não encontrada."),{status:404});
+   if(current.status!=="ACTIVE")throw Object.assign(new Error("A designação não está ativa."),{status:409});
+   return tx.pharmacyTechnicalResponsibility.update({where:{id:current.id},data:{status:"ENDED",endedById:req.user.id,endedAt:new Date(),endReason:d.reason}});
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:15000});
+  await log(req.user.id,"PHARMACY_RT_ENDED","PharmacyTechnicalResponsibility",ended.id);
+  res.json({appointment:ended,message:"Designação encerrada. O histórico foi preservado; permissões operacionais devem ser revisadas separadamente."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível encerrar a designação."})}
+});
+app.post("/api/admin/pharmacy/technical-responsibilities/:id/replace",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({
+   professionalUserId:z.string().uuid(),registrationCouncil:z.string().trim().min(2).max(40),
+   registrationNumber:z.string().trim().min(2).max(80),appointmentDocumentKey:z.string().trim().min(8).max(500),
+   validFrom:z.string().datetime(),validUntil:z.string().datetime().optional().nullable(),
+   reason:z.string().trim().min(10).max(500)
+  }).parse(req.body);
+  const from=new Date(d.validFrom),until=d.validUntil?new Date(d.validUntil):null,now=new Date();
+  if(until&&until<=from)return res.status(400).json({error:"O fim da vigência deve ser posterior ao início."});
+  if(until&&until<=now)return res.status(400).json({error:"A vigência informada já terminou."});
+  const prior=await prisma.pharmacyTechnicalResponsibility.findUnique({where:{id:req.params.id},select:{id:true,pharmacyLocationId:true,status:true}});
+  if(!prior)return res.status(404).json({error:"Designação atual não encontrada."});
+  const professional=await prisma.user.findUnique({where:{id:d.professionalUserId},select:{id:true,name:true,role:true,active:true,twoFactorOn:true,twoFactorSecret:true}});
+  if(!professional||professional.role!=="PHARMACIST"||!professional.active||!professional.twoFactorOn||!professional.twoFactorSecret)return res.status(409).json({error:"O novo responsável deve ser um farmacêutico ativo com autenticação em duas etapas configurada."});
+  const location=await prisma.pharmacyLocation.findUnique({where:{id:prior.pharmacyLocationId},select:{id:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}});
+  if(!location||!location.active||location.habilitationStatus!=="ACTIVE"||(location.habilitatedFrom&&location.habilitatedFrom>now)||(location.habilitatedUntil&&location.habilitatedUntil<=now)||(location.healthUnitId&&!location.healthUnit?.active))return res.status(409).json({error:"A farmácia precisa estar ativa e com habilitação vigente."});
+  if(location.healthUnitId&&!await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:location.healthUnitId,userId:professional.id}},select:{id:true}}))return res.status(409).json({error:"O novo responsável precisa estar vinculado à unidade da farmácia."});
+  const result=await prisma.$transaction(async tx=>{
+   const current=await tx.pharmacyTechnicalResponsibility.findUnique({where:{id:prior.id}});
+   if(!current||current.status!=="ACTIVE")throw Object.assign(new Error("A designação atual não está ativa; atualize a tela."),{status:409});
+   await tx.pharmacyTechnicalResponsibility.update({where:{id:current.id},data:{status:"ENDED",endedById:req.user.id,endedAt:now,endReason:d.reason}});
+   const replacement=await tx.pharmacyTechnicalResponsibility.create({data:{
+    pharmacyLocationId:location.id,professionalUserId:professional.id,registrationCouncil:d.registrationCouncil,
+    registrationNumber:d.registrationNumber,appointmentDocumentKey:d.appointmentDocumentKey,
+    validFrom:from,validUntil:until,appointedById:req.user.id,status:"ACTIVE"
+   },include:{professional:{select:{id:true,name:true}}}});
+   return replacement;
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:15000});
+  await log(req.user.id,"PHARMACY_RT_REPLACED","PharmacyTechnicalResponsibility",prior.id+"->"+result.id);
+  res.status(201).json({appointment:result,message:"Substituição registrada em uma única transação. A designação anterior foi encerrada e a nova foi registrada; o histórico foi preservado."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:e.code==="P2002"?"Conflito de designação ativa. Atualize os dados e tente novamente.":validationMessage(e)||"Não foi possível substituir o responsável técnico."})}
+});
+
 app.use((e,q,s,n)=>{logError(e,q);if(s.headersSent)return n(e);s.status(500).json({error:"Não foi possível concluir a solicitação. Tente novamente mais tarde.",requestId:requestId(q)})});
 if (require.main === module) {
   app.listen(PORT, () => {
