@@ -1,5 +1,6 @@
 require("dotenv").config();
 const path=require("node:path"),express=require("express"),helmet=require("helmet"),cookieParser=require("cookie-parser"),rateLimit=require("express-rate-limit"),bcrypt=require("bcryptjs"),jwt=require("jsonwebtoken"),speakeasy=require("speakeasy"),{PrismaClient}=require("@prisma/client"),{z}=require("zod");
+const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments}=require("./pharmacy-domain");
 const app=express(),prisma=new PrismaClient(),PORT=process.env.PORT||3000,SECRET=process.env.JWT_SECRET;
 if (!SECRET || SECRET.length < 32) {
   throw new Error("Configure JWT_SECRET com ao menos 32 caracteres.");
@@ -1201,12 +1202,12 @@ app.post("/api/admin/pharmacy/locations/:locationId/reservations",auth(),roles("
    if(batch.medication.classification==="CONTROLLED"&&d.program!=="CONTROLLED")throw Object.assign(new Error("Medicamento controlado exige o programa CONTROLLED."),{status:400});
    const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:batch.medicationId,pharmacyLocationId:location.id,program:d.program,enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:now}}]},{OR:[{validUntil:null},{validUntil:{gt:now}}]}]},select:{id:true,reservationHours:true,requiredDocuments:true}});
    if(!rule)throw Object.assign(new Error("Não existe regra vigente para este medicamento e programa nesta farmácia."),{status:409});
-   const missingDocuments=rule.requiredDocuments.filter(doc=>!d.confirmedDocuments.includes(doc));
+   const missingDocuments=missingRequiredDocuments(rule.requiredDocuments,d.confirmedDocuments);
    if(missingDocuments.length)throw Object.assign(new Error("Confirme os documentos obrigatórios: "+missingDocuments.join(", ")),{status:400});
    const reserved=await tx.medicationReservation.aggregate({where:{batchId:batch.id,status:"ACTIVE",expiresAt:{gt:now}},_sum:{quantity:true}});
    const available=batch.quantityOnHand-(reserved._sum.quantity||0);
    if(available<d.quantity)throw Object.assign(new Error("Saldo disponível insuficiente. O estoque físico inclui quantidades já reservadas."),{status:409});
-   const expiresAt=new Date(now.getTime()+rule.reservationHours*60*60*1000);
+   const expiresAt=reservationExpiresAt(now,rule.reservationHours);
    const created=await tx.medicationReservation.create({data:{pharmacyLocationId:location.id,patientRecordId:patient.id,batchId:batch.id,quantity:d.quantity,program:d.program,prescriptionReference:d.prescriptionReference||null,confirmedDocuments:d.confirmedDocuments,notes:d.notes||null,createdById:req.user.id,expiresAt},include:{patientRecord:{select:{id:true,name:true}},batch:{include:{medication:{select:{name:true,concentration:true}}}}}});
    await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:location.id,movementType:"RESERVATION_HOLD",quantity:d.quantity,referenceType:"RESERVATION",referenceId:created.id,documentReference:d.prescriptionReference||null,reason:"Reserva criada após conferência técnica e documental.",actorId:req.user.id}});
    return created;
@@ -1247,7 +1248,7 @@ app.post("/api/admin/pharmacy/reservations/:reservationId/dispense",auth(),roles
    if(reservation.batch.status!=="AVAILABLE"||reservation.batch.expiresAt<=today)throw Object.assign(new Error("O lote está bloqueado ou vencido e não pode ser dispensado."),{status:409});
    const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:reservation.batch.medicationId,pharmacyLocationId:reservation.pharmacyLocationId,program:reservation.program,enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:now}}]},{OR:[{validUntil:null},{validUntil:{gt:now}}]}]},select:{requiredDocuments:true}});
    if(!rule)throw Object.assign(new Error("A regra de atendimento foi suspensa ou expirou; a dispensação foi bloqueada."),{status:409});
-   const missingDocuments=rule.requiredDocuments.filter(doc=>!reservation.confirmedDocuments.includes(doc));
+   const missingDocuments=missingRequiredDocuments(rule.requiredDocuments,reservation.confirmedDocuments);
    if(missingDocuments.length)throw Object.assign(new Error("A reserva não possui confirmação dos documentos obrigatórios atuais."),{status:409});
    const doc=d.documentReference||reservation.prescriptionReference;
    if(reservation.batch.medication.requiresPrescription&&!doc)throw Object.assign(new Error("A referência da receita é obrigatória para concluir a dispensação."),{status:400});
@@ -1277,7 +1278,7 @@ app.get("/api/admin/pharmacy/locations/:locationId/stock",auth(),roles("ADMIN","
   const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
   const reservedRows=await prisma.medicationReservation.groupBy({by:["batchId"],where:{pharmacyLocationId:location.id,status:"ACTIVE",expiresAt:{gt:now}},_sum:{quantity:true}});
   const reservedByBatch=new Map(reservedRows.map(x=>[x.batchId,x._sum.quantity||0]));
-  const enriched=batches.map(b=>({...b,reservedQuantity:reservedByBatch.get(b.id)||0,availableQuantity:b.status==="AVAILABLE"&&b.expiresAt>today?Math.max(0,b.quantityOnHand-(reservedByBatch.get(b.id)||0)):0}));
+  const enriched=batches.map(b=>({...b,reservedQuantity:reservedByBatch.get(b.id)||0,availableQuantity:calculateAvailableQuantity(b.quantityOnHand,reservedByBatch.get(b.id)||0,b.status,b.expiresAt,today)}));
   const summary=enriched.reduce((acc,b)=>{
    const expired=b.expiresAt<=today||b.status==="EXPIRED";
    if(expired)acc.expiredLots++;
