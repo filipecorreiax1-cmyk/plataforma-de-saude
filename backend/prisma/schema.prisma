@@ -272,6 +272,7 @@ model User {
   stockTransfersReceived StockTransfer[] @relation("StockTransferReceivedBy")
   stockTransferIncidentsReported StockTransferIncident[] @relation("TransferIncidentReporter")
   stockTransferIncidentsReviewed StockTransferIncident[] @relation("TransferIncidentReviewer")
+  stockTransferIncidentsResolved StockTransferIncident[] @relation("TransferIncidentResolver")
   pharmacyRulesConfigured PharmacyMedicationRule[]
   pharmacyPermissions PharmacyStaffPermission[] @relation("PharmacyPermissionUser")
   pharmacyPermissionsGranted PharmacyStaffPermission[] @relation("PharmacyPermissionGrantedBy")
@@ -1095,5 +1096,12 @@ model StockTransferIncident {
   transfer          StockTransfer @relation(fields: [transferId], references: [id], onDelete: Restrict)
   reportedBy        User          @relation("TransferIncidentReporter", fields: [reportedById], references: [id], onDelete: Restrict)
   reviewedBy        User?         @relation("TransferIncidentReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  resolvedById      String?
+  resolvedAt        DateTime?
+  resolutionNote    String?       @db.VarChar(1000)
+  resolutionDocumentReference String? @db.VarChar(160)
+  resolutionItems   Json?
+  resolvedBy        User?         @relation("TransferIncidentResolver", fields: [resolvedById], references: [id], onDelete: Restrict)
   @@index([reportedById, createdAt])
+  @@index([resolvedById, resolvedAt])
 }
