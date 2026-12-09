@@ -51,6 +51,13 @@ enum PharmacyHabilitationStatus {
   EXPIRED
 }
 
+enum PharmacyProgram {
+  MUNICIPAL_BASIC
+  CEAF
+  CONTROLLED
+  OTHER
+}
+
 enum PharmacyPermissionType {
   COUNTER_INTAKE
   DOCUMENT_VIEW
@@ -191,6 +198,7 @@ model User {
   medicationsUpdated Medication[] @relation("MedicationUpdatedBy")
   medicationImagesUploaded MedicationImage[] @relation("MedicationImageUploadedBy")
   pharmacyLocationsCreated PharmacyLocation[] @relation("PharmacyLocationCreatedBy")
+  pharmacyRulesConfigured PharmacyMedicationRule[]
   pharmacyPermissions PharmacyStaffPermission[] @relation("PharmacyPermissionUser")
   pharmacyPermissionsGranted PharmacyStaffPermission[] @relation("PharmacyPermissionGrantedBy")
   pharmacyTechnicalResponsibilities PharmacyTechnicalResponsibility[] @relation("PharmacyRTProfessional")
@@ -636,6 +644,7 @@ model Medication {
   createdBy             User                      @relation("MedicationCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   updatedBy             User?                     @relation("MedicationUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
   images                MedicationImage[]
+  pharmacyRules         PharmacyMedicationRule[]
   @@index([name, active])
   @@index([activeIngredient, concentration])
   @@index([classification, active])
@@ -730,4 +739,31 @@ model PharmacyTechnicalResponsibility {
   endedBy               User?                                 @relation("PharmacyRTEndedBy", fields: [endedById], references: [id], onDelete: Restrict)
   @@index([pharmacyLocationId, status, validFrom, validUntil])
   @@index([professionalUserId, status])
+}
+
+
+/// Elegibilidade de um medicamento em um local e programa; não representa saldo nem disponibilidade.
+model PharmacyMedicationRule {
+  id                     String          @id @default(uuid())
+  medicationId           String
+  pharmacyLocationId     String
+  program                PharmacyProgram @default(MUNICIPAL_BASIC)
+  enabled                Boolean         @default(false)
+  requiresColdChain      Boolean         @default(false)
+  storageConfirmed       Boolean         @default(false)
+  authorizationReference String?         @db.VarChar(160)
+  authorizationAuthority String?         @db.VarChar(160)
+  validFrom              DateTime?
+  validUntil             DateTime?
+  requiredDocuments      String[]        @default([])
+  notes                  String?         @db.VarChar(1000)
+  configuredById         String
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+  medication             Medication      @relation(fields: [medicationId], references: [id], onDelete: Restrict)
+  pharmacyLocation       PharmacyLocation @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
+  configuredBy           User            @relation(fields: [configuredById], references: [id], onDelete: Restrict)
+  @@unique([medicationId, pharmacyLocationId, program])
+  @@index([pharmacyLocationId, program, enabled])
+  @@index([medicationId, enabled])
 }
