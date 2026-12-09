@@ -1096,6 +1096,21 @@ app.post("/api/admin/pharmacy/inventory/:sessionId/review",auth(),roles("ADMIN",
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível revisar o inventário."})}
 });
 
+
+app.get("/api/pharmacy/locations/:locationId/medications",auth(),roles("PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["STOCK_RECEIVE"]))return;
+  const rules=await prisma.pharmacyMedicationRule.findMany({where:{pharmacyLocationId:req.params.locationId,enabled:true,validFrom:{lte:new Date()},OR:[{validUntil:null},{validUntil:{gt:new Date()}}],medication:{active:true}},select:{medication:{select:{id:true,name:true,activeIngredient:true,concentration:true,unitOfMeasure:true,classification:true}}},orderBy:{medication:{name:"asc"}}});
+  res.json({medications:rules.map(x=>x.medication)});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar os medicamentos habilitados nesta farmácia."})}
+});
+app.get("/api/admin/pharmacy/locations/:locationId/inventory",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["INVENTORY_COUNT","STOCK_ADJUST_APPROVE"]))return;
+  const sessions=await prisma.inventorySession.findMany({where:{pharmacyLocationId:req.params.locationId},include:{createdBy:{select:{id:true,name:true}},reviewedBy:{select:{id:true,name:true}},counts:{include:{batch:{include:{medication:{select:{name:true,concentration:true,unitOfMeasure:true}}}}}}},orderBy:{createdAt:"desc"},take:20});
+  res.json({sessions});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar os inventários desta farmácia."})}
+});
 app.get("/api/admin/pharmacy/locations/:locationId/stock",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   if(!await requirePharmacyPermission(req,res,req.params.locationId,["REPORT_VIEW","STOCK_RECEIVE","INVENTORY_COUNT","STOCK_ADJUST_REQUEST"]))return;
