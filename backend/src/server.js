@@ -684,6 +684,7 @@ app.put("/api/admin/pharmacy/medications/:medicationId/rules/:locationId/:progra
    authorizationAuthority:z.string().trim().max(160).optional().nullable(),
    validFrom:z.coerce.date().nullable().optional(),validUntil:z.coerce.date().nullable().optional(),
    requiredDocuments:z.array(z.string().trim().min(2).max(120)).max(30).default([]),
+   reservationHours:z.number().int().min(1).max(168).default(48),
    notes:z.string().trim().max(1000).optional().nullable()
   }).parse(req.body);
   const [medication,location]=await Promise.all([
