@@ -281,6 +281,9 @@ model User {
   stockTransferIncidentsReviewed StockTransferIncident[] @relation("TransferIncidentReviewer")
   stockTransferIncidentsResolved StockTransferIncident[] @relation("TransferIncidentResolver")
   stockTransferIncidentReceipts StockTransferIncidentPhysicalReceipt[]
+  stockTransferReturnsCreated StockTransferReturn[] @relation("TransferReturnCreator")
+  stockTransferReturnsDispatched StockTransferReturn[] @relation("TransferReturnDispatcher")
+  stockTransferReturnsReceived StockTransferReturn[] @relation("TransferReturnReceiver")
   pharmacyRulesConfigured PharmacyMedicationRule[]
   pharmacyPermissions PharmacyStaffPermission[] @relation("PharmacyPermissionUser")
   pharmacyPermissionsGranted PharmacyStaffPermission[] @relation("PharmacyPermissionGrantedBy")
@@ -1069,6 +1072,7 @@ model StockTransfer {
   receivedBy            User?               @relation("StockTransferReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
   items                 StockTransferItem[]
   incident              StockTransferIncident?
+  returnProcess         StockTransferReturn?
   @@index([sourceLocationId, status, requestedAt])
   @@index([destinationLocationId, status, requestedAt])
 }
@@ -1128,4 +1132,32 @@ model StockTransferIncidentPhysicalReceipt {
   incident          StockTransferIncident @relation(fields: [incidentId], references: [id], onDelete: Restrict)
   confirmedBy       User                 @relation(fields: [confirmedById], references: [id], onDelete: Restrict)
   @@index([confirmedById, confirmedAt])
+}
+
+
+enum StockTransferReturnStatus {
+  PENDING
+  DISPATCHED
+  RECEIVED
+}
+
+/// Devolução física rastreada, sem recreditar a origem antes do recebimento.
+model StockTransferReturn {
+  id                String                    @id @default(uuid())
+  transferId        String                    @unique
+  status            StockTransferReturnStatus @default(PENDING)
+  items             Json
+  createdById       String
+  dispatchedById    String?
+  receivedById      String?
+  dispatchDocumentReference String?           @db.VarChar(160)
+  receiptDocumentReference  String?            @db.VarChar(160)
+  createdAt         DateTime                  @default(now())
+  dispatchedAt      DateTime?
+  receivedAt        DateTime?
+  transfer          StockTransfer             @relation(fields: [transferId], references: [id], onDelete: Restrict)
+  createdBy         User                      @relation("TransferReturnCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  dispatchedBy      User?                     @relation("TransferReturnDispatcher", fields: [dispatchedById], references: [id], onDelete: Restrict)
+  receivedBy        User?                     @relation("TransferReturnReceiver", fields: [receivedById], references: [id], onDelete: Restrict)
+  @@index([status, createdAt])
 }
