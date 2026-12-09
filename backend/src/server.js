@@ -950,8 +950,9 @@ app.post("/api/admin/pharmacy/transfers/:transferId/receive",auth(),roles("ADMIN
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível confirmar o recebimento."})}
 });
 // Bloqueios e perdas de estoque por lote. Nesta fase, somente ADMIN executa estas operações.
-app.patch("/api/admin/pharmacy/locations/:locationId/stock/batches/:batchId/status",auth(),roles("ADMIN"),async(req,res)=>{
+app.patch("/api/admin/pharmacy/locations/:locationId/stock/batches/:batchId/status",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["STOCK_ADJUST_REQUEST"]))return;
   const d=z.object({status:z.enum(["AVAILABLE","QUARANTINE","BLOCKED","RECALLED"]),reason:z.string().trim().min(5).max(500)}).parse(req.body);
   const result=await prisma.$transaction(async tx=>{
    const batch=await tx.medicationBatch.findFirst({where:{id:req.params.batchId,pharmacyLocationId:req.params.locationId},select:{id:true,status:true,expiresAt:true,quantityOnHand:true}});
@@ -965,8 +966,9 @@ app.patch("/api/admin/pharmacy/locations/:locationId/stock/batches/:batchId/stat
   res.json({batch:result.after,message:"Situação do lote atualizada. O histórico da alteração foi registrado."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível alterar a situação do lote."})}
 });
-app.post("/api/admin/pharmacy/locations/:locationId/stock/batches/:batchId/losses",auth(),roles("ADMIN"),async(req,res)=>{
+app.post("/api/admin/pharmacy/locations/:locationId/stock/batches/:batchId/losses",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["STOCK_ADJUST_REQUEST"]))return;
   const d=z.object({quantity:z.number().int().positive().max(1000000),reason:z.string().trim().min(5).max(500),documentReference:z.string().trim().max(160).optional()}).parse(req.body);
   const result=await prisma.$transaction(async tx=>{
    const batch=await tx.medicationBatch.findFirst({where:{id:req.params.batchId,pharmacyLocationId:req.params.locationId},select:{id:true,status:true,expiresAt:true,quantityOnHand:true}});
@@ -985,8 +987,9 @@ app.post("/api/admin/pharmacy/locations/:locationId/stock/batches/:batchId/losse
 });
 
 // Inventário físico: captura fotografia de saldo, exige contagem e aprovação por pessoa diferente.
-app.post("/api/admin/pharmacy/locations/:locationId/inventory",auth(),roles("ADMIN"),async(req,res)=>{
+app.post("/api/admin/pharmacy/locations/:locationId/inventory",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["INVENTORY_COUNT"]))return;
   const d=z.object({note:z.string().trim().max(500).optional()}).parse(req.body);
   const session=await prisma.$transaction(async tx=>{
    const location=await tx.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true}});
@@ -1000,8 +1003,11 @@ app.post("/api/admin/pharmacy/locations/:locationId/inventory",auth(),roles("ADM
   res.status(201).json({session,message:"Inventário iniciado com fotografia do saldo de cada lote."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível iniciar o inventário."})}
 });
-app.patch("/api/admin/pharmacy/inventory/:sessionId/counts/:countId",auth(),roles("ADMIN"),async(req,res)=>{
+app.patch("/api/admin/pharmacy/inventory/:sessionId/counts/:countId",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
+  const accessSession=await prisma.inventorySession.findUnique({where:{id:req.params.sessionId},select:{pharmacyLocationId:true}});
+  if(!accessSession)return res.status(404).json({error:"Inventário não encontrado."});
+  if(!await requirePharmacyPermission(req,res,accessSession.pharmacyLocationId,["INVENTORY_COUNT"]))return;
   const d=z.object({countedQuantity:z.number().int().nonnegative().max(1000000),discrepancyReason:z.string().trim().max(500).optional()}).parse(req.body);
   const result=await prisma.$transaction(async tx=>{
    const count=await tx.inventoryCount.findFirst({where:{id:req.params.countId,sessionId:req.params.sessionId},include:{session:true}});
@@ -1014,8 +1020,11 @@ app.patch("/api/admin/pharmacy/inventory/:sessionId/counts/:countId",auth(),role
   res.json({count:result,message:"Contagem registrada."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível registrar a contagem."})}
 });
-app.post("/api/admin/pharmacy/inventory/:sessionId/submit",auth(),roles("ADMIN"),async(req,res)=>{
+app.post("/api/admin/pharmacy/inventory/:sessionId/submit",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
+  const accessSession=await prisma.inventorySession.findUnique({where:{id:req.params.sessionId},select:{pharmacyLocationId:true}});
+  if(!accessSession)return res.status(404).json({error:"Inventário não encontrado."});
+  if(!await requirePharmacyPermission(req,res,accessSession.pharmacyLocationId,["INVENTORY_COUNT"]))return;
   const session=await prisma.$transaction(async tx=>{
    const current=await tx.inventorySession.findUnique({where:{id:req.params.sessionId},include:{counts:true}});
    if(!current)throw Object.assign(new Error("Inventário não encontrado."),{status:404});
@@ -1027,8 +1036,11 @@ app.post("/api/admin/pharmacy/inventory/:sessionId/submit",auth(),roles("ADMIN")
   res.json({session,message:"Inventário enviado para aprovação por outro administrador."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível enviar o inventário."})}
 });
-app.post("/api/admin/pharmacy/inventory/:sessionId/review",auth(),roles("ADMIN"),async(req,res)=>{
+app.post("/api/admin/pharmacy/inventory/:sessionId/review",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
+  const accessSession=await prisma.inventorySession.findUnique({where:{id:req.params.sessionId},select:{pharmacyLocationId:true}});
+  if(!accessSession)return res.status(404).json({error:"Inventário não encontrado."});
+  if(!await requirePharmacyPermission(req,res,accessSession.pharmacyLocationId,["STOCK_ADJUST_APPROVE"]))return;
   const d=z.object({decision:z.enum(["APPROVE","REJECT"]),reviewNote:z.string().trim().min(5).max(500)}).parse(req.body);
   const result=await prisma.$transaction(async tx=>{
    const session=await tx.inventorySession.findUnique({where:{id:req.params.sessionId},include:{counts:{include:{batch:true}}}});
@@ -1059,8 +1071,9 @@ app.post("/api/admin/pharmacy/inventory/:sessionId/review",auth(),roles("ADMIN")
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível revisar o inventário."})}
 });
 
-app.get("/api/admin/pharmacy/locations/:locationId/stock",auth(),roles("ADMIN"),async(req,res)=>{
+app.get("/api/admin/pharmacy/locations/:locationId/stock",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["REPORT_VIEW","STOCK_RECEIVE","INVENTORY_COUNT","STOCK_ADJUST_REQUEST"]))return;
   const location=await prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,name:true,active:true,habilitationStatus:true}});
   if(!location)return res.status(404).json({error:"Farmácia não encontrada."});
   const batches=await prisma.medicationBatch.findMany({
@@ -1080,8 +1093,9 @@ app.get("/api/admin/pharmacy/locations/:locationId/stock",auth(),roles("ADMIN"),
   res.json({location,batches,summary,message:"Saldo físico por lote. Nenhum item está reservado ou liberado para dispensação nesta etapa."});
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar o estoque por lote."})}
 });
-app.post("/api/admin/pharmacy/locations/:locationId/stock/receipts",auth(),roles("ADMIN"),async(req,res)=>{
+app.post("/api/admin/pharmacy/locations/:locationId/stock/receipts",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["STOCK_RECEIVE"]))return;
   const d=z.object({
    medicationId:z.string().uuid(),
    manufacturer:z.string().trim().min(2).max(160),
@@ -1119,6 +1133,26 @@ app.post("/api/admin/pharmacy/locations/:locationId/stock/receipts",auth(),roles
   res.status(201).json({batch:result.batch,movement:result.movement,message:"Entrada registrada. O saldo foi atualizado junto com o movimento e permanece indisponível para dispensação até a implementação do fluxo técnico de entrega."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:e.code==="P2002"?"Conflito ao registrar o lote. Atualize o estoque e tente novamente.":validationMessage(e)||"Não foi possível registrar a entrada do lote."})}
 });
+
+
+async function hasPharmacyPermission(user,locationId,permissions){
+ if(user.role==="ADMIN")return true;
+ if(user.role!=="PHARMACIST"||!user.twoFactorOn||!user.twoFactorSecret)return false;
+ const now=new Date();
+ const location=await prisma.pharmacyLocation.findUnique({where:{id:locationId},select:{id:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}});
+ if(!location||!location.active||location.habilitationStatus!=="ACTIVE"||(location.habilitatedFrom&&location.habilitatedFrom>now)||(location.habilitatedUntil&&location.habilitatedUntil<=now)||(location.healthUnitId&&!location.healthUnit?.active))return false;
+ if(location.healthUnitId){
+  const linked=await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:location.healthUnitId,userId:user.id}},select:{id:true}});
+  if(!linked)return false;
+ }
+ const permission=await prisma.pharmacyStaffPermission.findFirst({where:{userId:user.id,pharmacyLocationId:location.id,permission:{in:permissions},revokedAt:null,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},select:{id:true}});
+ return Boolean(permission);
+}
+async function requirePharmacyPermission(req,res,locationId,permissions){
+ if(await hasPharmacyPermission(req.user,locationId,permissions))return true;
+ res.status(403).json({error:"Você não possui permissão vigente para esta operação nesta farmácia. Confirme também o vínculo à unidade e a autenticação em duas etapas."});
+ return false;
+}
 
 const receptionUnitAccess=async(user,unitId)=>{if(user.role==="ADMIN")return true;return Boolean(await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:unitId,userId:user.id}}}));};
 
