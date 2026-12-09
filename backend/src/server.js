@@ -530,10 +530,19 @@ app.post("/api/admin/units/:id/staff",auth(),roles("ADMIN"),async(req,res)=>{
  }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível vincular o profissional."})}
 });
 app.delete("/api/admin/units/:id/staff/:userId",auth(),roles("ADMIN"),async(req,res)=>{
- const result=await prisma.healthUnitStaff.deleteMany({where:{healthUnitId:req.params.id,userId:req.params.userId}});
- if(!result.count)return res.status(404).json({error:"Vínculo não encontrado."});
- await log(req.user.id,"HEALTH_UNIT_STAFF_UNASSIGNED","HealthUnitStaff",req.params.id+":"+req.params.userId);
- res.json({message:"Vínculo removido."});
+ try{
+  const unitId=req.params.id,userId=req.params.userId;
+  const activeResponsibility=await prisma.pharmacyTechnicalResponsibility.findFirst({where:{professionalUserId:userId,pharmacyLocation:{healthUnitId:unitId},status:"ACTIVE"},select:{id:true}});
+  if(activeResponsibility)return res.status(409).json({error:"Este profissional possui designação de responsável técnico ativa nesta unidade. Encerre ou substitua formalmente a designação antes de remover o vínculo."});
+  const result=await prisma.$transaction(async tx=>{
+   const removed=await tx.healthUnitStaff.deleteMany({where:{healthUnitId:unitId,userId}});
+   if(removed.count)await tx.pharmacyStaffPermission.updateMany({where:{userId,pharmacyLocation:{healthUnitId:unitId},revokedAt:null},data:{revokedAt:new Date()}});
+   return removed;
+  });
+  if(!result.count)return res.status(404).json({error:"Vínculo não encontrado."});
+  await log(req.user.id,"HEALTH_UNIT_STAFF_UNASSIGNED","HealthUnitStaff",unitId+":"+userId);
+  res.json({message:"Vínculo removido. As permissões farmacêuticas locais também foram revogadas; o histórico foi preservado."});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível remover o vínculo."})}
 });
 app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(req,res)=>{
  const result=await prisma.$transaction(async tx=>{const removed=await tx.healthUnitDoctor.deleteMany({where:{healthUnitId:req.params.id,doctorId:req.params.doctorId}});if(removed.count)await tx.scheduleSlot.updateMany({where:{healthUnitId:req.params.id,doctorId:req.params.doctorId,isOpen:true},data:{isOpen:false}});return removed;});
@@ -576,22 +585,78 @@ app.patch("/api/admin/staff/:id/status",auth(),roles("ADMIN"),async(req,res)=>{
 });
 app.post("/api/admin/staff",auth(),roles("ADMIN"),async(req,res)=>{
  try{
-  const d=z.object({name:z.string().trim().min(3).max(100),email:z.string().email(),cpf:cpfSchema,phone:z.string().min(10).max(20),password:z.string().min(12).max(72),role:z.enum(["DOCTOR","NURSE","RECEPTIONIST","PHARMACIST","COORDINATOR"]),specialties:z.array(z.string().trim().min(2).max(80)).max(12).optional().default([]),unitId:z.string().uuid().optional()}).parse(req.body);
-  const specialties=[...new Set(d.specialties.map(x=>x.trim()).filter(Boolean))];
+  const d=z.object({name:z.string().trim().min(3).max(100),email:z.string().email(),cpf:cpfSchema,phone:z.string().min(10).max(20),password:z.string().min(12).max(72),role:z.enum(["DOCTOR","NURSE","RECEPTIONIST","PHARMACIST","COORDINATOR"]),specialties:z.array(z.string().trim().min(2).max(80)).max(12).optional().default([]),unitId:z.string().uuid().optional(),unitIds:z.array(z.string().uuid()).max(30).optional().default([])}).parse(req.body);
+  const specialties=[...new Set(d.specialties.map(x=>x.trim()).filter(Boolean))],unitIds=[...new Set(d.unitIds)];
   if(d.role==="DOCTOR"&&!specialties.length)return res.status(400).json({error:"Informe ao menos uma especialidade para o médico."});
   const email=d.email.toLowerCase();
   if(await prisma.user.findFirst({where:{OR:[{email},{cpf:d.cpf}]}}))return res.status(409).json({error:"E-mail ou CPF já cadastrado."});
   if(d.role==="RECEPTIONIST"&&!d.unitId)return res.status(400).json({error:"Selecione a unidade do recepcionista."});
-  if(d.role!=="RECEPTIONIST"&&d.unitId)return res.status(400).json({error:"Vínculo inicial por este formulário é exclusivo da recepção."});
+  if(d.role==="RECEPTIONIST"&&unitIds.length)return res.status(400).json({error:"O cadastro de recepcionista exige somente uma unidade."});
+  if(d.role==="PHARMACIST"&&!unitIds.length)return res.status(400).json({error:"Selecione ao menos uma unidade para o farmacêutico."});
+  if(d.role==="PHARMACIST"&&d.unitId)return res.status(400).json({error:"Para farmacêutico, utilize a seleção de uma ou mais unidades."});
+  if(!["RECEPTIONIST","PHARMACIST"].includes(d.role)&&(d.unitId||unitIds.length))return res.status(400).json({error:"Este perfil não aceita vínculo inicial por este formulário."});
   const u=await prisma.$transaction(async tx=>{
+   if(d.role==="PHARMACIST"){
+    const units=await tx.healthUnit.findMany({where:{id:{in:unitIds},active:true},select:{id:true}});
+    if(units.length!==unitIds.length)throw Object.assign(new Error("Uma ou mais unidades não foram encontradas ou estão inativas."),{status:400});
+   }
+   if(d.role==="RECEPTIONIST"){
+    const unit=await tx.healthUnit.findFirst({where:{id:d.unitId,active:true},select:{id:true}});
+    if(!unit)throw Object.assign(new Error("Unidade não encontrada ou inativa."),{status:400});
+   }
    const created=await tx.user.create({data:{name:d.name,email,cpf:d.cpf,phone:d.phone,passwordHash:await bcrypt.hash(d.password,12),role:d.role}});
    if(d.role==="DOCTOR")await tx.doctorSpecialty.createMany({data:specialties.map((name,index)=>({doctorId:created.id,name,isPrimary:index===0}))});
-   if(d.role==="RECEPTIONIST"){const unit=await tx.healthUnit.findFirst({where:{id:d.unitId,active:true}});if(!unit)throw Object.assign(new Error("Unidade não encontrada ou inativa."),{status:400});await tx.healthUnitStaff.create({data:{healthUnitId:unit.id,userId:created.id}});}
+   if(d.role==="RECEPTIONIST")await tx.healthUnitStaff.create({data:{healthUnitId:d.unitId,userId:created.id}});
+   if(d.role==="PHARMACIST")await tx.healthUnitStaff.createMany({data:unitIds.map(healthUnitId=>({healthUnitId,userId:created.id}))});
    return created;
-  });
+  },{maxWait:10000,timeout:15000});
   await log(req.user.id,"STAFF_CREATED","User",u.id);
-  res.status(201).json({staff:{id:u.id,name:u.name,email:u.email,role:u.role,twoFactorOn:false},message:"Profissional cadastrado. Configure o 2FA antes de liberar o acesso."});
- }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível cadastrar o profissional."})}
+  res.status(201).json({staff:{id:u.id,name:u.name,email:u.email,role:u.role,twoFactorOn:false},message:d.role==="PHARMACIST"?"Farmacêutico cadastrado e vinculado às unidades selecionadas. Configure o 2FA e as permissões de cada farmácia antes de liberar o acesso.":"Profissional cadastrado. Configure o 2FA antes de liberar o acesso."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível cadastrar o profissional."})}
+});
+app.post("/api/admin/pharmacy/locations/:locationId/permissions",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({userId:z.string().uuid(),permission:z.enum(["COUNTER_INTAKE","DOCUMENT_VIEW","TECHNICAL_REVIEW","DISPENSE","STOCK_RECEIVE","STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_ADJUST_REQUEST","STOCK_ADJUST_APPROVE","INVENTORY_COUNT","REPORT_VIEW","MANAGE_CATALOG","MANAGE_LOCAL_RULES"]),validUntil:z.string().datetime().optional(),reason:z.string().trim().min(5).max(500)}).parse(req.body);
+  const [location,staff]=await Promise.all([
+   prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,healthUnitId:true,active:true,habilitationStatus:true}}),
+   prisma.user.findUnique({where:{id:d.userId},select:{id:true,role:true,active:true,twoFactorOn:true,twoFactorSecret:true}})
+  ]);
+  if(!location||!location.active||location.habilitationStatus!=="ACTIVE")return res.status(404).json({error:"Farmácia não encontrada ou ainda não habilitada."});
+  if(!staff||!staff.active||!["PHARMACIST","RECEPTIONIST"].includes(staff.role))return res.status(400).json({error:"Selecione um farmacêutico ou recepcionista ativo."});
+  const technicalPermissions=["TECHNICAL_REVIEW","DISPENSE","STOCK_RECEIVE","STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_ADJUST_REQUEST","STOCK_ADJUST_APPROVE","INVENTORY_COUNT","MANAGE_CATALOG","MANAGE_LOCAL_RULES"];
+  if(technicalPermissions.includes(d.permission)&&staff.role!=="PHARMACIST")return res.status(403).json({error:"Esta permissão exige perfil de farmacêutico."});
+  if(technicalPermissions.includes(d.permission)&&(!staff.twoFactorOn||!staff.twoFactorSecret))return res.status(409).json({error:"Ative a autenticação em duas etapas do farmacêutico antes de conceder esta permissão."});
+  if(location.healthUnitId){
+   const linked=await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:location.healthUnitId,userId:staff.id}},select:{id:true}});
+   if(!linked)return res.status(409).json({error:"O profissional precisa estar vinculado à unidade da farmácia antes de receber permissões."});
+  }
+  const now=new Date(),validUntil=d.validUntil?new Date(d.validUntil):null;
+  if(validUntil&&validUntil<=now)return res.status(400).json({error:"A validade da permissão deve ser futura."});
+  const existing=await prisma.pharmacyStaffPermission.findFirst({where:{userId:staff.id,pharmacyLocationId:location.id,permission:d.permission,revokedAt:null,OR:[{validUntil:null},{validUntil:{gt:now}}]},select:{id:true}});
+  if(existing)return res.status(409).json({error:"Esta permissão já está ativa para o profissional nesta farmácia."});
+  const permission=await prisma.pharmacyStaffPermission.create({data:{userId:staff.id,pharmacyLocationId:location.id,permission:d.permission,grantedById:req.user.id,validUntil,reason:d.reason}});
+  await log(req.user.id,"PHARMACY_PERMISSION_GRANTED","PharmacyStaffPermission",permission.id);
+  res.status(201).json({permission,message:"Permissão concedida somente para esta farmácia."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível conceder a permissão."})}
+});
+app.delete("/api/admin/pharmacy/permissions/:permissionId",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const result=await prisma.pharmacyStaffPermission.updateMany({where:{id:req.params.permissionId,revokedAt:null},data:{revokedAt:new Date()}});
+  if(!result.count)return res.status(404).json({error:"Permissão ativa não encontrada."});
+  await log(req.user.id,"PHARMACY_PERMISSION_REVOKED","PharmacyStaffPermission",req.params.permissionId);
+  res.json({message:"Permissão revogada. O histórico operacional foi preservado."});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível revogar a permissão."})}
+});
+app.get("/api/pharmacy/locations",auth(),roles("PHARMACIST","RECEPTIONIST"),async(req,res)=>{
+ try{
+  if(!req.user.twoFactorOn||!req.user.twoFactorSecret)return res.status(403).json({error:"Ative a autenticação em duas etapas para acessar a farmácia."});
+  const now=new Date();
+  const locations=await prisma.pharmacyLocation.findMany({
+   where:{active:true,habilitationStatus:"ACTIVE",OR:[{habilitatedUntil:null},{habilitatedUntil:{gt:now}}],staffPermissions:{some:{userId:req.user.id,revokedAt:null,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]}}},
+   select:{id:true,code:true,name:true,type:true,municipality:true,healthUnitId:true,staffPermissions:{where:{userId:req.user.id,revokedAt:null,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},select:{permission:true,validUntil:true}}},orderBy:[{municipality:"asc"},{name:"asc"}]
+  });
+  res.json({locations});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar as farmácias autorizadas."})}
 });
 const receptionUnitAccess=async(user,unitId)=>{if(user.role==="ADMIN")return true;return Boolean(await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:unitId,userId:user.id}}}));};
 
