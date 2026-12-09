@@ -1112,6 +1112,17 @@ app.get("/api/admin/pharmacy/locations/:locationId/medications",auth(),roles("AD
   res.json({medications:rules.map(x=>x.medication)});
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar os medicamentos habilitados nesta farmácia."})}
 });
+app.get("/api/admin/pharmacy/locations/:locationId/movements",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["REPORT_VIEW","STOCK_RECEIVE","INVENTORY_COUNT","STOCK_ADJUST_REQUEST","STOCK_ADJUST_APPROVE","STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_TRANSFER_RECEIVE"]))return;
+  const take=Math.min(Math.max(Number.parseInt(req.query.take,10)||50,1),100);
+  const where={pharmacyLocationId:req.params.locationId};
+  if(req.query.type)where.movementType=req.query.type;
+  if(req.query.batchId)where.batchId=req.query.batchId;
+  const movements=await prisma.stockMovement.findMany({where,include:{batch:{include:{medication:{select:{name:true,activeIngredient:true,concentration:true,unitOfMeasure:true}}}},actor:{select:{id:true,name:true}}},orderBy:[{occurredAt:"desc"},{id:"desc"}],take});
+  res.json({movements});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar o histórico de movimentações."})}
+});
 app.get("/api/admin/pharmacy/locations/:locationId/inventory",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   if(!await requirePharmacyPermission(req,res,req.params.locationId,["INVENTORY_COUNT","STOCK_ADJUST_APPROVE"]))return;
