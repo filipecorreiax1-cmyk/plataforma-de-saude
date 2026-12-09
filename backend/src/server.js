@@ -845,6 +845,68 @@ app.patch("/api/admin/pharmacy/locations/:locationId/habilitation",auth(),roles(
   res.json({location:updated,message:d.status==="ACTIVE"?"Habilitação registrada. A farmácia está operacional, sujeita às permissões e regras específicas.":d.status==="SUSPENDED"?"Habilitação suspensa. O acesso operacional ao estabelecimento foi bloqueado.":"Situação de habilitação atualizada; o estabelecimento permanece indisponível para operação."});
  }catch(e){logError(e,req);res.status(e.code==="P2025"?404:400).json({error:e.code==="P2025"?"Farmácia não encontrada.":validationMessage(e)||"Não foi possível atualizar a habilitação."})}
 });
+// Estoque por lote: primeira etapa permite somente recebimento conferido e consulta administrativa.
+app.get("/api/admin/pharmacy/locations/:locationId/stock",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const location=await prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,name:true,active:true,habilitationStatus:true}});
+  if(!location)return res.status(404).json({error:"Farmácia não encontrada."});
+  const batches=await prisma.medicationBatch.findMany({
+   where:{pharmacyLocationId:location.id},
+   include:{medication:{select:{id:true,code:true,name:true,activeIngredient:true,concentration:true,unitOfMeasure:true}}},
+   orderBy:[{expiresAt:"asc"},{medication:{name:"asc"}}]
+  });
+  const today=new Date();today.setUTCHours(0,0,0,0);
+  const summary=batches.reduce((acc,b)=>{
+   const expired=b.expiresAt<=today||b.status==="EXPIRED";
+   if(expired)acc.expiredLots++;
+   else if(b.status==="AVAILABLE")acc.availableUnits+=b.quantityOnHand;
+   if(b.status==="QUARANTINE"||b.status==="BLOCKED"||b.status==="RECALLED")acc.blockedUnits+=b.quantityOnHand;
+   if(!expired&&b.status==="AVAILABLE"&&b.quantityOnHand===0)acc.depletedLots++;
+   return acc;
+  },{availableUnits:0,blockedUnits:0,expiredLots:0,depletedLots:0});
+  res.json({location,batches,summary,message:"Saldo físico por lote. Nenhum item está reservado ou liberado para dispensação nesta etapa."});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar o estoque por lote."})}
+});
+app.post("/api/admin/pharmacy/locations/:locationId/stock/receipts",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({
+   medicationId:z.string().uuid(),
+   manufacturer:z.string().trim().min(2).max(160),
+   batchNumber:z.string().trim().min(1).max(100),
+   manufacturedAt:z.coerce.date().optional().nullable(),
+   expiresAt:z.coerce.date(),
+   quantity:z.number().int().positive().max(1000000),
+   documentReference:z.string().trim().min(2).max(160),
+   reason:z.string().trim().max(500).optional().default("")
+  }).parse(req.body);
+  const today=new Date();today.setUTCHours(0,0,0,0);
+  const expiry=new Date(d.expiresAt);expiry.setUTCHours(0,0,0,0);
+  const manufactured=d.manufacturedAt?new Date(d.manufacturedAt):null;
+  if(expiry<=today)return res.status(400).json({error:"Não é permitido receber lote vencido ou com validade de hoje."});
+  if(manufactured&&manufactured>expiry)return res.status(400).json({error:"A data de fabricação não pode ser posterior à validade."});
+  const result=await prisma.$transaction(async tx=>{
+   const location=await tx.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,active:true,habilitationStatus:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}});
+   if(!location)throw Object.assign(new Error("Farmácia não encontrada."),{status:404});
+   if(!location.active||location.habilitationStatus!=="ACTIVE"||(location.habilitatedUntil&&location.habilitatedUntil<=new Date())||(location.healthUnitId&&!location.healthUnit?.active))throw Object.assign(new Error("A farmácia precisa estar habilitada e vigente para receber estoque."),{status:409});
+   const medication=await tx.medication.findUnique({where:{id:d.medicationId},select:{id:true,active:true}});
+   if(!medication?.active)throw Object.assign(new Error("Medicamento não encontrado ou inativo."),{status:409});
+   const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:d.medicationId,pharmacyLocationId:location.id,enabled:true,validFrom:{lte:new Date()},OR:[{validUntil:null},{validUntil:{gt:new Date()}}]},select:{id:true}});
+   if(!rule)throw Object.assign(new Error("O medicamento não possui regra de atendimento vigente nesta farmácia."),{status:409});
+   const unique={medicationId_pharmacyLocationId_manufacturer_batchNumber:{medicationId:d.medicationId,pharmacyLocationId:location.id,manufacturer:d.manufacturer,batchNumber:d.batchNumber}};
+   const existing=await tx.medicationBatch.findUnique({where:unique});
+   if(existing&&existing.expiresAt.getTime()!==expiry.getTime())throw Object.assign(new Error("O mesmo lote já está cadastrado com outra validade. Confira a identificação antes de receber."),{status:409});
+   if(existing&&["QUARANTINE","BLOCKED","RECALLED","EXPIRED"].includes(existing.status))throw Object.assign(new Error("Este lote está bloqueado. Não é permitido acrescentar saldo."),{status:409});
+   const batch=existing
+    ? await tx.medicationBatch.update({where:{id:existing.id},data:{quantityReceived:{increment:d.quantity},quantityOnHand:{increment:d.quantity},status:"AVAILABLE"}})
+    : await tx.medicationBatch.create({data:{medicationId:d.medicationId,pharmacyLocationId:location.id,manufacturer:d.manufacturer,batchNumber:d.batchNumber,manufacturedAt:manufactured,expiresAt:expiry,sourceDocumentReference:d.documentReference,quantityReceived:d.quantity,quantityOnHand:d.quantity,receivedById:req.user.id}});
+   const movement=await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:location.id,movementType:"RECEIPT",quantity:d.quantity,documentReference:d.documentReference,reason:d.reason||"Recebimento conferido",actorId:req.user.id}});
+   return {batch,movement};
+  },{maxWait:10000,timeout:15000});
+  await log(req.user.id,"PHARMACY_STOCK_RECEIVED","MedicationBatch",result.batch.id);
+  res.status(201).json({batch:result.batch,movement:result.movement,message:"Entrada registrada. O saldo foi atualizado junto com o movimento e permanece indisponível para dispensação até a implementação do fluxo técnico de entrega."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:e.code==="P2002"?"Conflito ao registrar o lote. Atualize o estoque e tente novamente.":validationMessage(e)||"Não foi possível registrar a entrada do lote."})}
+});
+
 const receptionUnitAccess=async(user,unitId)=>{if(user.role==="ADMIN")return true;return Boolean(await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:unitId,userId:user.id}}}));};
 
 async function receptionUnitIsOpenNow(unitId,now=new Date()){
