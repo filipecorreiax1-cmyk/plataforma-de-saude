@@ -526,7 +526,6 @@ Continuam pendentes antes de integração: teste isolado de ponta a ponta com co
 - Receita e demais documentos ainda não são anexados nesta etapa: o armazenamento privado precisa ser configurado antes de receber arquivos de saúde.
 
 ### Pendências do fluxo cidadão/equipe
-- Construir a fila operacional para farmacêuticos analisarem os pedidos, solicitarem documentos, aprovarem/rejeitarem e, quando aplicável, criarem a reserva.
 - Integrar a fila de pedidos com a tela operacional de reservas/dispensação.
 - Configurar armazenamento privado e controles de acesso para documentos.
 - Teste integrado isolado e revisão de permissões antes de qualquer integração oficial.
