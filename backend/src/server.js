@@ -682,6 +682,7 @@ app.post("/api/admin/pharmacy/locations",auth(),roles("ADMIN"),async(req,res)=>{
    address:z.string().trim().max(240).optional().default(""),
    healthUnitId:z.string().uuid().nullable().optional()
   }).parse(req.body);
+  if(d.type==="UNIT"&&!d.healthUnitId)return res.status(400).json({error:"Uma farmácia do tipo Unidade precisa estar vinculada a uma unidade de saúde."});
   if(d.healthUnitId){
    const unit=await prisma.healthUnit.findUnique({where:{id:d.healthUnitId},select:{id:true}});
    if(!unit)return res.status(404).json({error:"Unidade de saúde vinculada não encontrada."});
@@ -704,10 +705,14 @@ app.patch("/api/admin/pharmacy/locations/:locationId",auth(),roles("ADMIN"),asyn
    address:z.string().trim().max(240).nullable().optional(),
    healthUnitId:z.string().uuid().nullable().optional()
   }).refine(v=>Object.keys(v).length>0).parse(req.body);
+  if(d.type==="UNIT"&&d.healthUnitId===undefined)return res.status(400).json({error:"Informe a unidade vinculada para estabelecimentos do tipo Unidade."});
   if(d.healthUnitId){
    const unit=await prisma.healthUnit.findUnique({where:{id:d.healthUnitId},select:{id:true}});
    if(!unit)return res.status(404).json({error:"Unidade de saúde vinculada não encontrada."});
   }
+  const current=await prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,active:true,healthUnitId:true,type:true}});
+  if(!current)return res.status(404).json({error:"Farmácia não encontrada."});
+  if(current.active&&((d.healthUnitId!==undefined&&d.healthUnitId!==current.healthUnitId)||(d.type!==undefined&&d.type!==current.type)))return res.status(409).json({error:"Suspenda a habilitação antes de alterar o vínculo ou o tipo do estabelecimento."});
   const data={...d};if(data.code)data.code=data.code.toUpperCase();
   const location=await prisma.pharmacyLocation.update({where:{id:req.params.locationId},data});
   await log(req.user.id,"PHARMACY_LOCATION_UPDATED","PharmacyLocation",location.id);
@@ -737,6 +742,7 @@ app.patch("/api/admin/pharmacy/locations/:locationId/habilitation",auth(),roles(
     if(!unit?.active)return res.status(409).json({error:"Ative primeiro a unidade de saúde vinculada antes de habilitar a farmácia."});
    }
   }
+  if(d.status==="SUSPENDED"&&!d.notes)return res.status(400).json({error:"Informe o motivo da suspensão para manter a trilha administrativa."});
   if(d.status==="EXPIRED"&&(!until||until>now))return res.status(400).json({error:"Para marcar como vencida, informe uma data final de vigência já encerrada."});
   const updated=await prisma.pharmacyLocation.update({where:{id:location.id},data:{
    habilitationStatus:d.status,active:d.status==="ACTIVE",habilitationProtocol:d.protocol||null,
