@@ -1112,6 +1112,39 @@ app.post("/api/admin/pharmacy/transfers/:transferId/incident/physical-receipt",a
 });
 
 
+
+app.post("/api/admin/pharmacy/transfers/:transferId/incident/quarantine-release",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({itemId:z.string().uuid(),quantity:z.number().int().positive().max(1000000),documentReference:z.string().trim().min(2).max(160),reason:z.string().trim().min(10).max(500)}).parse(req.body);
+  const pre=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{destinationLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.destinationLocationId,["STOCK_ADJUST_APPROVE"]))return;
+  const result=await prisma.$transaction(async tx=>{
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:true,incident:{include:{physicalReceipt:true}}}});
+   const incident=t?.incident,receipt=incident?.physicalReceipt;
+   if(!t||!incident||incident.status!=="RESOLVED"||!receipt)throw Object.assign(new Error("A ocorrência precisa ter decisão e conferência física registradas."),{status:409});
+   if([incident.reportedById,incident.reviewedById,incident.resolvedById,receipt.confirmedById].includes(req.user.id))throw Object.assign(new Error("A liberação da quarentena exige profissional diferente de quem registrou, revisou, resolveu ou confirmou fisicamente a ocorrência."),{status:403});
+   const receiptItems=Array.isArray(receipt.items)?receipt.items:[];
+   const physical=receiptItems.find(x=>x.itemId===d.itemId);
+   const transferItem=t.items.find(x=>x.id===d.itemId);
+   if(!physical||!transferItem||!physical.destinationBatchId)throw Object.assign(new Error("Item recebido não localizado para liberação."),{status:404});
+   if(d.quantity>physical.quarantineQuantity)throw Object.assign(new Error("A quantidade solicitada supera a quarentena registrada para este item."),{status:400});
+   if(["QUARANTINE","BLOCKED","RECALLED","EXPIRED"].includes(physical.priorDestinationBatchStatus))throw Object.assign(new Error("O lote já estava bloqueado antes desta ocorrência. A liberação exige revisão específica desse bloqueio original."),{status:409});
+   const batch=await tx.medicationBatch.findFirst({where:{id:physical.destinationBatchId,pharmacyLocationId:t.destinationLocationId}});
+   const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
+   if(!batch||batch.expiresAt<=today||["BLOCKED","RECALLED","EXPIRED"].includes(batch.status))throw Object.assign(new Error("Lote inexistente, vencido, bloqueado ou recolhido não pode ser liberado."),{status:409});
+   const released=await tx.stockMovement.aggregate({where:{batchId:batch.id,movementType:"QUARANTINE_RELEASE",referenceType:"TRANSFER_INCIDENT",referenceId:incident.id},_sum:{quantity:true}});
+   const remaining=physical.quarantineQuantity-(released._sum.quantity||0);
+   if(d.quantity>remaining||d.quantity>batch.quantityQuarantined)throw Object.assign(new Error("A quantidade solicitada supera o saldo ainda segregado e liberável desta ocorrência."),{status:409});
+   const updated=await tx.medicationBatch.update({where:{id:batch.id},data:{quantityQuarantined:{decrement:d.quantity},status:batch.status==="QUARANTINE"?"AVAILABLE":batch.status}});
+   const movement=await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:t.destinationLocationId,movementType:"QUARANTINE_RELEASE",quantity:d.quantity,referenceType:"TRANSFER_INCIDENT",referenceId:incident.id,documentReference:d.documentReference,reason:d.reason,actorId:req.user.id}});
+   return {batch:updated,movement,remaining:remaining-d.quantity};
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  await log(req.user.id,"PHARMACY_TRANSFER_QUARANTINE_RELEASED","StockMovement",result.movement.id);
+  res.json({...result,message:"Liberação registrada. A quantidade deixou a quarentena e passou a compor o saldo disponível, sem alterar o saldo físico."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível liberar a quantidade em quarentena."})}
+});
+
 app.post("/api/admin/pharmacy/transfers/:transferId/return/dispatch",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   const d=z.object({documentReference:z.string().trim().min(2).max(160)}).parse(req.body);
