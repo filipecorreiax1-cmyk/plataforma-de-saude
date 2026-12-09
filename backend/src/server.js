@@ -850,11 +850,13 @@ app.patch("/api/admin/pharmacy/locations/:locationId/habilitation",auth(),roles(
 // Transferências: estoque de origem só baixa no despacho; destino só recebe saldo na conferência.
 app.get("/api/admin/pharmacy/transfers",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
+  if(req.user.role==="PHARMACIST"&&(!req.user.twoFactorOn||!req.user.twoFactorSecret))return res.status(403).json({error:"Ative a autenticação em duas etapas para consultar transferências."});
   const where={};
   if(req.user.role==="PHARMACIST")where.OR=[{sourceLocation:{staffPermissions:{some:{userId:req.user.id,permission:{in:["STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE"]},revokedAt:null,validFrom:{lte:new Date()},OR:[{validUntil:null},{validUntil:{gt:new Date()}}]}}}},{destinationLocation:{staffPermissions:{some:{userId:req.user.id,permission:"STOCK_TRANSFER_RECEIVE",revokedAt:null,validFrom:{lte:new Date()},OR:[{validUntil:null},{validUntil:{gt:new Date()}}]}}}}];
   if(req.query.locationId)where.AND=[{OR:[{sourceLocationId:req.query.locationId},{destinationLocationId:req.query.locationId}]}];
   if(req.query.status)where.status=req.query.status;
-  const transfers=await prisma.stockTransfer.findMany({where,include:{sourceLocation:{select:{id:true,code:true,name:true}},destinationLocation:{select:{id:true,code:true,name:true}},items:{include:{sourceBatch:{include:{medication:{select:{name:true,activeIngredient:true,concentration:true,unitOfMeasure:true}}}},receivedBatch:true}}},orderBy:{requestedAt:"desc"},take:100});
+  const found=await prisma.stockTransfer.findMany({where,include:{sourceLocation:{select:{id:true,code:true,name:true}},destinationLocation:{select:{id:true,code:true,name:true}},items:{include:{sourceBatch:{include:{medication:{select:{name:true,activeIngredient:true,concentration:true,unitOfMeasure:true}}}},receivedBatch:true}}},orderBy:{requestedAt:"desc"},take:100});
+  const transfers=req.user.role==="ADMIN"?found:(await Promise.all(found.map(async t=>({transfer:t,source:await hasPharmacyPermission(req.user,t.sourceLocationId,["STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE"]),destination:await hasPharmacyPermission(req.user,t.destinationLocationId,["STOCK_TRANSFER_RECEIVE"])})))).filter(x=>x.source||x.destination).map(x=>x.transfer);
   res.json({transfers});
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar as transferências."})}
 });
