@@ -1168,6 +1168,27 @@ app.get("/api/admin/pharmacy/locations/:locationId/reservation-rules",auth(),rol
   res.json({rules});
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar os requisitos de reserva."})}
 });
+app.get("/api/admin/pharmacy/locations/:locationId/citizen-requests",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["TECHNICAL_REVIEW"]))return;
+  const requests=await prisma.pharmacyCitizenRequest.findMany({where:{pharmacyLocationId:req.params.locationId},include:{patientRecord:{select:{id:true,name:true,birthDate:true,cpfLast4:true,susLast4:true}},medication:{select:{id:true,name:true,activeIngredient:true,concentration:true,pharmaceuticalForm:true,requiresPrescription:true,classification:true}},reviewedBy:{select:{id:true,name:true}}},orderBy:[{status:"asc"},{createdAt:"asc"}],take:150});
+  res.json({requests});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar a fila de pedidos dos cidadãos."})}
+});
+app.patch("/api/admin/pharmacy/citizen-requests/:requestId/review",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({status:z.enum(["IN_REVIEW","WAITING_DOCUMENTS","REJECTED"]),reviewNotes:z.string().trim().min(5).max(500)}).parse(req.body);
+  const current=await prisma.pharmacyCitizenRequest.findUnique({where:{id:req.params.requestId},select:{id:true,pharmacyLocationId:true,status:true}});
+  if(!current)return res.status(404).json({error:"Pedido não encontrado."});
+  if(!await requirePharmacyPermission(req,res,current.pharmacyLocationId,["TECHNICAL_REVIEW"]))return;
+  const allowed={REQUESTED:["IN_REVIEW","WAITING_DOCUMENTS","REJECTED"],IN_REVIEW:["WAITING_DOCUMENTS","REJECTED"],WAITING_DOCUMENTS:["IN_REVIEW","REJECTED"]};
+  if(!allowed[current.status]?.includes(d.status))return res.status(409).json({error:"Esta mudança de situação não é permitida a partir do estado atual do pedido."});
+  const updated=await prisma.pharmacyCitizenRequest.updateMany({where:{id:current.id,status:current.status},data:{status:d.status,reviewNotes:d.reviewNotes,reviewedById:req.user.id,reviewedAt:new Date()}});
+  if(updated.count!==1)return res.status(409).json({error:"O pedido foi atualizado por outro profissional. Atualize a fila."});
+  await log(req.user.id,"PHARMACY_CITIZEN_REQUEST_REVIEWED","PharmacyCitizenRequest",current.id);
+  res.json({message:"Análise do pedido registrada.",status:d.status});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível registrar a análise do pedido."})}
+});
 app.get("/api/admin/pharmacy/locations/:locationId/reservations",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   if(!await requirePharmacyPermission(req,res,req.params.locationId,["TECHNICAL_REVIEW","DISPENSE"]))return;
@@ -1186,9 +1207,11 @@ app.get("/api/admin/pharmacy/locations/:locationId/reservations",auth(),roles("A
 app.post("/api/admin/pharmacy/locations/:locationId/reservations",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   if(!await requirePharmacyPermission(req,res,req.params.locationId,["TECHNICAL_REVIEW"]))return;
-  const d=z.object({patientRecordId:z.string().uuid(),batchId:z.string().uuid(),quantity:z.number().int().positive().max(100000),program:z.enum(["MUNICIPAL_BASIC","CEAF","CONTROLLED","OTHER"]),prescriptionReference:z.string().trim().min(2).max(160).optional().nullable(),documentsConfirmed:z.literal(true),confirmedDocuments:z.array(z.string().trim().min(2).max(120)).max(30).default([]),notes:z.string().trim().max(500).optional().nullable()}).parse(req.body);
+  const d=z.object({patientRecordId:z.string().uuid(),batchId:z.string().uuid(),quantity:z.number().int().positive().max(100000),program:z.enum(["MUNICIPAL_BASIC","CEAF","CONTROLLED","OTHER"]),prescriptionReference:z.string().trim().min(2).max(160).optional().nullable(),documentsConfirmed:z.literal(true),confirmedDocuments:z.array(z.string().trim().min(2).max(120)).max(30).default([]),notes:z.string().trim().max(500).optional().nullable(),citizenRequestId:z.string().uuid().optional().nullable()}).parse(req.body);
   const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
   const reservation=await prisma.$transaction(async tx=>{
+   const citizenRequest=d.citizenRequestId?await tx.pharmacyCitizenRequest.findUnique({where:{id:d.citizenRequestId}}):null;
+   if(d.citizenRequestId&&(!citizenRequest||citizenRequest.status!=="IN_REVIEW"||citizenRequest.pharmacyLocationId!==req.params.locationId||citizenRequest.patientRecordId!==d.patientRecordId||citizenRequest.medicationId===null||citizenRequest.program!==d.program||d.quantity>citizenRequest.requestedQuantity))throw Object.assign(new Error("O pedido do cidadão não está em análise ou os dados da reserva não correspondem à solicitação."),{status:409});
    const [location,batch,patient]=await Promise.all([
     tx.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,municipality:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}}),
     tx.medicationBatch.findFirst({where:{id:d.batchId,pharmacyLocationId:req.params.locationId},include:{medication:{select:{id:true,name:true,active:true,requiresPrescription:true,classification:true,controlledCategory:true}}}}),
@@ -1196,6 +1219,7 @@ app.post("/api/admin/pharmacy/locations/:locationId/reservations",auth(),roles("
    ]);
    if(!location||!location.active||location.habilitationStatus!=="ACTIVE"||(location.habilitatedFrom&&location.habilitatedFrom>now)||(location.habilitatedUntil&&location.habilitatedUntil<=now)||(location.healthUnitId&&!location.healthUnit?.active))throw Object.assign(new Error("Farmácia inativa ou fora da vigência de habilitação."),{status:409});
    if(!batch||batch.status!=="AVAILABLE"||batch.expiresAt<=today||!batch.medication.active)throw Object.assign(new Error("Lote indisponível, vencido ou medicamento inativo."),{status:409});
+   if(citizenRequest&&batch.medicationId!==citizenRequest.medicationId)throw Object.assign(new Error("O lote selecionado não corresponde ao medicamento solicitado pelo cidadão."),{status:409});
    if(!patient||(patient.municipality!==location.municipality&&patient.referenceHealthUnit?.municipality!==location.municipality))throw Object.assign(new Error("Cidadão não pertence ao município atendido por esta farmácia."),{status:404});
    if(batch.medication.requiresPrescription&&!d.prescriptionReference)throw Object.assign(new Error("Informe a referência da receita antes de reservar este medicamento."),{status:400});
    if(batch.medication.classification==="SPECIALIZED"&&d.program!=="CEAF")throw Object.assign(new Error("Medicamento especializado exige o programa CEAF."),{status:400});
@@ -1210,6 +1234,7 @@ app.post("/api/admin/pharmacy/locations/:locationId/reservations",auth(),roles("
    const expiresAt=reservationExpiresAt(now,rule.reservationHours);
    const created=await tx.medicationReservation.create({data:{pharmacyLocationId:location.id,patientRecordId:patient.id,batchId:batch.id,quantity:d.quantity,program:d.program,prescriptionReference:d.prescriptionReference||null,confirmedDocuments:d.confirmedDocuments,notes:d.notes||null,createdById:req.user.id,expiresAt},include:{patientRecord:{select:{id:true,name:true}},batch:{include:{medication:{select:{name:true,concentration:true}}}}}});
    await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:location.id,movementType:"RESERVATION_HOLD",quantity:d.quantity,referenceType:"RESERVATION",referenceId:created.id,documentReference:d.prescriptionReference||null,reason:"Reserva criada após conferência técnica e documental.",actorId:req.user.id}});
+   if(citizenRequest)await tx.pharmacyCitizenRequest.update({where:{id:citizenRequest.id},data:{status:"APPROVED",reviewNotes:"Pedido aprovado e convertido em reserva de estoque.",reviewedById:req.user.id,reviewedAt:now}});
    return created;
   },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
   await log(req.user.id,"PHARMACY_RESERVATION_CREATED","MedicationReservation",reservation.id);
