@@ -13,4 +13,5 @@ function missingRequiredDocuments(required=[],confirmed=[]){
  const accepted=new Set(confirmed);
  return required.filter(item=>!accepted.has(item));
 }
-module.exports={calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments};
+function isCitizenRequestCancellable(status){return status==="REQUESTED"||status==="WAITING_DOCUMENTS";}
+module.exports={calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable};
