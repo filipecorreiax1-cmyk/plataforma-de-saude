@@ -959,6 +959,39 @@ app.post("/api/admin/pharmacy/transfers/:transferId/dispatch",auth(),roles("ADMI
   res.json({transfer:result,message:"Despacho registrado. O estoque do destino ainda não foi creditado; aguarda conferência física."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível despachar a transferência."})}
 });
+app.post("/api/admin/pharmacy/transfers/:transferId/incident",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({
+   documentReference:z.string().trim().min(2).max(160),
+   incidentType:z.enum(["QUANTITY_SHORTAGE","QUANTITY_EXCESS","DAMAGE","TEMPERATURE","EXPIRED","PACKAGING","OTHER"]),
+   details:z.string().trim().min(10).max(1000),
+   items:z.array(z.object({itemId:z.string().uuid(),dispatchedQuantity:z.number().int().positive(),receivedQuantity:z.number().int().min(0).max(1000000),condition:z.enum(["INTACT","DAMAGED","EXPIRED","MISSING","OTHER"])})).min(1).max(100)
+  }).parse(req.body);
+  const pre=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{destinationLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.destinationLocationId,["STOCK_TRANSFER_RECEIVE"]))return;
+  const result=await prisma.$transaction(async tx=>{
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:true,incident:true}});
+   if(!t)throw Object.assign(new Error("Transferência não encontrada."),{status:404});
+   if(t.status!=="DISPATCHED"||t.incident)throw Object.assign(new Error("Somente transferências despachadas e sem ocorrência anterior podem receber um registro de divergência."),{status:409});
+   if(t.dispatchedById===req.user.id)throw Object.assign(new Error("Quem despachou não pode registrar a conferência de recebimento da própria transferência."),{status:403});
+   if(d.items.length!==t.items.length||new Set(d.items.map(x=>x.itemId)).size!==t.items.length)throw Object.assign(new Error("Informe todos os itens despachados, sem duplicações."),{status:400});
+   for(const input of d.items){
+    const item=t.items.find(x=>x.id===input.itemId);
+    if(!item||input.dispatchedQuantity!==item.quantity)throw Object.assign(new Error("A quantidade despachada informada não corresponde ao registro original."),{status:409});
+    if(input.receivedQuantity===item.quantity&&input.condition==="INTACT")throw Object.assign(new Error("Este item não apresenta divergência. Registre apenas itens com diferença ou avaria."),{status:400});
+   }
+   const incident=await tx.stockTransferIncident.create({data:{
+    transferId:t.id,reportedById:req.user.id,documentReference:d.documentReference,
+    incidentType:d.incidentType,details:d.details,reportedItems:d.items
+   }});
+   const transfer=await tx.stockTransfer.update({where:{id:t.id},data:{status:"INCIDENT"}});
+   return {incident,transfer};
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  await log(req.user.id,"PHARMACY_TRANSFER_INCIDENT_REPORTED","StockTransferIncident",result.incident.id);
+  res.status(201).json({...result,message:"Ocorrência registrada. Nenhuma quantidade foi creditada no estoque de destino; a transferência ficará bloqueada até análise e resolução autorizada."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível registrar a ocorrência."})}
+});
 app.post("/api/admin/pharmacy/transfers/:transferId/receive",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   const d=z.object({documentReference:z.string().trim().min(2).max(160),items:z.array(z.object({itemId:z.string().uuid(),receivedQuantity:z.number().int().positive().max(1000000)})).min(1).max(100)}).parse(req.body);
@@ -968,7 +1001,7 @@ app.post("/api/admin/pharmacy/transfers/:transferId/receive",auth(),roles("ADMIN
   const result=await prisma.$transaction(async tx=>{
    const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:{include:{sourceBatch:true}}}});
    if(!t)throw Object.assign(new Error("Transferência não encontrada."),{status:404});
-   if(t.status!=="DISPATCHED")throw Object.assign(new Error("A transferência não está aguardando recebimento."),{status:409});
+   if(t.status!=="DISPATCHED"||t.incident)throw Object.assign(new Error("A transferência não está liberada para recebimento. Verifique se há ocorrência registrada."),{status:409});
    if(t.dispatchedById===req.user.id)throw Object.assign(new Error("Quem despachou não pode confirmar o recebimento da própria transferência."),{status:403});
    if(d.items.length!==t.items.length||new Set(d.items.map(x=>x.itemId)).size!==t.items.length)throw Object.assign(new Error("Informe a conferência de todos os itens, sem duplicações."),{status:400});
    const received=[];
