@@ -486,7 +486,7 @@ Esta seção atualiza os estados históricos descritos nas etapas anteriores:
 
 O CI da branch valida schema Prisma, geração do cliente, sintaxe do backend e frontend e testes automatizados existentes. Isso não equivale a teste de integração com banco ou validação visual em navegador. A interface suporta múltiplos lotes por solicitação de transferência e consulta das últimas 50 movimentações por estabelecimento. A paginação e filtros avançados do histórico poderão ser ampliados posteriormente.
 
-Continuam pendentes antes de integração: teste isolado de ponta a ponta com contas fictícias, revisão de segurança das permissões, formalização do fluxo de responsável técnico, armazenamento privado para imagens/documentos, reservas e dispensação. Nenhuma migração desta branch foi aplicada ao banco oficial e nenhum dado oficial foi alterado.
+Continuam pendentes antes de integração: teste isolado de ponta a ponta com contas fictícias, revisão de segurança das permissões, formalização do fluxo de responsável técnico e armazenamento privado para imagens/documentos. Reservas e dispensação foram implementadas na etapa 18, mas ainda precisam de teste integrado e validação visual. Nenhuma migração desta branch foi aplicada ao banco oficial e nenhum dado oficial foi alterado.
 
 ## 18. Reservas e dispensação
 
