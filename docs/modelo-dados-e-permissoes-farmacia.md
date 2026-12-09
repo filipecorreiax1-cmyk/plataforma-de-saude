@@ -255,3 +255,31 @@ Nenhuma dessas decisões deve ser inventada ou codificada como se já estivesse 
 ## 8. Proteção de produção
 
 Esta especificação não altera schema, banco, usuários, agendamentos ou deploy. Quando a implementação for iniciada, as migrações serão aditivas e validadas em ambiente isolado com dados sintéticos, sem usar os registros oficiais existentes.
+
+
+## 9. Implementação inicial registrada na branch
+
+Além do desenho acima, a branch contém agora:
+- modelos Prisma `PharmacyStaffPermission` e `PharmacyTechnicalResponsibility`;
+- enum de permissões operacionais e situação da designação de RT;
+- migração aditiva `20261209203000_pharmacy_permissions_and_rt`;
+- cadastro de novo farmacêutico com `unitIds`, validando unidades ativas e criando todos os vínculos na mesma transação;
+- formulário administrativo com seleção múltipla de unidades para o farmacêutico;
+- concessão/revogação de permissões por local, com motivo, vigência, auditoria e exigência de 2FA para permissões técnicas;
+- listagem de farmácias autorizadas ao profissional, considerando habilitação, validade da permissão e situação da unidade;
+- proteção da remoção de vínculo: bloqueia a operação enquanto existir designação RT ativa e revoga permissões locais ao remover o vínculo, sem apagar histórico.
+
+Rotas incluídas:
+- `POST /api/admin/pharmacy/locations/:locationId/permissions`
+- `DELETE /api/admin/pharmacy/permissions/:permissionId`
+- `GET /api/pharmacy/locations`
+
+Limites ainda intencionais:
+- não existe ainda tela/rota para cadastrar e habilitar estabelecimentos farmacêuticos;
+- não foi implementada rota para nomear ou encerrar RT, pois a autoridade municipal formalmente delegada e o procedimento documental ainda precisam ser definidos;
+- as rotas operacionais de estoque e dispensação ainda não existem;
+- a tela de administração de permissões por farmácia ainda precisa ser construída;
+- não há integração de storage para imagens/documentos;
+- nenhuma migração foi aplicada e nenhuma validação Prisma/runtime foi executada.
+
+Esses limites impedem que o módulo seja tratado como pronto para operação. A próxima fase deve completar a gestão dos locais farmacêuticos e sua habilitação antes de liberar operações.
