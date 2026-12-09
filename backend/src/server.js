@@ -760,7 +760,7 @@ app.get("/api/pharmacy/locations",auth(),roles("PHARMACIST","RECEPTIONIST"),asyn
   const now=new Date();
   if(req.user.role==="PHARMACIST"&&(!req.user.twoFactorOn||!req.user.twoFactorSecret))return res.status(403).json({error:"Ative a autenticação em duas etapas para acessar a farmácia."});
   const locations=await prisma.pharmacyLocation.findMany({
-   where:{active:true,habilitationStatus:"ACTIVE",AND:[{OR:[{habilitatedUntil:null},{habilitatedUntil:{gt:now}}]},{OR:[{healthUnitId:null},{healthUnit:{is:{active:true}}}]}],staffPermissions:{some:{userId:req.user.id,revokedAt:null,validFrom:{lte:now},...(req.user.role==="RECEPTIONIST"?{permission:{in:["COUNTER_INTAKE","DOCUMENT_VIEW"]}}:{}),OR:[{validUntil:null},{validUntil:{gt:now}}]}}},
+   where:{active:true,habilitationStatus:"ACTIVE",AND:[{OR:[{habilitatedFrom:null},{habilitatedFrom:{lte:now}}]},{OR:[{habilitatedUntil:null},{habilitatedUntil:{gt:now}}]},{OR:[{healthUnitId:null},{healthUnit:{is:{active:true}}}]}],staffPermissions:{some:{userId:req.user.id,revokedAt:null,validFrom:{lte:now},...(req.user.role==="RECEPTIONIST"?{permission:{in:["COUNTER_INTAKE","DOCUMENT_VIEW"]}}:{}),OR:[{validUntil:null},{validUntil:{gt:now}}]}}},
    select:{id:true,code:true,name:true,type:true,municipality:true,healthUnitId:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,staffPermissions:{where:{userId:req.user.id,revokedAt:null,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},select:{permission:true,validUntil:true}}},orderBy:[{municipality:"asc"},{name:"asc"}]
   });
   res.json({locations});
