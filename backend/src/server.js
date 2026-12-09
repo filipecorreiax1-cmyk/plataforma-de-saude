@@ -663,6 +663,90 @@ app.get("/api/pharmacy/locations",auth(),roles("PHARMACIST","RECEPTIONIST"),asyn
   res.json({locations});
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar as farmácias autorizadas."})}
 });
+app.get("/api/admin/pharmacy/locations",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const locations=await prisma.pharmacyLocation.findMany({
+   include:{healthUnit:{select:{id:true,name:true,municipality:true,active:true}},_count:{select:{staffPermissions:true,technicalResponsibilities:true}}},
+   orderBy:[{municipality:"asc"},{name:"asc"}]
+  });
+  res.json({locations});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar os estabelecimentos farmacêuticos."})}
+});
+app.post("/api/admin/pharmacy/locations",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({
+   code:z.string().trim().min(2).max(40).regex(/^[A-Za-z0-9._-]+$/),
+   name:z.string().trim().min(3).max(160),
+   type:z.enum(["CENTRAL","UNIT","SPECIALIZED"]),
+   municipality:z.string().trim().min(2).max(120),
+   address:z.string().trim().max(240).optional().default(""),
+   healthUnitId:z.string().uuid().nullable().optional()
+  }).parse(req.body);
+  if(d.healthUnitId){
+   const unit=await prisma.healthUnit.findUnique({where:{id:d.healthUnitId},select:{id:true}});
+   if(!unit)return res.status(404).json({error:"Unidade de saúde vinculada não encontrada."});
+  }
+  const location=await prisma.pharmacyLocation.create({data:{
+   code:d.code.toUpperCase(),name:d.name,type:d.type,municipality:d.municipality,address:d.address||null,
+   healthUnitId:d.healthUnitId||null,active:false,habilitationStatus:"PENDING",createdById:req.user.id
+  }});
+  await log(req.user.id,"PHARMACY_LOCATION_CREATED","PharmacyLocation",location.id);
+  res.status(201).json({location,message:"Farmácia cadastrada como pendente. Ela não poderá atender nem movimentar estoque antes da habilitação."});
+ }catch(e){logError(e,req);res.status(e.code==="P2002"?409:400).json({error:e.code==="P2002"?"Já existe um estabelecimento com esse código.":validationMessage(e)||"Não foi possível cadastrar a farmácia."})}
+});
+app.patch("/api/admin/pharmacy/locations/:locationId",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({
+   code:z.string().trim().min(2).max(40).regex(/^[A-Za-z0-9._-]+$/).optional(),
+   name:z.string().trim().min(3).max(160).optional(),
+   type:z.enum(["CENTRAL","UNIT","SPECIALIZED"]).optional(),
+   municipality:z.string().trim().min(2).max(120).optional(),
+   address:z.string().trim().max(240).nullable().optional(),
+   healthUnitId:z.string().uuid().nullable().optional()
+  }).refine(v=>Object.keys(v).length>0).parse(req.body);
+  if(d.healthUnitId){
+   const unit=await prisma.healthUnit.findUnique({where:{id:d.healthUnitId},select:{id:true}});
+   if(!unit)return res.status(404).json({error:"Unidade de saúde vinculada não encontrada."});
+  }
+  const data={...d};if(data.code)data.code=data.code.toUpperCase();
+  const location=await prisma.pharmacyLocation.update({where:{id:req.params.locationId},data});
+  await log(req.user.id,"PHARMACY_LOCATION_UPDATED","PharmacyLocation",location.id);
+  res.json({location,message:"Dados da farmácia atualizados. A situação de habilitação foi preservada."});
+ }catch(e){logError(e,req);res.status(e.code==="P2025"?404:e.code==="P2002"?409:400).json({error:e.code==="P2025"?"Farmácia não encontrada.":e.code==="P2002"?"Já existe um estabelecimento com esse código.":validationMessage(e)||"Não foi possível atualizar a farmácia."})}
+});
+app.patch("/api/admin/pharmacy/locations/:locationId/habilitation",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({
+   status:z.enum(["PENDING","ACTIVE","SUSPENDED","EXPIRED"]),
+   protocol:z.string().trim().max(100).optional().default(""),
+   authority:z.string().trim().max(160).optional().default(""),
+   validFrom:z.coerce.date().nullable().optional(),
+   validUntil:z.coerce.date().nullable().optional(),
+   notes:z.string().trim().max(500).optional().default("")
+  }).parse(req.body);
+  const location=await prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,healthUnitId:true}});
+  if(!location)return res.status(404).json({error:"Farmácia não encontrada."});
+  const now=new Date(),from=d.validFrom||null,until=d.validUntil||null;
+  if(d.status==="ACTIVE"){
+   if(!d.protocol||!d.authority||!from)return res.status(400).json({error:"Para habilitar, informe o protocolo/ato, a autoridade emissora e o início da vigência."});
+   if(from>now)return res.status(400).json({error:"A habilitação ainda não entrou em vigor. Mantenha o estabelecimento pendente até a data inicial."});
+   if(until&&until<=now)return res.status(400).json({error:"A habilitação informada já venceu. Atualize a vigência antes de ativar."});
+   if(until&&until<=from)return res.status(400).json({error:"A data final deve ser posterior à data inicial."});
+   if(location.healthUnitId){
+    const unit=await prisma.healthUnit.findUnique({where:{id:location.healthUnitId},select:{active:true}});
+    if(!unit?.active)return res.status(409).json({error:"Ative primeiro a unidade de saúde vinculada antes de habilitar a farmácia."});
+   }
+  }
+  if(d.status==="EXPIRED"&&(!until||until>now))return res.status(400).json({error:"Para marcar como vencida, informe uma data final de vigência já encerrada."});
+  const updated=await prisma.pharmacyLocation.update({where:{id:location.id},data:{
+   habilitationStatus:d.status,active:d.status==="ACTIVE",habilitationProtocol:d.protocol||null,
+   habilitationAuthority:d.authority||null,habilitationNotes:d.notes||null,
+   habilitatedFrom:from,habilitatedUntil:until
+  }});
+  await log(req.user.id,"PHARMACY_HABILITATION_"+d.status,"PharmacyLocation",updated.id);
+  res.json({location:updated,message:d.status==="ACTIVE"?"Habilitação registrada. A farmácia está operacional, sujeita às permissões e regras específicas.":d.status==="SUSPENDED"?"Habilitação suspensa. O acesso operacional ao estabelecimento foi bloqueado.":"Situação de habilitação atualizada; o estabelecimento permanece indisponível para operação."});
+ }catch(e){logError(e,req);res.status(e.code==="P2025"?404:400).json({error:e.code==="P2025"?"Farmácia não encontrada.":validationMessage(e)||"Não foi possível atualizar a habilitação."})}
+});
 const receptionUnitAccess=async(user,unitId)=>{if(user.role==="ADMIN")return true;return Boolean(await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:unitId,userId:user.id}}}));};
 
 async function receptionUnitIsOpenNow(unitId,now=new Date()){
