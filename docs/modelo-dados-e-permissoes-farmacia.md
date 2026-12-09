@@ -540,3 +540,12 @@ Continuam pendentes antes de integração: teste isolado de ponta a ponta com co
 - A reserva e o movimento de estoque são criados na transação; o pedido passa para `APPROVED` na mesma transação. Se qualquer etapa falhar, nenhuma das alterações é confirmada.
 - O profissional precisa conferir os documentos exigidos pela regra local antes de marcar a confirmação e criar a reserva. O campo de referência de receita não substitui o documento original.
 - A fila mostra apenas dados administrativos mínimos e documentos mascarados; não expõe CPF/CNS completos.
+
+## 21. Histórico e comprovante de dispensação do cidadão
+
+- O cidadão autenticado consulta exclusivamente as dispensações associadas ao seu próprio `PatientRecord`.
+- O endpoint não aceita identificador de cidadão enviado pelo navegador; a identidade é resolvida pela sessão autenticada.
+- O histórico apresenta medicamento, concentração, quantidade, data/hora efetiva da entrega, farmácia, município, profissional responsável e referência documental quando registrada.
+- O comprovante usa o identificador da dispensação como referência rastreável. A impressão é gerada a partir do registro definitivo, que só nasce na mesma transação da baixa física e da confirmação da entrega.
+- Não há comprovante para reservas, pedidos pendentes ou entregas não confirmadas.
+- O cidadão pode atualizar a lista e imprimir cada comprovante. Não há alteração do registro histórico pela interface do cidadão.
