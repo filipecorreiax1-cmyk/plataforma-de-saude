@@ -1136,7 +1136,7 @@ app.post("/api/admin/pharmacy/transfers/:transferId/incident/quarantine-release"
    const released=await tx.stockMovement.aggregate({where:{batchId:batch.id,movementType:"QUARANTINE_RELEASE",referenceType:"TRANSFER_INCIDENT",referenceId:incident.id},_sum:{quantity:true}});
    const remaining=physical.quarantineQuantity-(released._sum.quantity||0);
    if(d.quantity>remaining||d.quantity>batch.quantityQuarantined)throw Object.assign(new Error("A quantidade solicitada supera o saldo ainda segregado e liberável desta ocorrência."),{status:409});
-   const updated=await tx.medicationBatch.update({where:{id:batch.id},data:{quantityQuarantined:{decrement:d.quantity},status:batch.status==="QUARANTINE"?"AVAILABLE":batch.status}});
+   const updated=await tx.medicationBatch.update({where:{id:batch.id},data:{quantityQuarantined:{decrement:d.quantity},status:["QUARANTINE","DEPLETED"].includes(batch.status)?"AVAILABLE":batch.status}});
    const movement=await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:t.destinationLocationId,movementType:"QUARANTINE_RELEASE",quantity:d.quantity,referenceType:"TRANSFER_INCIDENT",referenceId:incident.id,documentReference:d.documentReference,reason:d.reason,actorId:req.user.id}});
    return {batch:updated,movement,remaining:remaining-d.quantity};
   },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
