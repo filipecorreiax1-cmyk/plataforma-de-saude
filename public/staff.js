@@ -366,7 +366,7 @@ async function mountPharmacyOperations(prefix,adminMode){
  const root=$("#"+(adminMode?"admin-pharmacy-ops":"professional-pharmacy-ops"));if(!root)return;
  root.innerHTML=pharmacyOpsMarkup(prefix);
  const $p=id=>$("#"+prefix+"-"+id);
- const state={locations:[],batches:[],medications:[],sessions:[],transfers:[],movements:[],transferItems:[],patients:[],reservations:[],reservationRules:[],adminMedications:[],adminRules:[]};
+ const state={locations:[],batches:[],medications:[],sessions:[],transfers:[],movements:[],transferItems:[],patients:[],reservations:[],citizenRequests:[],reservationRules:[],adminMedications:[],adminRules:[]};
  const can=permission=>adminMode||Boolean(state.locations.find(x=>x.id===$p("location").value)?.staffPermissions?.some(x=>x.permission===permission));
  async function loadLocations(){
   const d=await api(adminMode?"/api/admin/pharmacy/locations":"/api/pharmacy/locations");
@@ -429,6 +429,16 @@ async function mountPharmacyOperations(prefix,adminMode){
   if(!rule){$p("required-documents").innerHTML='<p class="form-error">Não há regra ativa para este medicamento e programa nesta farmácia.</p>';return}
   $p("required-documents").innerHTML='<p class="muted">Prazo de reserva configurado: '+rule.reservationHours+' hora(s). Documentos obrigatórios:</p>'+(rule.requiredDocuments.length?rule.requiredDocuments.map(doc=>'<label class="checkbox-label"><input type="checkbox" data-required-document value="'+esc(doc)+'"> '+esc(doc)+'</label>').join(""):'<p class="muted">Nenhum documento adicional cadastrado na regra. A conferência da receita, quando exigida, continua obrigatória.</p>');
  }
+ const citizenRequestStatusLabels={REQUESTED:"Recebido",IN_REVIEW:"Em análise",WAITING_DOCUMENTS:"Aguardando documentos",APPROVED:"Aprovado e reservado",REJECTED:"Não aprovado",CANCELLED:"Cancelado",FULFILLED:"Concluído"};
+ async function loadCitizenRequests(){
+  const locationId=$p("location").value;if(!locationId)return;
+  const d=await api("/api/admin/pharmacy/locations/"+locationId+"/citizen-requests");state.citizenRequests=d.requests||[];
+  $p("citizen-requests").innerHTML=state.citizenRequests.length?state.citizenRequests.map(r=>{
+   const pending=["REQUESTED","IN_REVIEW","WAITING_DOCUMENTS"].includes(r.status);
+   const actions=r.status==="REQUESTED"?'<button type="button" class="button button-primary" data-citizen-request-action="IN_REVIEW" data-citizen-request="'+r.id+'">Iniciar análise</button><button type="button" class="button button-outline" data-citizen-request-action="WAITING_DOCUMENTS" data-citizen-request="'+r.id+'">Solicitar documentos</button><button type="button" class="button button-outline" data-citizen-request-action="REJECTED" data-citizen-request="'+r.id+'">Recusar</button>':r.status==="IN_REVIEW"?'<button type="button" class="button button-primary" data-citizen-request-prepare="'+r.id+'">Preparar reserva</button><button type="button" class="button button-outline" data-citizen-request-action="WAITING_DOCUMENTS" data-citizen-request="'+r.id+'">Solicitar documentos</button><button type="button" class="button button-outline" data-citizen-request-action="REJECTED" data-citizen-request="'+r.id+'">Recusar</button>':r.status==="WAITING_DOCUMENTS"?'<button type="button" class="button button-primary" data-citizen-request-action="IN_REVIEW" data-citizen-request="'+r.id+'">Retomar análise</button><button type="button" class="button button-outline" data-citizen-request-action="REJECTED" data-citizen-request="'+r.id+'">Recusar</button>':"";
+   return '<article class="appointment-row"><div class="unit-admin-heading"><b>'+esc(r.patientRecord.name)+'</b><span class="staff-status-tag '+(pending?"is-active":"is-inactive")+'">'+esc(citizenRequestStatusLabels[r.status]||r.status)+'</span></div><p><b>Medicamento:</b> '+esc(r.medication.name)+' · '+esc(r.medication.concentration||"")+' · '+esc(r.medication.pharmaceuticalForm||"")+'</p><p><b>Quantidade:</b> '+r.requestedQuantity+' · <b>Programa:</b> '+esc(r.program)+'</p><p><b>Nascimento:</b> '+pharmacyDate(r.patientRecord.birthDate)+' · CPF ***'+esc(r.patientRecord.cpfLast4||"—")+' · CNS ***'+esc(r.patientRecord.susLast4||"—")+'</p><p><b>Receita:</b> '+esc(r.prescriptionReference||"Não informada")+'</p>'+(r.notes?'<p><b>Observação do cidadão:</b> '+esc(r.notes)+'</p>':'')+(r.reviewNotes?'<p class="location-note"><b>Última análise:</b> '+esc(r.reviewNotes)+(r.reviewedBy?' · '+esc(r.reviewedBy.name):"")+'</p>':'')+(actions?'<div class="walkin-search-action">'+actions+'</div>':'')+'</article>';
+  }).join(""):'<p class="muted">Não há pedidos de cidadãos nesta farmácia.</p>';
+ }
  async function loadReservations(){
   const locationId=$p("location").value;if(!locationId)return;
   const d=await api("/api/admin/pharmacy/locations/"+locationId+"/reservations");state.reservations=d.reservations||[];
@@ -454,8 +464,8 @@ async function mountPharmacyOperations(prefix,adminMode){
  async function loadAll(){
   const locationId=$p("location").value;if(!locationId)return;
   $p("message").textContent="Atualizando estoque e operações...";
-  try{const canReadStock=["REPORT_VIEW","TECHNICAL_REVIEW","DISPENSE","STOCK_RECEIVE","INVENTORY_COUNT","STOCK_ADJUST_REQUEST","STOCK_ADJUST_APPROVE","STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_TRANSFER_RECEIVE"].some(can);await Promise.all([canReadStock?loadStock():Promise.resolve(),canReadStock?loadMovements():Promise.resolve(),(can("TECHNICAL_REVIEW")||can("DISPENSE"))?loadReservations():Promise.resolve(),can("TECHNICAL_REVIEW")?loadReservationRules():Promise.resolve(),adminMode?loadAdminMedications():Promise.resolve(),loadMedications(),can("INVENTORY_COUNT")||can("STOCK_ADJUST_APPROVE")?loadInventory():Promise.resolve(),can("STOCK_TRANSFER_REQUEST")||can("STOCK_TRANSFER_APPROVE")||can("STOCK_TRANSFER_RECEIVE")?loadTransfers():Promise.resolve()]);if(!canReadStock)$p("batches").innerHTML='<p class="muted">Seu perfil não possui permissão de consulta ao estoque deste estabelecimento.</p>';
-   $p("rule-admin").hidden=!adminMode;$p("receipt").closest("section").hidden=!can("STOCK_RECEIVE");$p("reservation-form").closest("section").hidden=!(can("TECHNICAL_REVIEW")||can("DISPENSE"));$p("reservation-form").hidden=!can("TECHNICAL_REVIEW");$p("patient-query").closest(".form-grid").hidden=!can("TECHNICAL_REVIEW");$p("patient-results").closest("label").hidden=!can("TECHNICAL_REVIEW");$p("inventory-start").closest("section").hidden=!(can("INVENTORY_COUNT")||can("STOCK_ADJUST_APPROVE"));$p("inventory-start").hidden=!can("INVENTORY_COUNT");$p("transfer-form").hidden=!can("STOCK_TRANSFER_REQUEST");$p("destination").disabled=!can("STOCK_TRANSFER_REQUEST");
+  try{const canReadStock=["REPORT_VIEW","TECHNICAL_REVIEW","DISPENSE","STOCK_RECEIVE","INVENTORY_COUNT","STOCK_ADJUST_REQUEST","STOCK_ADJUST_APPROVE","STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_TRANSFER_RECEIVE"].some(can);await Promise.all([canReadStock?loadStock():Promise.resolve(),canReadStock?loadMovements():Promise.resolve(),(can("TECHNICAL_REVIEW")||can("DISPENSE"))?loadReservations():Promise.resolve(),can("TECHNICAL_REVIEW")?loadCitizenRequests():Promise.resolve(),can("TECHNICAL_REVIEW")?loadReservationRules():Promise.resolve(),adminMode?loadAdminMedications():Promise.resolve(),loadMedications(),can("INVENTORY_COUNT")||can("STOCK_ADJUST_APPROVE")?loadInventory():Promise.resolve(),can("STOCK_TRANSFER_REQUEST")||can("STOCK_TRANSFER_APPROVE")||can("STOCK_TRANSFER_RECEIVE")?loadTransfers():Promise.resolve()]);if(!canReadStock)$p("batches").innerHTML='<p class="muted">Seu perfil não possui permissão de consulta ao estoque deste estabelecimento.</p>';
+   $p("rule-admin").hidden=!adminMode;$p("receipt").closest("section").hidden=!can("STOCK_RECEIVE");$p("reservation-form").closest("section").hidden=!(can("TECHNICAL_REVIEW")||can("DISPENSE"));$p("citizen-request-section").hidden=!can("TECHNICAL_REVIEW");$p("reservation-form").hidden=!can("TECHNICAL_REVIEW");$p("patient-query").closest(".form-grid").hidden=!can("TECHNICAL_REVIEW");$p("patient-results").closest("label").hidden=!can("TECHNICAL_REVIEW");$p("inventory-start").closest("section").hidden=!(can("INVENTORY_COUNT")||can("STOCK_ADJUST_APPROVE"));$p("inventory-start").hidden=!can("INVENTORY_COUNT");$p("transfer-form").hidden=!can("STOCK_TRANSFER_REQUEST");$p("destination").disabled=!can("STOCK_TRANSFER_REQUEST");
    $p("message").textContent="Dados atualizados. O saldo disponível já desconta as reservas ativas; o saldo físico só diminui quando a entrega é confirmada."}
   catch(e){$p("message").textContent=e.message}
  }
@@ -471,7 +481,29 @@ async function mountPharmacyOperations(prefix,adminMode){
   e.preventDefault();const patientRecordId=$p("patient-results").value,batchId=$p("reserve-batch").value,quantity=Number($p("reserve-quantity").value);
   if(!patientRecordId){toast("Selecione o cidadão após a busca.","error");return}
   if(!$p("reserve-docs").checked){toast("Confirme a conferência dos documentos.","error");return}
-  try{const d=await api("/api/admin/pharmacy/locations/"+$p("location").value+"/reservations",{method:"POST",body:JSON.stringify({patientRecordId,batchId,quantity,program:$p("reserve-program").value,prescriptionReference:$p("reserve-prescription").value.trim()||null,documentsConfirmed:true,confirmedDocuments:[...$p("required-documents").querySelectorAll("[data-required-document]:checked")].map(x=>x.value),notes:$p("reserve-notes").value.trim()||null})});toast(d.message);e.currentTarget.reset();$p("patient-results").value="";await Promise.all([loadReservations(),loadStock()])}catch(x){toast(x.message,"error")}
+  try{const d=await api("/api/admin/pharmacy/locations/"+$p("location").value+"/reservations",{method:"POST",body:JSON.stringify({patientRecordId,batchId,quantity,program:$p("reserve-program").value,prescriptionReference:$p("reserve-prescription").value.trim()||null,documentsConfirmed:true,confirmedDocuments:[...$p("required-documents").querySelectorAll("[data-required-document]:checked")].map(x=>x.value),notes:$p("reserve-notes").value.trim()||null,citizenRequestId:e.currentTarget.dataset.citizenRequestId||null})});toast(d.message);e.currentTarget.reset();delete e.currentTarget.dataset.citizenRequestId;$p("patient-results").value="";await Promise.all([loadReservations(),loadStock(),loadCitizenRequests()])}catch(x){toast(x.message,"error")}
+ });
+ $p("citizen-requests").addEventListener("click",async e=>{
+  const prepare=e.target.closest("[data-citizen-request-prepare]"),action=e.target.closest("[data-citizen-request-action]");
+  if(action){
+   const request=state.citizenRequests.find(x=>x.id===action.dataset.citizenRequest);if(!request)return;
+   let note=prompt(action.dataset.citizenRequestAction==="WAITING_DOCUMENTS"?"Informe quais documentos precisam ser apresentados:":action.dataset.citizenRequestAction==="REJECTED"?"Informe a justificativa da recusa:": "Informe uma observação da análise (mínimo 5 caracteres):");
+   if(!note||note.trim().length<5)return;
+   try{const d=await api("/api/admin/pharmacy/citizen-requests/"+request.id+"/review",{method:"PATCH",body:JSON.stringify({status:action.dataset.citizenRequestAction,reviewNotes:note.trim()})});toast(d.message);await loadCitizenRequests()}catch(x){toast(x.message,"error")}return;
+  }
+  if(prepare){
+   const request=state.citizenRequests.find(x=>x.id===prepare.dataset.citizenRequestPrepare);if(!request)return;
+   const batches=state.batches.filter(b=>b.medicationId===request.medicationId&&b.status==="AVAILABLE"&&b.availableQuantity>0&&new Date(b.expiresAt)>new Date());
+   if(!batches.length){toast("Não há lote disponível deste medicamento nesta farmácia. O pedido permanece em análise.","error");return}
+   $p("patient-results").innerHTML='<option value="'+request.patientRecord.id+'">'+esc(request.patientRecord.name)+' · CPF ***'+esc(request.patientRecord.cpfLast4||"—")+' · CNS ***'+esc(request.patientRecord.susLast4||"—")+'</option>';
+   $p("patient-results").value=request.patientRecord.id;
+   $p("reserve-batch").innerHTML='<option value="">Selecione o lote</option>'+batches.map(b=>'<option value="'+b.id+'">'+esc(b.medication.name)+' · '+esc(b.batchNumber)+' · disponível '+b.availableQuantity+'</option>').join("");
+   $p("reserve-quantity").value=request.requestedQuantity;$p("reserve-program").value=request.program;$p("reserve-prescription").value=request.prescriptionReference||"";
+   $p("reservation-form").dataset.citizenRequestId=request.id;
+   renderRequiredDocuments();
+   $p("reservation-form").scrollIntoView({behavior:"smooth",block:"center"});
+   toast("Confira o lote, os documentos e a quantidade antes de criar a reserva.");
+  }
  });
  $p("reservations").addEventListener("click",async e=>{
   const dispense=e.target.closest("[data-reservation-dispense]"),release=e.target.closest("[data-reservation-release]");
