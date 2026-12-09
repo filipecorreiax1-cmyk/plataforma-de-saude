@@ -1351,7 +1351,7 @@ app.post("/api/admin/pharmacy/locations/:locationId/stock/receipts",auth(),roles
    return {batch,movement};
   },{maxWait:10000,timeout:15000});
   await log(req.user.id,"PHARMACY_STOCK_RECEIVED","MedicationBatch",result.batch.id);
-  res.status(201).json({batch:result.batch,movement:result.movement,message:"Entrada registrada. O saldo foi atualizado junto com o movimento e permanece indisponível para dispensação até a implementação do fluxo técnico de entrega."});
+  res.status(201).json({batch:result.batch,movement:result.movement,message:"Entrada registrada. O saldo físico foi atualizado com o movimento; a quantidade disponível para dispensação considera habilitação, validade, bloqueios e reservas ativas."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:e.code==="P2002"?"Conflito ao registrar o lote. Atualize o estoque e tente novamente.":validationMessage(e)||"Não foi possível registrar a entrada do lote."})}
 });
 
