@@ -1711,7 +1711,7 @@ app.get("/api/patient/pharmacy-dispensations",auth(),roles("PATIENT"),async(req,
  try{
   const patient=await prisma.patientRecord.findUnique({where:{portalUserId:req.user.id},select:{id:true}});
   if(!patient)return res.status(409).json({error:"Seu cadastro municipal ainda não está vinculado à sua conta."});
-  const dispensations=await prisma.dispensation.findMany({where:{patientRecordId:patient.id},select:{id:true,quantity:true,documentReference:true,deliveredAt:true,notes:true,batch:{select:{medication:{select:{name:true,activeIngredient:true,concentration:true,pharmaceuticalForm:true,unitOfMeasure:true}}}},pharmacyLocation:{select:{name:true,municipality:true,address:true}},dispensedBy:{select:{name:true}}},orderBy:{deliveredAt:"desc"},take:100});
+  const dispensations=await prisma.dispensation.findMany({where:{patientRecordId:patient.id},select:{id:true,quantity:true,documentReference:true,deliveredAt:true,batch:{select:{medication:{select:{name:true,activeIngredient:true,concentration:true,pharmaceuticalForm:true,unitOfMeasure:true}}}},pharmacyLocation:{select:{name:true,municipality:true,address:true}},dispensedBy:{select:{name:true}}},orderBy:{deliveredAt:"desc"},take:100});
   res.json({dispensations});
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar seu histórico de medicamentos dispensados."})}
 });
