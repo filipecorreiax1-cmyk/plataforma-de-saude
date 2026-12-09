@@ -1661,6 +1661,78 @@ app.post("/api/patient/service-requests",auth(),roles("PATIENT"),async(req,res)=
   res.status(201).json({request:item,message:"Solicitação recebida. A unidade analisará o pedido e responderá pelo portal."});
  }catch(e){logError(e,req);res.status(e.status||(e.code==="P2003"?404:400)).json({error:validationMessage(e)||publicErrorMessage(e,"Não foi possível enviar sua solicitação.")})}
 });
+
+app.get("/api/pharmacy/catalog",auth(),roles("PATIENT"),async(req,res)=>{
+ try{
+  const patient=await prisma.patientRecord.findUnique({where:{portalUserId:req.user.id},select:{id:true,municipality:true,referenceHealthUnit:{select:{municipality:true}}}});
+  if(!patient)return res.status(409).json({error:"Seu cadastro municipal ainda não está vinculado à sua conta. Procure a recepção da unidade de referência para concluir o vínculo."});
+  const municipality=patient.municipality||patient.referenceHealthUnit?.municipality;
+  if(!municipality)return res.status(409).json({error:"Não foi possível confirmar o município do seu cadastro. Atualize seus dados na unidade de referência."});
+  const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
+  const rules=await prisma.pharmacyMedicationRule.findMany({
+   where:{enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:now}}]},{OR:[{validUntil:null},{validUntil:{gt:now}}]}],medication:{active:true},pharmacyLocation:{municipality,active:true,habilitationStatus:"ACTIVE",AND:[{OR:[{habilitatedFrom:null},{habilitatedFrom:{lte:now}}]},{OR:[{habilitatedUntil:null},{habilitatedUntil:{gt:now}}]}],OR:[{healthUnitId:null},{healthUnit:{active:true}}]}},
+   include:{medication:{select:{id:true,name:true,activeIngredient:true,concentration:true,pharmaceuticalForm:true,presentation:true,requiresPrescription:true,classification:true,batches:{where:{status:"AVAILABLE",expiresAt:{gt:today}},select:{id:true,pharmacyLocationId:true,quantityOnHand:true,expiresAt:true,reservations:{where:{status:"ACTIVE",expiresAt:{gt:now}},select:{quantity:true}}}}}},pharmacyLocation:{select:{id:true,name:true,type:true,municipality:true,address:true}}}
+  });
+  const catalog=[];
+  for(const rule of rules){
+   if(rule.medication.classification==="SPECIALIZED"&&rule.program!=="CEAF")continue;
+   if(rule.medication.classification==="CONTROLLED"&&rule.program!=="CONTROLLED")continue;
+   const available=rule.medication.batches.filter(b=>b.pharmacyLocationId===rule.pharmacyLocationId).reduce((sum,b)=>sum+Math.max(0,b.quantityOnHand-b.reservations.reduce((n,r)=>n+r.quantity,0)),0);
+   if(available>0)catalog.push({medication:((({batches,...m})=>m)(rule.medication)),pharmacyLocation:rule.pharmacyLocation,program:rule.program,requiresPrescription:rule.medication.requiresPrescription,availability:"AVAILABLE_FOR_REQUEST"});
+  }
+  res.json({catalog});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar as farmácias e os medicamentos disponíveis para solicitação."})}
+});
+app.get("/api/patient/pharmacy-requests",auth(),roles("PATIENT"),async(req,res)=>{
+ try{
+  const patient=await prisma.patientRecord.findUnique({where:{portalUserId:req.user.id},select:{id:true}});
+  if(!patient)return res.status(409).json({error:"Seu cadastro municipal ainda não está vinculado à sua conta."});
+  const requests=await prisma.pharmacyCitizenRequest.findMany({where:{patientRecordId:patient.id},include:{medication:{select:{name:true,activeIngredient:true,concentration:true,pharmaceuticalForm:true}},pharmacyLocation:{select:{name:true,municipality:true,address:true}}},orderBy:{createdAt:"desc"},take:100});
+  res.json({requests});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar seus pedidos de medicamentos."})}
+});
+app.post("/api/patient/pharmacy-requests",auth(),roles("PATIENT"),async(req,res)=>{
+ try{
+  const d=z.object({medicationId:z.string().uuid(),pharmacyLocationId:z.string().uuid(),program:z.enum(["MUNICIPAL_BASIC","CEAF","CONTROLLED","OTHER"]),quantity:z.number().int().positive().max(100),prescriptionReference:z.string().trim().min(2).max(160).optional().nullable(),notes:z.string().trim().max(500).optional().nullable()}).parse(req.body);
+  const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
+  const item=await prisma.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${req.user.id} FOR UPDATE`;
+   const patient=await tx.patientRecord.findUnique({where:{portalUserId:req.user.id},select:{id:true,municipality:true,referenceHealthUnit:{select:{municipality:true}}}});
+   if(!patient)throw Object.assign(new Error("Seu cadastro municipal ainda não está vinculado à sua conta. Procure a recepção da unidade de referência."),{status:409});
+   const municipality=patient.municipality||patient.referenceHealthUnit?.municipality;
+   const [location,medication,rule]=await Promise.all([
+    tx.pharmacyLocation.findUnique({where:{id:d.pharmacyLocationId},select:{id:true,name:true,municipality:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}}),
+    tx.medication.findUnique({where:{id:d.medicationId},select:{id:true,name:true,active:true,classification:true,requiresPrescription:true}}),
+    tx.pharmacyMedicationRule.findUnique({where:{medicationId_pharmacyLocationId_program:{medicationId:d.medicationId,pharmacyLocationId:d.pharmacyLocationId,program:d.program}},select:{enabled:true,validFrom:true,validUntil:true}})
+   ]);
+   if(!location||!location.active||location.habilitationStatus!=="ACTIVE"||(location.habilitatedFrom&&location.habilitatedFrom>now)||(location.habilitatedUntil&&location.habilitatedUntil<=now)||(location.healthUnitId&&!location.healthUnit?.active)||location.municipality!==municipality)throw Object.assign(new Error("A farmácia selecionada não está habilitada para atender seu município neste momento."),{status:409});
+   if(!medication?.active)throw Object.assign(new Error("Medicamento indisponível para solicitação."),{status:404});
+   if((medication.classification==="SPECIALIZED"&&d.program!=="CEAF")||(medication.classification==="CONTROLLED"&&d.program!=="CONTROLLED"))throw Object.assign(new Error("O programa selecionado não corresponde à classificação deste medicamento."),{status:400});
+   if(!rule?.enabled||(rule.validFrom&&rule.validFrom>now)||(rule.validUntil&&rule.validUntil<=now))throw Object.assign(new Error("Este medicamento não está habilitado nesta farmácia para o programa selecionado."),{status:409});
+   const batches=await tx.medicationBatch.findMany({where:{medicationId:d.medicationId,pharmacyLocationId:location.id,status:"AVAILABLE",expiresAt:{gt:today}},select:{id:true,quantityOnHand:true,reservations:{where:{status:"ACTIVE",expiresAt:{gt:now}},select:{quantity:true}}}});
+   const available=batches.reduce((sum,b)=>sum+Math.max(0,b.quantityOnHand-b.reservations.reduce((n,r)=>n+r.quantity,0)),0);
+   if(available<d.quantity)throw Object.assign(new Error("A quantidade solicitada não está disponível neste momento. Atualize o catálogo ou escolha outra farmácia habilitada."),{status:409});
+   const active=await tx.pharmacyCitizenRequest.findFirst({where:{patientRecordId:patient.id,medicationId:d.medicationId,status:{in:["REQUESTED","IN_REVIEW","WAITING_DOCUMENTS","APPROVED"]}},select:{id:true}});
+   if(active)throw Object.assign(new Error("Você já possui um pedido deste medicamento em andamento."),{status:409});
+   return tx.pharmacyCitizenRequest.create({data:{patientRecordId:patient.id,medicationId:d.medicationId,pharmacyLocationId:location.id,program:d.program,requestedQuantity:d.quantity,prescriptionReference:d.prescriptionReference||null,notes:d.notes||null}});
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  await log(req.user.id,"PHARMACY_CITIZEN_REQUEST_CREATED","PharmacyCitizenRequest",item.id);
+  res.status(201).json({request:item,message:"Pedido enviado. A equipe farmacêutica ainda precisa conferir a documentação e confirmar a disponibilidade; nenhum medicamento foi reservado."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||e.message||"Não foi possível enviar o pedido."})}
+});
+app.patch("/api/patient/pharmacy-requests/:requestId/cancel",auth(),roles("PATIENT"),async(req,res)=>{
+ try{
+  const patient=await prisma.patientRecord.findUnique({where:{portalUserId:req.user.id},select:{id:true}});
+  if(!patient)return res.status(409).json({error:"Seu cadastro municipal ainda não está vinculado à sua conta."});
+  const item=await prisma.pharmacyCitizenRequest.findFirst({where:{id:req.params.requestId,patientRecordId:patient.id},select:{id:true,status:true}});
+  if(!item)return res.status(404).json({error:"Pedido não encontrado."});
+  if(item.status!=="REQUESTED"&&item.status!=="WAITING_DOCUMENTS")return res.status(409).json({error:"Este pedido já está em análise ou foi processado e não pode ser cancelado pelo portal."});
+  const changed=await prisma.pharmacyCitizenRequest.updateMany({where:{id:item.id,patientRecordId:patient.id,status:item.status},data:{status:"CANCELLED"}});
+  if(changed.count!==1)return res.status(409).json({error:"O pedido foi atualizado por outro atendimento. Atualize a página."});
+  await log(req.user.id,"PHARMACY_CITIZEN_REQUEST_CANCELLED","PharmacyCitizenRequest",item.id);
+  res.json({message:"Pedido cancelado. Nenhuma quantidade de estoque foi reservada."});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível cancelar o pedido."})}
+});
 app.get("/api/patient/service-requests",auth(),roles("PATIENT"),async(req,res)=>{
  try{
   await expireServiceRequestProposals(prisma,{patientId:req.user.id});
