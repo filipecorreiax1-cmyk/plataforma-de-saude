@@ -1062,6 +1062,7 @@ app.post("/api/admin/pharmacy/transfers/:transferId/incident/physical-receipt",a
    const resolved=Array.isArray(incident.resolutionItems)?incident.resolutionItems:[];
    const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
    const physicalResults=[];
+   const returnItems=[];
    let returnPending=false;
    for(const input of d.items){
     const item=t.items.find(x=>x.id===input.itemId);
@@ -1094,12 +1095,14 @@ app.post("/api/admin/pharmacy/transfers/:transferId/incident/physical-receipt",a
      if(input.acceptedQuantity>0)await tx.stockMovement.create({data:{batchId:dest.id,pharmacyLocationId:t.destinationLocationId,movementType:"TRANSFER_IN",quantity:input.acceptedQuantity,sourceLocationId:t.sourceLocationId,destinationLocationId:t.destinationLocationId,referenceType:"TRANSFER_INCIDENT",referenceId:incident.id,documentReference:d.documentReference,reason:"Quantidade íntegra aceita após conferência física da ocorrência.",actorId:req.user.id}});
      if(input.quarantineQuantity>0)await tx.stockMovement.create({data:{batchId:dest.id,pharmacyLocationId:t.destinationLocationId,movementType:"QUARANTINE_IN",quantity:input.quarantineQuantity,sourceLocationId:t.sourceLocationId,destinationLocationId:t.destinationLocationId,referenceType:"TRANSFER_INCIDENT",referenceId:incident.id,documentReference:d.documentReference,reason:"Quantidade recebida segregada em quarentena após ocorrência.",actorId:req.user.id}});
      if(input.returnQuantity>0)await tx.stockMovement.create({data:{batchId:dest.id,pharmacyLocationId:t.destinationLocationId,movementType:"TRANSFER_RETURN_PENDING",quantity:input.returnQuantity,sourceLocationId:t.destinationLocationId,destinationLocationId:t.sourceLocationId,referenceType:"TRANSFER_INCIDENT",referenceId:incident.id,documentReference:d.documentReference,reason:"Quantidade fisicamente recebida e segregada aguardando processo próprio de devolução.",actorId:req.user.id}});
+     if(input.returnQuantity>0)returnItems.push({itemId:item.id,batchId:dest.id,sourceBatchId:src.id,quantity:input.returnQuantity});
      await tx.stockTransferItem.update({where:{id:item.id},data:{receivedBatchId:dest.id}});
     }
     if(input.missingQuantity>0)await tx.stockMovement.create({data:{batchId:src.id,pharmacyLocationId:t.sourceLocationId,movementType:"TRANSFER_LOSS",quantity:input.missingQuantity,sourceLocationId:t.sourceLocationId,destinationLocationId:t.destinationLocationId,referenceType:"TRANSFER_INCIDENT",referenceId:incident.id,documentReference:d.documentReference,reason:"Perda em trânsito registrada após ocorrência; a baixa física já ocorreu no despacho e não é repetida.",actorId:req.user.id}});
    }
+   const returnProcess=returnPending?await tx.stockTransferReturn.create({data:{transferId:t.id,createdById:req.user.id,items:returnItems}}):null;
    const transfer=await tx.stockTransfer.update({where:{id:t.id},data:{status:returnPending?"RETURN_PENDING":"RECEIVED",receivedById:req.user.id,receivedAt:now,documentReference:d.documentReference}});
-   return {receipt,transfer,returnPending};
+   return {receipt,transfer,returnProcess,returnPending};
   },{isolationLevel:"Serializable",maxWait:10000,timeout:30000});
   await log(req.user.id,"PHARMACY_TRANSFER_INCIDENT_PHYSICAL_RECEIPT","StockTransferIncidentPhysicalReceipt",result.receipt.id);
   res.json({...result,message:result.returnPending?"Conferência física registrada. Itens aceitos e em quarentena foram lançados; quantidades para devolução permanecem segregadas até o fluxo próprio de retorno.":"Conferência física registrada. Itens aceitos, quarentena e perdas em trânsito foram contabilizados sem duplicar a baixa do despacho."});
