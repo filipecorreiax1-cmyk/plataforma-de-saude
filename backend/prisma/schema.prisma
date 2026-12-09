@@ -673,6 +673,9 @@ model PharmacyLocation {
   habilitationStatus  PharmacyHabilitationStatus @default(PENDING)
   habilitatedFrom     DateTime?
   habilitatedUntil    DateTime?
+  habilitationProtocol String?                  @db.VarChar(100)
+  habilitationAuthority String?                 @db.VarChar(160)
+  habilitationNotes   String?                   @db.VarChar(500)
   createdById         String
   createdAt           DateTime                 @default(now())
   updatedAt           DateTime                 @updatedAt
