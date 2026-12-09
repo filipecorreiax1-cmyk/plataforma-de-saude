@@ -1180,7 +1180,7 @@ app.post("/api/admin/pharmacy/transfers/:transferId/return/receive",auth(),roles
    const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{returnProcess:true}});
    const process=t?.returnProcess;
    if(!t||t.status!=="RETURN_PENDING"||!process||process.status!=="DISPATCHED")throw Object.assign(new Error("A devolução ainda não foi despachada ou já foi recebida."),{status:409});
-   if(process.dispatchedById===req.user.id||process.createdById===req.user.id)throw Object.assign(new Error("Quem preparou ou despachou a devolução não pode confirmar seu recebimento na origem."),{status:403});
+   if(process.dispatchedById===req.user.id||process.createdById===req.user.id||t.dispatchedById===req.user.id)throw Object.assign(new Error("Quem preparou ou despachou a devolução, ou despachou a transferência original, não pode confirmar seu recebimento na origem."),{status:403});
    const items=Array.isArray(process.items)?process.items:[];
    const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
    for(const item of items){
