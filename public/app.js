@@ -27,6 +27,7 @@ function setAuthenticatedUser(user) {
   const isPatient = Boolean(currentUser && currentUser.role === "PATIENT");
   const requestsPanel = $("#patient-requests-panel");
   if (requestsPanel) requestsPanel.hidden = !isPatient;
+  const pharmacyServiceCard=$("#pharmacy-request-open");if(pharmacyServiceCard)pharmacyServiceCard.closest(".service-card").hidden=!isPatient;
   loginButton.hidden = Boolean(currentUser);
   logoutButton.hidden = !currentUser;
   $("#mobile-dashboard-link").hidden = !isPatient;
@@ -54,6 +55,7 @@ async function restoreSession() {
     }
     setAuthenticatedUser(session.user);
     loadPatientServiceRequests();
+    loadPharmacyCitizenRequests();
   } catch {
     setAuthenticatedUser(null);
   }
@@ -138,6 +140,46 @@ async function openCitizenRequest(){
   openDialog("#citizen-request-dialog");
  }catch(error){toast(error.message);}
 }
+
+let pharmacyCitizenCatalog=[];
+const pharmacyRequestStatusLabels={REQUESTED:"Recebido",IN_REVIEW:"Em análise",WAITING_DOCUMENTS:"Aguardando documentos",APPROVED:"Aprovado para próxima etapa",REJECTED:"Não aprovado",CANCELLED:"Cancelado",FULFILLED:"Concluído"};
+async function loadPharmacyCitizenRequests(){
+ const list=$("#pharmacy-citizen-requests");if(!list||currentUser?.role!=="PATIENT")return;
+ list.innerHTML='<p class="muted">Carregando seus pedidos...</p>';
+ try{
+  const {requests}=await api("/api/patient/pharmacy-requests");
+  list.innerHTML=requests.length?requests.map(item=>'<article class="appointment-row"><div class="reception-queue-person"><b>'+escapeHtml(item.medication.name+' · '+item.medication.concentration)+'</b><span class="reception-status">'+escapeHtml(pharmacyRequestStatusLabels[item.status]||item.status)+'</span></div><p><b>Farmácia:</b> '+escapeHtml(item.pharmacyLocation.name)+' · '+escapeHtml(item.pharmacyLocation.municipality)+'</p><p><b>Quantidade solicitada:</b> '+item.requestedQuantity+'</p><p><b>Pedido em:</b> '+new Date(item.createdAt).toLocaleString("pt-BR")+'</p>'+(item.reviewNotes?'<div class="location-note"><b>Atualização da farmácia</b><p>'+escapeHtml(item.reviewNotes)+'</p></div>':'')+(["REQUESTED","WAITING_DOCUMENTS"].includes(item.status)?'<button class="button button-outline" type="button" data-cancel-pharmacy-request="'+item.id+'">Cancelar pedido</button>':'')+'</article>').join(""):'<p class="muted">Você ainda não possui pedidos de medicamentos.</p>';
+ }catch(error){list.innerHTML='<p class="form-error">'+escapeHtml(error.message)+'</p>';}
+}
+async function openPharmacyRequest(){
+ if(currentUser?.role!=="PATIENT"){openDialog("#auth-dialog");toast("Entre na sua conta de cidadão para solicitar medicamentos.");return;}
+ const select=$("#pharmacy-citizen-item");select.innerHTML='<option value="">Consultando farmácias habilitadas...</option>';
+ $("#pharmacy-citizen-error").textContent="";
+ try{
+  const {catalog}=await api("/api/pharmacy/catalog");pharmacyCitizenCatalog=catalog||[];
+  select.innerHTML=pharmacyCitizenCatalog.length?'<option value="">Selecione o medicamento e a farmácia</option>'+pharmacyCitizenCatalog.map((item,index)=>'<option value="'+index+'">'+escapeHtml(item.medication.name+' · '+item.medication.concentration+' — '+item.pharmacyLocation.name+' ('+item.program+')')+'</option>').join(""):'<option value="">Nenhum medicamento disponível para solicitação</option>';
+  await loadPharmacyCitizenRequests();openDialog("#pharmacy-request-dialog");
+ }catch(error){select.innerHTML='<option value="">Não foi possível carregar o catálogo</option>';toast(error.message);}
+}
+$("#pharmacy-request-open")?.addEventListener("click",openPharmacyRequest);
+$("#pharmacy-requests-refresh")?.addEventListener("click",loadPharmacyCitizenRequests);
+$("#pharmacy-citizen-form")?.addEventListener("submit",async event=>{
+ event.preventDefault();const form=event.currentTarget,button=event.submitter||form.querySelector('[type="submit"]'),restore=beginButtonLoading(button,"Enviando...");
+ $("#pharmacy-citizen-error").textContent="";
+ try{
+  const selected=pharmacyCitizenCatalog[Number($("#pharmacy-citizen-item").value)];
+  if(!selected)throw new Error("Selecione um medicamento e uma farmácia.");
+  const result=await api("/api/patient/pharmacy-requests",{method:"POST",body:JSON.stringify({medicationId:selected.medication.id,pharmacyLocationId:selected.pharmacyLocation.id,program:selected.program,quantity:Number($("#pharmacy-citizen-quantity").value),prescriptionReference:$("#pharmacy-citizen-prescription").value.trim()||null,notes:$("#pharmacy-citizen-notes").value.trim()||null})});
+  form.reset();$("#pharmacy-citizen-quantity").value="1";toast(result.message);await loadPharmacyCitizenRequests();
+ }catch(error){$("#pharmacy-citizen-error").textContent=error.message;}
+ finally{restore();}
+});
+$("#pharmacy-citizen-requests")?.addEventListener("click",async event=>{
+ const button=event.target.closest("[data-cancel-pharmacy-request]");if(!button)return;
+ const id=button.dataset.cancelPharmacyRequest;button.disabled=true;
+ try{const result=await api("/api/patient/pharmacy-requests/"+id+"/cancel",{method:"PATCH",body:"{}"});toast(result.message);await loadPharmacyCitizenRequests();}
+ catch(error){toast(error.message,"error");button.disabled=false;}
+});
 $("#request-open")?.addEventListener("click",openCitizenRequest);
 $("#service-request-open")?.addEventListener("click",openCitizenRequest);
 $("#requests-refresh")?.addEventListener("click",loadPatientServiceRequests);
