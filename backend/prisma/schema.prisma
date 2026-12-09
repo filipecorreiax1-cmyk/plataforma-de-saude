@@ -879,6 +879,7 @@ model MedicationReservation {
   quantity              Int
   status                MedicationReservationStatus @default(ACTIVE)
   prescriptionReference String?                    @db.VarChar(160)
+  confirmedDocuments    String[]                   @default([])
   program               PharmacyProgram            @default(MUNICIPAL_BASIC)
   notes                 String?                    @db.VarChar(500)
   createdById           String
