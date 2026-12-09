@@ -108,6 +108,16 @@ enum MedicationReservationStatus {
   DISPENSED
 }
 
+enum PharmacyCitizenRequestStatus {
+  REQUESTED
+  IN_REVIEW
+  WAITING_DOCUMENTS
+  APPROVED
+  REJECTED
+  CANCELLED
+  FULFILLED
+}
+
 enum InventorySessionStatus {
   OPEN
   COUNTING
@@ -260,6 +270,7 @@ model User {
   pharmacyTechnicalAppointmentsMade PharmacyTechnicalResponsibility[] @relation("PharmacyRTAppointedBy")
   pharmacyTechnicalAppointmentsEnded PharmacyTechnicalResponsibility[] @relation("PharmacyRTEndedBy")
   medicationReservationsCreated MedicationReservation[] @relation("MedicationReservationCreatedBy")
+  pharmacyCitizenRequestsReviewed PharmacyCitizenRequest[] @relation("PharmacyCitizenRequestReviewer")
   medicationReservationsReleased MedicationReservation[] @relation("MedicationReservationReleasedBy")
   dispensationsMade Dispensation[] @relation("DispensationActor")
 }
@@ -563,6 +574,8 @@ model PatientRecord {
   addressConfirmedBy User? @relation("AddressConfirmationActor", fields: [addressConfirmedById], references: [id], onDelete: SetNull)
   encounters InPersonEncounter[]
   medicationReservations MedicationReservation[]
+  citizenRequests PharmacyCitizenRequest[]
+  pharmacyCitizenRequests PharmacyCitizenRequest[]
   dispensations Dispensation[]
   reviews PatientReview[]
   addressChanges PatientAddressChange[]
@@ -705,6 +718,7 @@ model Medication {
   updatedBy             User?                     @relation("MedicationUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
   images                MedicationImage[]
   pharmacyRules         PharmacyMedicationRule[]
+  citizenRequests        PharmacyCitizenRequest[]
   batches               MedicationBatch[]
   @@index([name, active])
   @@index([activeIngredient, concentration])
@@ -899,6 +913,31 @@ model MedicationReservation {
   @@index([pharmacyLocationId, status, expiresAt])
   @@index([patientRecordId, status, createdAt])
   @@index([batchId, status, expiresAt])
+}
+
+/// Pedido do cidadão; não reserva nem reduz estoque até análise da equipe farmacêutica.
+model PharmacyCitizenRequest {
+  id                  String                       @id @default(uuid())
+  patientRecordId     String
+  medicationId        String
+  pharmacyLocationId  String
+  program             PharmacyProgram
+  requestedQuantity   Int
+  prescriptionReference String?                    @db.VarChar(160)
+  notes               String?                      @db.VarChar(500)
+  status              PharmacyCitizenRequestStatus @default(REQUESTED)
+  reviewNotes         String?                      @db.VarChar(500)
+  reviewedById        String?
+  reviewedAt          DateTime?
+  createdAt           DateTime                     @default(now())
+  updatedAt           DateTime                     @updatedAt
+  patientRecord       PatientRecord                @relation(fields: [patientRecordId], references: [id], onDelete: Restrict)
+  medication          Medication                   @relation(fields: [medicationId], references: [id], onDelete: Restrict)
+  pharmacyLocation    PharmacyLocation             @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
+  reviewedBy          User?                        @relation("PharmacyCitizenRequestReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  @@index([patientRecordId, status, createdAt])
+  @@index([pharmacyLocationId, status, createdAt])
+  @@index([medicationId, pharmacyLocationId, program])
 }
 
 /// Registro definitivo de entrega; só é criado quando o medicamento é fisicamente entregue.
