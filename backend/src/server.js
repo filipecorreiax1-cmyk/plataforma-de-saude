@@ -1797,7 +1797,7 @@ app.get("/api/pharmacy/catalog",auth(),roles("PATIENT"),async(req,res)=>{
   const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
   const rules=await prisma.pharmacyMedicationRule.findMany({
    where:{enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:now}}]},{OR:[{validUntil:null},{validUntil:{gt:now}}]}],medication:{active:true},pharmacyLocation:{municipality,active:true,habilitationStatus:"ACTIVE",AND:[{OR:[{habilitatedFrom:null},{habilitatedFrom:{lte:now}}]},{OR:[{habilitatedUntil:null},{habilitatedUntil:{gt:now}}]}],OR:[{healthUnitId:null},{healthUnit:{active:true}}]}},
-   include:{medication:{select:{id:true,name:true,activeIngredient:true,concentration:true,pharmaceuticalForm:true,presentation:true,requiresPrescription:true,classification:true,batches:{where:{status:"AVAILABLE",expiresAt:{gt:today}},select:{id:true,pharmacyLocationId:true,quantityOnHand:true,expiresAt:true,reservations:{where:{status:"ACTIVE",expiresAt:{gt:now}},select:{quantity:true}}}}}},pharmacyLocation:{select:{id:true,name:true,type:true,municipality:true,address:true}}}
+   include:{medication:{select:{id:true,name:true,activeIngredient:true,concentration:true,pharmaceuticalForm:true,presentation:true,requiresPrescription:true,classification:true,batches:{where:{status:"AVAILABLE",expiresAt:{gt:today}},select:{id:true,pharmacyLocationId:true,quantityOnHand:true,quantityQuarantined:true,expiresAt:true,reservations:{where:{status:"ACTIVE",expiresAt:{gt:now}},select:{quantity:true}}}}}},pharmacyLocation:{select:{id:true,name:true,type:true,municipality:true,address:true}}}
   });
   const catalog=[];
   for(const rule of rules){
