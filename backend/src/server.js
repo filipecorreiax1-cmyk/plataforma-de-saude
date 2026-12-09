@@ -846,6 +846,109 @@ app.patch("/api/admin/pharmacy/locations/:locationId/habilitation",auth(),roles(
  }catch(e){logError(e,req);res.status(e.code==="P2025"?404:400).json({error:e.code==="P2025"?"Farmácia não encontrada.":validationMessage(e)||"Não foi possível atualizar a habilitação."})}
 });
 // Estoque por lote: primeira etapa permite somente recebimento conferido e consulta administrativa.
+// Transferências: estoque de origem só baixa no despacho; destino só recebe saldo na conferência.
+app.get("/api/admin/pharmacy/transfers",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const where={};
+  if(req.query.locationId)where.OR=[{sourceLocationId:req.query.locationId},{destinationLocationId:req.query.locationId}];
+  if(req.query.status)where.status=req.query.status;
+  const transfers=await prisma.stockTransfer.findMany({where,include:{sourceLocation:{select:{id:true,code:true,name:true}},destinationLocation:{select:{id:true,code:true,name:true}},items:{include:{sourceBatch:{include:{medication:{select:{name:true,activeIngredient:true,concentration:true,unitOfMeasure:true}}}},receivedBatch:true}}},orderBy:{requestedAt:"desc"},take:100});
+  res.json({transfers});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar as transferências."})}
+});
+app.post("/api/admin/pharmacy/transfers",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({sourceLocationId:z.string().uuid(),destinationLocationId:z.string().uuid(),requestNote:z.string().trim().max(500).optional(),items:z.array(z.object({sourceBatchId:z.string().uuid(),quantity:z.number().int().positive().max(1000000)})).min(1).max(100)}).refine(x=>x.sourceLocationId!==x.destinationLocationId,{message:"Origem e destino devem ser diferentes."}).parse(req.body);
+  const ids=d.items.map(x=>x.sourceBatchId);
+  if(new Set(ids).size!==ids.length)return res.status(400).json({error:"Não repita o mesmo lote na transferência."});
+  const transfer=await prisma.$transaction(async tx=>{
+   const locations=await tx.pharmacyLocation.findMany({where:{id:{in:[d.sourceLocationId,d.destinationLocationId]}},select:{id:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}});
+   if(locations.length!==2)throw Object.assign(new Error("Farmácia de origem ou destino não encontrada."),{status:404});
+   const now=new Date();
+   for(const l of locations)if(!l.active||l.habilitationStatus!=="ACTIVE"||(l.habilitatedFrom&&l.habilitatedFrom>now)||(l.habilitatedUntil&&l.habilitatedUntil<=now)||(l.healthUnitId&&!l.healthUnit?.active))throw Object.assign(new Error("Origem e destino precisam estar habilitados e vigentes."),{status:409});
+   const batches=await tx.medicationBatch.findMany({where:{id:{in:ids},pharmacyLocationId:d.sourceLocationId},include:{medication:{select:{id:true,active:true}}}});
+   if(batches.length!==ids.length)throw Object.assign(new Error("Um ou mais lotes não pertencem à farmácia de origem."),{status:400});
+   for(const item of d.items){
+    const batch=batches.find(x=>x.id===item.sourceBatchId);
+    if(batch.status!=="AVAILABLE"||batch.expiresAt<=now||!batch.medication.active||batch.quantityOnHand<item.quantity)throw Object.assign(new Error("Há lote indisponível, vencido, inativo ou com saldo insuficiente."),{status:409});
+    const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:batch.medicationId,pharmacyLocationId:d.destinationLocationId,enabled:true,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},select:{id:true}});
+    if(!rule)throw Object.assign(new Error("O destino não possui regra vigente para um dos medicamentos."),{status:409});
+   }
+   return tx.stockTransfer.create({data:{sourceLocationId:d.sourceLocationId,destinationLocationId:d.destinationLocationId,requestNote:d.requestNote,requestedById:req.user.id,items:{create:d.items.map(x=>({sourceBatchId:x.sourceBatchId,quantity:x.quantity}))}},include:{items:true}});
+  },{maxWait:10000,timeout:20000});
+  await log(req.user.id,"PHARMACY_TRANSFER_REQUESTED","StockTransfer",transfer.id);
+  res.status(201).json({transfer,message:"Solicitação registrada. Nenhum saldo foi baixado ou reservado nesta fase."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível solicitar a transferência."})}
+});
+app.post("/api/admin/pharmacy/transfers/:transferId/approve",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({decision:z.enum(["APPROVE","REJECT"]),note:z.string().trim().min(5).max(500)}).parse(req.body);
+  const transfer=await prisma.$transaction(async tx=>{
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:true}});
+   if(!t)throw Object.assign(new Error("Transferência não encontrada."),{status:404});
+   if(t.status!=="REQUESTED")throw Object.assign(new Error("A transferência não está aguardando aprovação."),{status:409});
+   if(t.requestedById===req.user.id)throw Object.assign(new Error("Quem solicitou não pode aprovar a própria transferência."),{status:403});
+   return tx.stockTransfer.update({where:{id:t.id},data:d.decision==="APPROVE"?{status:"APPROVED",approvedById:req.user.id,approvedAt:new Date(),decisionNote:d.note}:{status:"REJECTED",approvedById:req.user.id,approvedAt:new Date(),decisionNote:d.note},include:{items:true}});
+  });
+  await log(req.user.id,"PHARMACY_TRANSFER_"+d.decision,"StockTransfer",transfer.id);
+  res.json({transfer,message:d.decision==="APPROVE"?"Transferência aprovada. O saldo será baixado somente no despacho.":"Transferência rejeitada; nenhum saldo foi alterado."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível revisar a transferência."})}
+});
+app.post("/api/admin/pharmacy/transfers/:transferId/dispatch",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({documentReference:z.string().trim().min(2).max(160)}).parse(req.body);
+  const result=await prisma.$transaction(async tx=>{
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:true}});
+   if(!t)throw Object.assign(new Error("Transferência não encontrada."),{status:404});
+   if(t.status!=="APPROVED")throw Object.assign(new Error("Somente transferência aprovada pode ser despachada."),{status:409});
+   if(t.approvedById===req.user.id)throw Object.assign(new Error("O aprovador não pode executar o despacho desta transferência."),{status:403});
+   for(const item of t.items){
+    const batch=await tx.medicationBatch.findUnique({where:{id:item.sourceBatchId}});
+    const now=new Date();
+    if(!batch||batch.pharmacyLocationId!==t.sourceLocationId||batch.status!=="AVAILABLE"||batch.expiresAt<=now)throw Object.assign(new Error("Um lote não está mais apto para despacho."),{status:409});
+    const changed=await tx.medicationBatch.updateMany({where:{id:batch.id,quantityOnHand:{gte:item.quantity},status:"AVAILABLE",expiresAt:{gt:now}},data:{quantityOnHand:{decrement:item.quantity}}});
+    if(changed.count!==1)throw Object.assign(new Error("Saldo insuficiente ou alterado durante o despacho. Atualize e tente novamente."),{status:409});
+    await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:t.sourceLocationId,movementType:"TRANSFER_OUT",quantity:item.quantity,sourceLocationId:t.sourceLocationId,destinationLocationId:t.destinationLocationId,referenceType:"TRANSFER",referenceId:t.id,documentReference:d.documentReference,reason:"Despacho de transferência",actorId:req.user.id}});
+    const after=await tx.medicationBatch.findUnique({where:{id:batch.id}});
+    if(after.quantityOnHand===0)await tx.medicationBatch.update({where:{id:batch.id},data:{status:"DEPLETED"}});
+   }
+   return tx.stockTransfer.update({where:{id:t.id},data:{status:"DISPATCHED",dispatchedById:req.user.id,dispatchedAt:new Date(),documentReference:d.documentReference},include:{items:true}});
+  },{maxWait:10000,timeout:30000});
+  await log(req.user.id,"PHARMACY_TRANSFER_DISPATCHED","StockTransfer",result.id);
+  res.json({transfer:result,message:"Despacho registrado. O estoque do destino ainda não foi creditado; aguarda conferência física."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível despachar a transferência."})}
+});
+app.post("/api/admin/pharmacy/transfers/:transferId/receive",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({documentReference:z.string().trim().min(2).max(160),items:z.array(z.object({itemId:z.string().uuid(),receivedQuantity:z.number().int().positive().max(1000000)})).min(1).max(100)}).parse(req.body);
+  const result=await prisma.$transaction(async tx=>{
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:{include:{sourceBatch:true}}}});
+   if(!t)throw Object.assign(new Error("Transferência não encontrada."),{status:404});
+   if(t.status!=="DISPATCHED")throw Object.assign(new Error("A transferência não está aguardando recebimento."),{status:409});
+   if(t.dispatchedById===req.user.id)throw Object.assign(new Error("Quem despachou não pode confirmar o recebimento da própria transferência."),{status:403});
+   if(d.items.length!==t.items.length||new Set(d.items.map(x=>x.itemId)).size!==t.items.length)throw Object.assign(new Error("Informe a conferência de todos os itens, sem duplicações."),{status:400});
+   const received=[];
+   for(const input of d.items){
+    const item=t.items.find(x=>x.id===input.itemId);
+    if(!item||input.receivedQuantity!==item.quantity)throw Object.assign(new Error("Divergência de quantidade detectada. O recebimento deve ser integral e coincidir com o despacho; registre ocorrência e trate em procedimento separado."),{status:409});
+    const src=item.sourceBatch;
+    if(src.expiresAt<=new Date())throw Object.assign(new Error("Lote venceu durante o transporte; não credite o estoque. Registre ocorrência e coloque a carga em quarentena."),{status:409});
+    const unique={medicationId_pharmacyLocationId_manufacturer_batchNumber:{medicationId:src.medicationId,pharmacyLocationId:t.destinationLocationId,manufacturer:src.manufacturer,batchNumber:src.batchNumber}};
+    const existing=await tx.medicationBatch.findUnique({where:unique});
+    if(existing&&existing.expiresAt.getTime()!==src.expiresAt.getTime())throw Object.assign(new Error("Lote correspondente no destino possui validade divergente."),{status:409});
+    if(existing&&["QUARANTINE","BLOCKED","RECALLED","EXPIRED"].includes(existing.status))throw Object.assign(new Error("Lote correspondente no destino está bloqueado."),{status:409});
+    const dest=existing?await tx.medicationBatch.update({where:{id:existing.id},data:{quantityReceived:{increment:input.receivedQuantity},quantityOnHand:{increment:input.receivedQuantity},status:"AVAILABLE"}}):await tx.medicationBatch.create({data:{medicationId:src.medicationId,pharmacyLocationId:t.destinationLocationId,manufacturer:src.manufacturer,batchNumber:src.batchNumber,manufacturedAt:src.manufacturedAt,expiresAt:src.expiresAt,sourceDocumentReference:d.documentReference,quantityReceived:input.receivedQuantity,quantityOnHand:input.receivedQuantity,receivedById:req.user.id}});
+    await tx.stockMovement.create({data:{batchId:dest.id,pharmacyLocationId:t.destinationLocationId,movementType:"TRANSFER_IN",quantity:input.receivedQuantity,sourceLocationId:t.sourceLocationId,destinationLocationId:t.destinationLocationId,referenceType:"TRANSFER",referenceId:t.id,documentReference:d.documentReference,reason:"Recebimento conferido no destino",actorId:req.user.id}});
+    await tx.stockTransferItem.update({where:{id:item.id},data:{receivedBatchId:dest.id}});
+    received.push(dest);
+   }
+   const transfer=await tx.stockTransfer.update({where:{id:t.id},data:{status:"RECEIVED",receivedById:req.user.id,receivedAt:new Date(),documentReference:d.documentReference},include:{items:true}});
+   return {transfer,received};
+  },{maxWait:10000,timeout:30000});
+  await log(req.user.id,"PHARMACY_TRANSFER_RECEIVED","StockTransfer",result.transfer.id);
+  res.json({...result,message:"Recebimento conferido. O estoque do destino foi creditado somente após a confirmação."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível confirmar o recebimento."})}
+});
 // Bloqueios e perdas de estoque por lote. Nesta fase, somente ADMIN executa estas operações.
 app.patch("/api/admin/pharmacy/locations/:locationId/stock/batches/:batchId/status",auth(),roles("ADMIN"),async(req,res)=>{
  try{
