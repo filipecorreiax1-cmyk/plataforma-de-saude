@@ -27,7 +27,6 @@ function setAuthenticatedUser(user) {
   const isPatient = Boolean(currentUser && currentUser.role === "PATIENT");
   const requestsPanel = $("#patient-requests-panel");
   if (requestsPanel) requestsPanel.hidden = !isPatient;
-  const pharmacyServiceCard=$("#pharmacy-request-open");if(pharmacyServiceCard)pharmacyServiceCard.closest(".service-card").hidden=!isPatient;
   loginButton.hidden = Boolean(currentUser);
   logoutButton.hidden = !currentUser;
   $("#mobile-dashboard-link").hidden = !isPatient;
