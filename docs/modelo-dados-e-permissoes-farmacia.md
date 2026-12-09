@@ -530,3 +530,14 @@ Continuam pendentes antes de integração: teste isolado de ponta a ponta com co
 - Integrar a fila de pedidos com a tela operacional de reservas/dispensação.
 - Configurar armazenamento privado e controles de acesso para documentos.
 - Teste integrado isolado e revisão de permissões antes de qualquer integração oficial.
+
+## 20. Fila de análise farmacêutica dos pedidos do cidadão
+
+- A fila é filtrada por farmácia e só pode ser consultada por ADMIN ou farmacêutico com permissão vigente `TECHNICAL_REVIEW`, vínculo à unidade quando aplicável e 2FA ativo.
+- A equipe pode iniciar a análise, solicitar documentos complementares ou recusar o pedido com justificativa.
+- Transições permitidas: `REQUESTED → IN_REVIEW`, `REQUESTED → WAITING_DOCUMENTS`, `REQUESTED → REJECTED`, `IN_REVIEW → WAITING_DOCUMENTS`, `IN_REVIEW → REJECTED`, `WAITING_DOCUMENTS → IN_REVIEW` e `WAITING_DOCUMENTS → REJECTED`.
+- Não existe ação de aprovação isolada: o pedido só passa a `APPROVED` na mesma transação que cria a reserva, após validação de cidadão, farmácia, medicamento, programa, lote, validade, documentos e saldo.
+- A criação da reserva aceita o identificador do pedido e confirma que ele está em análise, que cidadão, medicamento, programa e farmácia correspondem ao pedido e que a quantidade reservada não supera a solicitada.
+- A reserva e o movimento de estoque são criados na transação; o pedido passa para `APPROVED` na mesma transação. Se qualquer etapa falhar, nenhuma das alterações é confirmada.
+- O profissional precisa conferir os documentos exigidos pela regra local antes de marcar a confirmação e criar a reserva. O campo de referência de receita não substitui o documento original.
+- A fila mostra apenas dados administrativos mínimos e documentos mascarados; não expõe CPF/CNS completos.
