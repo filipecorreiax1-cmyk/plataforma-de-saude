@@ -430,3 +430,22 @@ Limites e salvaguardas:
 - não existe cancelamento após despacho nem fluxo de ocorrência de transporte nesta entrega;
 - reservas e dispensação ainda não estão implementadas;
 - nenhuma migração foi aplicada a banco real.
+
+## 15. Permissões operacionais por estabelecimento
+
+As rotas de estoque, inventário e transferências passam a validar a permissão específica do usuário para o estabelecimento envolvido. O perfil PHARMACIST, por si só, não concede acesso operacional.
+
+- O farmacêutico precisa estar ativo, com 2FA habilitado, e possuir vínculo à HealthUnit quando o local estiver associado a uma unidade.
+- A permissão deve estar vigente (validFrom/validUntil), não revogada, e o estabelecimento deve estar ativo, habilitado e dentro da vigência.
+- O ADMIN mantém supervisão global, mas continua sujeito ao middleware de 2FA.
+- O perfil RECEPTIONIST permanece limitado a COUNTER_INTAKE e DOCUMENT_VIEW na listagem de locais; não recebe permissões de estoque, inventário, transferências, catálogo técnico ou dispensação.
+- O recebimento de transferência no destino tem permissão própria STOCK_TRANSFER_RECEIVE, separada da solicitação e aprovação na origem.
+- Acesso ao saldo exige uma das permissões operacionais de estoque ou REPORT_VIEW.
+- Entrada de lote exige STOCK_RECEIVE.
+- Bloqueio, perdas e ações de ajuste solicitadas exigem STOCK_ADJUST_REQUEST.
+- Abertura, contagem e envio do inventário exigem INVENTORY_COUNT.
+- Aprovação do inventário exige STOCK_ADJUST_APPROVE, além da segregação de quem iniciou/contou.
+- Solicitação de transferência exige STOCK_TRANSFER_REQUEST na origem; aprovação e despacho exigem STOCK_TRANSFER_APPROVE na origem; recebimento exige STOCK_TRANSFER_RECEIVE no destino.
+- A remoção do vínculo à unidade revoga as permissões locais associadas, preservando os registros históricos.
+
+A enumeração de permissões é extensível e a migração de STOCK_TRANSFER_RECEIVE é aditiva. Ainda não há UI completa para conceder, revisar e revogar essas permissões nem testes reais de integração com usuários farmacêuticos. A implementação não deve ser considerada pronta para produção até que essa interface e os testes estejam concluídos.
