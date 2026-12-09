@@ -705,13 +705,14 @@ app.patch("/api/admin/pharmacy/locations/:locationId",auth(),roles("ADMIN"),asyn
    address:z.string().trim().max(240).nullable().optional(),
    healthUnitId:z.string().uuid().nullable().optional()
   }).refine(v=>Object.keys(v).length>0).parse(req.body);
-  if(d.type==="UNIT"&&d.healthUnitId===undefined)return res.status(400).json({error:"Informe a unidade vinculada para estabelecimentos do tipo Unidade."});
   if(d.healthUnitId){
    const unit=await prisma.healthUnit.findUnique({where:{id:d.healthUnitId},select:{id:true}});
    if(!unit)return res.status(404).json({error:"Unidade de saúde vinculada não encontrada."});
   }
   const current=await prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,active:true,healthUnitId:true,type:true}});
   if(!current)return res.status(404).json({error:"Farmácia não encontrada."});
+  const resultingType=d.type??current.type,resultingUnitId=d.healthUnitId!==undefined?d.healthUnitId:current.healthUnitId;
+  if(resultingType==="UNIT"&&!resultingUnitId)return res.status(400).json({error:"Uma farmácia do tipo Unidade precisa estar vinculada a uma unidade de saúde."});
   if(current.active&&((d.healthUnitId!==undefined&&d.healthUnitId!==current.healthUnitId)||(d.type!==undefined&&d.type!==current.type)))return res.status(409).json({error:"Suspenda a habilitação antes de alterar o vínculo ou o tipo do estabelecimento."});
   const data={...d};if(data.code)data.code=data.code.toUpperCase();
   const location=await prisma.pharmacyLocation.update({where:{id:req.params.locationId},data});
