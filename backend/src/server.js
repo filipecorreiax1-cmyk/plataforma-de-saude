@@ -1097,6 +1097,14 @@ app.post("/api/admin/pharmacy/inventory/:sessionId/review",auth(),roles("ADMIN",
 });
 
 
+app.get("/api/pharmacy/transfer-destinations",auth(),roles("PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.query.sourceLocationId,["STOCK_TRANSFER_REQUEST"]))return;
+  const now=new Date();
+  const locations=await prisma.pharmacyLocation.findMany({where:{id:{not:req.query.sourceLocationId},active:true,habilitationStatus:"ACTIVE",AND:[{OR:[{habilitatedFrom:null},{habilitatedFrom:{lte:now}}]},{OR:[{habilitatedUntil:null},{habilitatedUntil:{gt:now}}]},{OR:[{healthUnitId:null},{healthUnit:{is:{active:true}}}]}]},select:{id:true,code:true,name:true,type:true,municipality:true},orderBy:[{municipality:"asc"},{name:"asc"}]});
+  res.json({locations});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar os destinos habilitados."})}
+});
 app.get("/api/admin/pharmacy/locations/:locationId/medications",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   if(!await requirePharmacyPermission(req,res,req.params.locationId,["STOCK_RECEIVE"]))return;
