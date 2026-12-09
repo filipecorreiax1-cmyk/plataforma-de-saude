@@ -847,18 +847,20 @@ app.patch("/api/admin/pharmacy/locations/:locationId/habilitation",auth(),roles(
 });
 // Estoque por lote: primeira etapa permite somente recebimento conferido e consulta administrativa.
 // Transferências: estoque de origem só baixa no despacho; destino só recebe saldo na conferência.
-app.get("/api/admin/pharmacy/transfers",auth(),roles("ADMIN"),async(req,res)=>{
+app.get("/api/admin/pharmacy/transfers",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   const where={};
-  if(req.query.locationId)where.OR=[{sourceLocationId:req.query.locationId},{destinationLocationId:req.query.locationId}];
+  if(req.user.role==="PHARMACIST")where.OR=[{sourceLocation:{staffPermissions:{some:{userId:req.user.id,permission:{in:["STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE"]},revokedAt:null,validFrom:{lte:new Date()},OR:[{validUntil:null},{validUntil:{gt:new Date()}}]}}}},{destinationLocation:{staffPermissions:{some:{userId:req.user.id,permission:"STOCK_TRANSFER_RECEIVE",revokedAt:null,validFrom:{lte:new Date()},OR:[{validUntil:null},{validUntil:{gt:new Date()}}]}}}}];
+  if(req.query.locationId)where.AND=[{OR:[{sourceLocationId:req.query.locationId},{destinationLocationId:req.query.locationId}]}];
   if(req.query.status)where.status=req.query.status;
   const transfers=await prisma.stockTransfer.findMany({where,include:{sourceLocation:{select:{id:true,code:true,name:true}},destinationLocation:{select:{id:true,code:true,name:true}},items:{include:{sourceBatch:{include:{medication:{select:{name:true,activeIngredient:true,concentration:true,unitOfMeasure:true}}}},receivedBatch:true}}},orderBy:{requestedAt:"desc"},take:100});
   res.json({transfers});
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar as transferências."})}
 });
-app.post("/api/admin/pharmacy/transfers",auth(),roles("ADMIN"),async(req,res)=>{
+app.post("/api/admin/pharmacy/transfers",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   const d=z.object({sourceLocationId:z.string().uuid(),destinationLocationId:z.string().uuid(),requestNote:z.string().trim().max(500).optional(),items:z.array(z.object({sourceBatchId:z.string().uuid(),quantity:z.number().int().positive().max(1000000)})).min(1).max(100)}).refine(x=>x.sourceLocationId!==x.destinationLocationId,{message:"Origem e destino devem ser diferentes."}).parse(req.body);
+  if(!await requirePharmacyPermission(req,res,d.sourceLocationId,["STOCK_TRANSFER_REQUEST"]))return;
   const ids=d.items.map(x=>x.sourceBatchId);
   if(new Set(ids).size!==ids.length)return res.status(400).json({error:"Não repita o mesmo lote na transferência."});
   const transfer=await prisma.$transaction(async tx=>{
@@ -880,9 +882,12 @@ app.post("/api/admin/pharmacy/transfers",auth(),roles("ADMIN"),async(req,res)=>{
   res.status(201).json({transfer,message:"Solicitação registrada. Nenhum saldo foi baixado ou reservado nesta fase."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível solicitar a transferência."})}
 });
-app.post("/api/admin/pharmacy/transfers/:transferId/approve",auth(),roles("ADMIN"),async(req,res)=>{
+app.post("/api/admin/pharmacy/transfers/:transferId/approve",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   const d=z.object({decision:z.enum(["APPROVE","REJECT"]),note:z.string().trim().min(5).max(500)}).parse(req.body);
+  const pre=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{sourceLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.sourceLocationId,["STOCK_TRANSFER_APPROVE"]))return;
   const transfer=await prisma.$transaction(async tx=>{
    const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:true}});
    if(!t)throw Object.assign(new Error("Transferência não encontrada."),{status:404});
@@ -894,9 +899,12 @@ app.post("/api/admin/pharmacy/transfers/:transferId/approve",auth(),roles("ADMIN
   res.json({transfer,message:d.decision==="APPROVE"?"Transferência aprovada. O saldo será baixado somente no despacho.":"Transferência rejeitada; nenhum saldo foi alterado."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível revisar a transferência."})}
 });
-app.post("/api/admin/pharmacy/transfers/:transferId/dispatch",auth(),roles("ADMIN"),async(req,res)=>{
+app.post("/api/admin/pharmacy/transfers/:transferId/dispatch",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   const d=z.object({documentReference:z.string().trim().min(2).max(160)}).parse(req.body);
+  const pre=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{sourceLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.sourceLocationId,["STOCK_TRANSFER_APPROVE"]))return;
   const result=await prisma.$transaction(async tx=>{
    const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:true}});
    if(!t)throw Object.assign(new Error("Transferência não encontrada."),{status:404});
@@ -918,9 +926,12 @@ app.post("/api/admin/pharmacy/transfers/:transferId/dispatch",auth(),roles("ADMI
   res.json({transfer:result,message:"Despacho registrado. O estoque do destino ainda não foi creditado; aguarda conferência física."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível despachar a transferência."})}
 });
-app.post("/api/admin/pharmacy/transfers/:transferId/receive",auth(),roles("ADMIN"),async(req,res)=>{
+app.post("/api/admin/pharmacy/transfers/:transferId/receive",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   const d=z.object({documentReference:z.string().trim().min(2).max(160),items:z.array(z.object({itemId:z.string().uuid(),receivedQuantity:z.number().int().positive().max(1000000)})).min(1).max(100)}).parse(req.body);
+  const pre=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{destinationLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.destinationLocationId,["STOCK_TRANSFER_RECEIVE"]))return;
   const result=await prisma.$transaction(async tx=>{
    const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:{include:{sourceBatch:true}}}});
    if(!t)throw Object.assign(new Error("Transferência não encontrada."),{status:404});
