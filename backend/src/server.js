@@ -1131,6 +1131,119 @@ app.get("/api/admin/pharmacy/locations/:locationId/inventory",auth(),roles("ADMI
   res.json({sessions});
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar os inventários desta farmácia."})}
 });
+app.get("/api/pharmacy/locations/:locationId/patient-lookup",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["TECHNICAL_REVIEW","DISPENSE","DOCUMENT_VIEW"]))return;
+  const location=await prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{municipality:true}});
+  if(!location)return res.status(404).json({error:"Farmácia não encontrada."});
+  const raw=String(req.query.q||"").trim();
+  const scope={OR:[{municipality:location.municipality},{referenceHealthUnit:{is:{municipality:location.municipality}}}]};
+  let patients=[];
+  if(/^\d+$/.test(raw)){
+   const digits=raw.replace(/\D/g,"");
+   const identity=patientIdentityInput.parse({cpf:digits.length===11?digits:undefined,susCard:digits.length===15?digits:undefined});
+   const where=identity.cpf?{cpfLookupHash:hashPatientIdentifier("CPF",identity.cpf)}:{susLookupHash:hashPatientIdentifier("SUS",identity.susCard)};
+   const patient=await prisma.patientRecord.findFirst({where:{AND:[where,scope]},select:patientRecordLookupSelect});
+   if(patient)patients=[patient];
+  }else{
+   if(raw.length<3)return res.status(400).json({error:"Digite pelo menos 3 letras do nome, CPF ou Cartão SUS."});
+   patients=await prisma.patientRecord.findMany({where:{AND:[{name:{contains:raw,mode:"insensitive"}},scope]},select:patientRecordLookupSelect,orderBy:{name:"asc"},take:20});
+  }
+  await Promise.all(patients.map(p=>log(req.user.id,"PHARMACY_PATIENT_LOOKUP","PatientRecord",p.id)));
+  res.json({patients,message:patients.length?"Cadastro localizado. Confirme a identidade presencialmente.":"Nenhum cidadão localizado neste município."});
+ }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível localizar o cidadão."})}
+});
+app.get("/api/admin/pharmacy/locations/:locationId/reservations",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["TECHNICAL_REVIEW","DISPENSE"]))return;
+  const now=new Date();
+  await prisma.$transaction(async tx=>{
+   const expired=await tx.medicationReservation.findMany({where:{pharmacyLocationId:req.params.locationId,status:"ACTIVE",expiresAt:{lte:now}},select:{id:true,batchId:true,quantity:true}});
+   if(expired.length){
+    await tx.medicationReservation.updateMany({where:{id:{in:expired.map(x=>x.id)},status:"ACTIVE"},data:{status:"EXPIRED",releasedAt:now,releaseReason:"Prazo de reserva encerrado."}});
+    await tx.stockMovement.createMany({data:expired.map(x=>({batchId:x.batchId,pharmacyLocationId:req.params.locationId,movementType:"RESERVATION_RELEASE",quantity:x.quantity,referenceType:"RESERVATION",referenceId:x.id,reason:"Reserva expirada; quantidade liberada.",actorId:req.user.id}))});
+   }
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  const reservations=await prisma.medicationReservation.findMany({where:{pharmacyLocationId:req.params.locationId},include:{patientRecord:{select:{id:true,name:true,birthDate:true,cpfLast4:true,susLast4:true}},batch:{include:{medication:{select:{id:true,name:true,activeIngredient:true,concentration:true,unitOfMeasure:true,requiresPrescription:true}}}},createdBy:{select:{id:true,name:true}},dispensation:true},orderBy:[{status:"asc"},{createdAt:"desc"}],take:100});
+  res.json({reservations});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar as reservas."})}
+});
+app.post("/api/admin/pharmacy/locations/:locationId/reservations",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["TECHNICAL_REVIEW"]))return;
+  const d=z.object({patientRecordId:z.string().uuid(),batchId:z.string().uuid(),quantity:z.number().int().positive().max(100000),program:z.enum(["MUNICIPAL_BASIC","CEAF","CONTROLLED","OTHER"]),prescriptionReference:z.string().trim().min(2).max(160).optional().nullable(),documentsConfirmed:z.literal(true),notes:z.string().trim().max(500).optional().nullable()}).parse(req.body);
+  const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
+  const reservation=await prisma.$transaction(async tx=>{
+   const [location,batch,patient]=await Promise.all([
+    tx.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,municipality:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}}),
+    tx.medicationBatch.findFirst({where:{id:d.batchId,pharmacyLocationId:req.params.locationId},include:{medication:{select:{id:true,name:true,active:true,requiresPrescription:true,classification:true,controlledCategory:true}}}}),
+    tx.patientRecord.findFirst({where:{id:d.patientRecordId,OR:[{municipality:{equals:""}},{municipality:{not:null}},{referenceHealthUnit:{isNot:null}}]},select:{id:true,municipality:true,referenceHealthUnit:{select:{municipality:true}}}})
+   ]);
+   if(!location||!location.active||location.habilitationStatus!=="ACTIVE"||(location.habilitatedFrom&&location.habilitatedFrom>now)||(location.habilitatedUntil&&location.habilitatedUntil<=now)||(location.healthUnitId&&!location.healthUnit?.active))throw Object.assign(new Error("Farmácia inativa ou fora da vigência de habilitação."),{status:409});
+   if(!batch||batch.status!=="AVAILABLE"||batch.expiresAt<=today||!batch.medication.active)throw Object.assign(new Error("Lote indisponível, vencido ou medicamento inativo."),{status:409});
+   if(!patient||(patient.municipality!==location.municipality&&patient.referenceHealthUnit?.municipality!==location.municipality))throw Object.assign(new Error("Cidadão não pertence ao município atendido por esta farmácia."),{status:404});
+   if(batch.medication.requiresPrescription&&!d.prescriptionReference)throw Object.assign(new Error("Informe a referência da receita antes de reservar este medicamento."),{status:400});
+   if(batch.medication.classification==="SPECIALIZED"&&d.program!=="CEAF")throw Object.assign(new Error("Medicamento especializado exige o programa CEAF."),{status:400});
+   if(batch.medication.classification==="CONTROLLED"&&d.program!=="CONTROLLED")throw Object.assign(new Error("Medicamento controlado exige o programa CONTROLLED."),{status:400});
+   const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:batch.medicationId,pharmacyLocationId:location.id,program:d.program,enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:now}}]},{OR:[{validUntil:null},{validUntil:{gt:now}}]}]},select:{id:true,reservationHours:true,requiredDocuments:true}});
+   if(!rule)throw Object.assign(new Error("Não existe regra vigente para este medicamento e programa nesta farmácia."),{status:409});
+   const reserved=await tx.medicationReservation.aggregate({where:{batchId:batch.id,status:"ACTIVE",expiresAt:{gt:now}},_sum:{quantity:true}});
+   const available=batch.quantityOnHand-(reserved._sum.quantity||0);
+   if(available<d.quantity)throw Object.assign(new Error("Saldo disponível insuficiente. O estoque físico inclui quantidades já reservadas."),{status:409});
+   const expiresAt=new Date(now.getTime()+rule.reservationHours*60*60*1000);
+   const created=await tx.medicationReservation.create({data:{pharmacyLocationId:location.id,patientRecordId:patient.id,batchId:batch.id,quantity:d.quantity,program:d.program,prescriptionReference:d.prescriptionReference||null,notes:d.notes||null,createdById:req.user.id,expiresAt},include:{patientRecord:{select:{id:true,name:true}},batch:{include:{medication:{select:{name:true,concentration:true}}}}}});
+   await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:location.id,movementType:"RESERVATION_HOLD",quantity:d.quantity,referenceType:"RESERVATION",referenceId:created.id,documentReference:d.prescriptionReference||null,reason:"Reserva criada após conferência técnica e documental.",actorId:req.user.id}});
+   return created;
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  await log(req.user.id,"PHARMACY_RESERVATION_CREATED","MedicationReservation",reservation.id);
+  res.status(201).json({reservation,message:"Reserva criada. O saldo físico não foi reduzido; a quantidade ficou comprometida até a retirada ou o vencimento do prazo."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:e.code==="P2034"?"O estoque foi atualizado simultaneamente. Atualize a tela e tente novamente.":validationMessage(e)||"Não foi possível criar a reserva."})}
+});
+app.post("/api/admin/pharmacy/reservations/:reservationId/release",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({reason:z.string().trim().min(5).max(500)}).parse(req.body);
+  const current=await prisma.medicationReservation.findUnique({where:{id:req.params.reservationId},select:{pharmacyLocationId:true}});
+  if(!current)return res.status(404).json({error:"Reserva não encontrada."});
+  if(!await requirePharmacyPermission(req,res,current.pharmacyLocationId,["TECHNICAL_REVIEW"]))return;
+  const now=new Date();
+  const result=await prisma.$transaction(async tx=>{
+   const reservation=await tx.medicationReservation.findUnique({where:{id:req.params.reservationId}});
+   if(!reservation||reservation.status!=="ACTIVE")throw Object.assign(new Error("Esta reserva não está mais ativa."),{status:409});
+   const expired=reservation.expiresAt<=now;
+   const updated=await tx.medicationReservation.update({where:{id:reservation.id},data:{status:expired?"EXPIRED":"RELEASED",releasedAt:now,releasedById:req.user.id,releaseReason:d.reason}});
+   await tx.stockMovement.create({data:{batchId:reservation.batchId,pharmacyLocationId:reservation.pharmacyLocationId,movementType:"RESERVATION_RELEASE",quantity:reservation.quantity,referenceType:"RESERVATION",referenceId:reservation.id,reason:d.reason,actorId:req.user.id}});
+   return updated;
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  await log(req.user.id,"PHARMACY_RESERVATION_RELEASED","MedicationReservation",result.id);
+  res.json({reservation:result,message:"Reserva encerrada e quantidade liberada. O saldo físico permanece inalterado."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível liberar a reserva."})}
+});
+app.post("/api/admin/pharmacy/reservations/:reservationId/dispense",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({identityConfirmed:z.literal(true),documentsConfirmed:z.literal(true),documentReference:z.string().trim().min(2).max(160).optional().nullable(),notes:z.string().trim().max(500).optional().nullable()}).parse(req.body);
+  const current=await prisma.medicationReservation.findUnique({where:{id:req.params.reservationId},select:{pharmacyLocationId:true}});
+  if(!current)return res.status(404).json({error:"Reserva não encontrada."});
+  if(!await requirePharmacyPermission(req,res,current.pharmacyLocationId,["DISPENSE"]))return;
+  const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
+  const dispensation=await prisma.$transaction(async tx=>{
+   const reservation=await tx.medicationReservation.findUnique({where:{id:req.params.reservationId},include:{batch:{include:{medication:{select:{name:true,requiresPrescription:true}}}}}});
+   if(!reservation||reservation.status!=="ACTIVE"||reservation.expiresAt<=now)throw Object.assign(new Error("Reserva inexistente, encerrada ou expirada. Atualize a fila de reservas."),{status:409});
+   if(reservation.batch.status!=="AVAILABLE"||reservation.batch.expiresAt<=today)throw Object.assign(new Error("O lote está bloqueado ou vencido e não pode ser dispensado."),{status:409});
+   const doc=d.documentReference||reservation.prescriptionReference;
+   if(reservation.batch.medication.requiresPrescription&&!doc)throw Object.assign(new Error("A referência da receita é obrigatória para concluir a dispensação."),{status:400});
+   const changed=await tx.medicationBatch.updateMany({where:{id:reservation.batchId,pharmacyLocationId:reservation.pharmacyLocationId,quantityOnHand:{gte:reservation.quantity},status:"AVAILABLE",expiresAt:{gt:today}},data:{quantityOnHand:{decrement:reservation.quantity}}});
+   if(changed.count!==1)throw Object.assign(new Error("Saldo físico insuficiente ou lote indisponível. A entrega não foi registrada."),{status:409});
+   const batch=await tx.medicationBatch.findUnique({where:{id:reservation.batchId},select:{quantityOnHand:true}});
+   if(batch.quantityOnHand===0)await tx.medicationBatch.update({where:{id:reservation.batchId},data:{status:"DEPLETED"}});
+   const record=await tx.dispensation.create({data:{reservationId:reservation.id,pharmacyLocationId:reservation.pharmacyLocationId,patientRecordId:reservation.patientRecordId,batchId:reservation.batchId,quantity:reservation.quantity,documentReference:doc||null,dispensedById:req.user.id,notes:d.notes||null}});
+   await tx.medicationReservation.update({where:{id:reservation.id},data:{status:"DISPENSED",dispensedAt:now}});
+   await tx.stockMovement.create({data:{batchId:reservation.batchId,pharmacyLocationId:reservation.pharmacyLocationId,movementType:"DISPENSE",quantity:reservation.quantity,referenceType:"DISPENSATION",referenceId:record.id,documentReference:doc||null,reason:"Entrega confirmada presencialmente ao cidadão.",actorId:req.user.id}});
+   return record;
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  await log(req.user.id,"PHARMACY_MEDICATION_DISPENSED","Dispensation",dispensation.id);
+  res.status(201).json({dispensation,message:"Entrega confirmada e baixa física registrada no lote."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:e.code==="P2034"?"O estoque foi atualizado simultaneamente. Atualize a tela e tente novamente.":validationMessage(e)||"Não foi possível concluir a dispensação."})}
+});
 app.get("/api/admin/pharmacy/locations/:locationId/stock",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   if(!await requirePharmacyPermission(req,res,req.params.locationId,["REPORT_VIEW","STOCK_RECEIVE","INVENTORY_COUNT","STOCK_ADJUST_REQUEST","STOCK_ADJUST_APPROVE","STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_TRANSFER_RECEIVE"]))return;
