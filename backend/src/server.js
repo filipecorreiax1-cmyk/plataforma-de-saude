@@ -1177,7 +1177,7 @@ app.post("/api/admin/pharmacy/locations/:locationId/reservations",auth(),roles("
    const [location,batch,patient]=await Promise.all([
     tx.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,municipality:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}}),
     tx.medicationBatch.findFirst({where:{id:d.batchId,pharmacyLocationId:req.params.locationId},include:{medication:{select:{id:true,name:true,active:true,requiresPrescription:true,classification:true,controlledCategory:true}}}}),
-    tx.patientRecord.findFirst({where:{id:d.patientRecordId,OR:[{municipality:{equals:""}},{municipality:{not:null}},{referenceHealthUnit:{isNot:null}}]},select:{id:true,municipality:true,referenceHealthUnit:{select:{municipality:true}}}})
+    tx.patientRecord.findUnique({where:{id:d.patientRecordId},select:{id:true,municipality:true,referenceHealthUnit:{select:{municipality:true}}}})
    ]);
    if(!location||!location.active||location.habilitationStatus!=="ACTIVE"||(location.habilitatedFrom&&location.habilitatedFrom>now)||(location.habilitatedUntil&&location.habilitatedUntil<=now)||(location.healthUnitId&&!location.healthUnit?.active))throw Object.assign(new Error("Farmácia inativa ou fora da vigência de habilitação."),{status:409});
    if(!batch||batch.status!=="AVAILABLE"||batch.expiresAt<=today||!batch.medication.active)throw Object.assign(new Error("Lote indisponível, vencido ou medicamento inativo."),{status:409});
@@ -1254,16 +1254,19 @@ app.get("/api/admin/pharmacy/locations/:locationId/stock",auth(),roles("ADMIN","
    include:{medication:{select:{id:true,code:true,name:true,activeIngredient:true,concentration:true,unitOfMeasure:true}}},
    orderBy:[{expiresAt:"asc"},{medication:{name:"asc"}}]
   });
-  const today=new Date();today.setUTCHours(0,0,0,0);
-  const summary=batches.reduce((acc,b)=>{
+  const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
+  const reservedRows=await prisma.medicationReservation.groupBy({by:["batchId"],where:{pharmacyLocationId:location.id,status:"ACTIVE",expiresAt:{gt:now}},_sum:{quantity:true}});
+  const reservedByBatch=new Map(reservedRows.map(x=>[x.batchId,x._sum.quantity||0]));
+  const enriched=batches.map(b=>({...b,reservedQuantity:reservedByBatch.get(b.id)||0,availableQuantity:b.status==="AVAILABLE"&&b.expiresAt>today?Math.max(0,b.quantityOnHand-(reservedByBatch.get(b.id)||0)):0}));
+  const summary=enriched.reduce((acc,b)=>{
    const expired=b.expiresAt<=today||b.status==="EXPIRED";
    if(expired)acc.expiredLots++;
-   else if(b.status==="AVAILABLE")acc.availableUnits+=b.quantityOnHand;
+   else if(b.status==="AVAILABLE"){acc.physicalUnits+=b.quantityOnHand;acc.reservedUnits+=b.reservedQuantity;acc.availableUnits+=b.availableQuantity;}
    if(b.status==="QUARANTINE"||b.status==="BLOCKED"||b.status==="RECALLED")acc.blockedUnits+=b.quantityOnHand;
    if(!expired&&b.status==="AVAILABLE"&&b.quantityOnHand===0)acc.depletedLots++;
    return acc;
-  },{availableUnits:0,blockedUnits:0,expiredLots:0,depletedLots:0});
-  res.json({location,batches,summary,message:"Saldo físico por lote. Nenhum item está reservado ou liberado para dispensação nesta etapa."});
+  },{physicalUnits:0,reservedUnits:0,availableUnits:0,blockedUnits:0,expiredLots:0,depletedLots:0});
+  res.json({location,batches:enriched,summary,message:"Saldo disponível = saldo físico menos reservas ativas. A reserva não reduz o saldo físico."});
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar o estoque por lote."})}
 });
 app.post("/api/admin/pharmacy/locations/:locationId/stock/receipts",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
