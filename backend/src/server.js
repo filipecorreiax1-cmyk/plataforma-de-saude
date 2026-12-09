@@ -1010,6 +1010,35 @@ app.post("/api/admin/pharmacy/transfers/:transferId/incident/review",auth(),role
   res.json({incident:result,message:"Análise iniciada e registrada. O estoque permanece bloqueado e nenhuma quantidade foi creditada."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível iniciar a análise da ocorrência."})}
 });
+app.post("/api/admin/pharmacy/transfers/:transferId/incident/resolve",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({documentReference:z.string().trim().min(2).max(160),note:z.string().trim().min(20).max(1000),items:z.array(z.object({itemId:z.string().uuid(),acceptedQuantity:z.number().int().min(0).max(1000000),quarantineQuantity:z.number().int().min(0).max(1000000),returnQuantity:z.number().int().min(0).max(1000000),missingQuantity:z.number().int().min(0).max(1000000)})).min(1).max(100)}).parse(req.body);
+  const pre=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{destinationLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.destinationLocationId,["STOCK_TRANSFER_RECEIVE"]))return;
+  const result=await prisma.$transaction(async tx=>{
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:{include:{sourceBatch:true}},incident:true}});
+   if(!t||t.status!=="INCIDENT"||!t.incident)throw Object.assign(new Error("Não há ocorrência registrada para resolver."),{status:409});
+   const incident=t.incident;
+   if(incident.status!=="UNDER_REVIEW")throw Object.assign(new Error("A ocorrência precisa estar em análise antes da decisão final."),{status:409});
+   if(incident.reportedById===req.user.id||incident.reviewedById===req.user.id)throw Object.assign(new Error("A resolução deve ser feita por um terceiro profissional, diferente de quem registrou e de quem iniciou a revisão."),{status:403});
+   const reported=Array.isArray(incident.reportedItems)?incident.reportedItems:[];
+   if(d.items.length!==t.items.length||new Set(d.items.map(x=>x.itemId)).size!==t.items.length)throw Object.assign(new Error("Informe a destinação de todos os itens, sem duplicações."),{status:400});
+   const resolution=[];
+   for(const input of d.items){
+    const item=t.items.find(x=>x.id===input.itemId),report=reported.find(x=>x.itemId===input.itemId);
+    if(!item||!report||report.dispatchedQuantity!==item.quantity)throw Object.assign(new Error("Os dados da ocorrência não correspondem aos itens despachados."),{status:409});
+    const physical=input.acceptedQuantity+input.quarantineQuantity+input.returnQuantity;
+    if(physical+input.missingQuantity!==item.quantity||physical!==report.receivedQuantity)throw Object.assign(new Error("A soma das destinações precisa corresponder exatamente à quantidade conferida e à quantidade despachada."),{status:400});
+    if(input.acceptedQuantity>0&&report.condition!=="INTACT")throw Object.assign(new Error("Somente itens registrados como íntegros podem ser classificados como aceitos. Itens avariados, vencidos ou com condição incerta devem ficar em quarentena ou devolução."),{status:409});
+    resolution.push({itemId:item.id,medicationId:item.sourceBatch.medicationId,batchNumber:item.sourceBatch.batchNumber,dispatchedQuantity:item.quantity,physicallyReceivedQuantity:physical,acceptedQuantity:input.acceptedQuantity,quarantineQuantity:input.quarantineQuantity,returnQuantity:input.returnQuantity,missingQuantity:input.missingQuantity,reportedCondition:report.condition});
+   }
+   return tx.stockTransferIncident.update({where:{id:incident.id},data:{status:"RESOLVED",resolvedById:req.user.id,resolvedAt:new Date(),resolutionNote:d.note,resolutionDocumentReference:d.documentReference,resolutionItems:resolution}});
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  await log(req.user.id,"PHARMACY_TRANSFER_INCIDENT_RESOLVED","StockTransferIncident",result.id);
+  res.json({incident:result,message:"Decisão da ocorrência registrada. Nenhuma quantidade foi lançada no estoque; aceite, quarentena e devolução dependem de conferência física e movimentação própria."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível registrar a resolução da ocorrência."})}
+});
 app.post("/api/admin/pharmacy/transfers/:transferId/receive",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   const d=z.object({documentReference:z.string().trim().min(2).max(160),items:z.array(z.object({itemId:z.string().uuid(),receivedQuantity:z.number().int().positive().max(1000000)})).min(1).max(100)}).parse(req.body);
