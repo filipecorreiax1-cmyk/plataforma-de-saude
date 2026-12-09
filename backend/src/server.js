@@ -1703,7 +1703,7 @@ app.get("/api/pharmacy/catalog",auth(),roles("PATIENT"),async(req,res)=>{
    if(rule.medication.classification==="SPECIALIZED"&&rule.program!=="CEAF")continue;
    if(rule.medication.classification==="CONTROLLED"&&rule.program!=="CONTROLLED")continue;
    const available=rule.medication.batches.filter(b=>b.pharmacyLocationId===rule.pharmacyLocationId).reduce((sum,b)=>sum+calculateAvailableQuantity(b.quantityOnHand,b.reservations.reduce((n,r)=>n+r.quantity,0),"AVAILABLE",b.expiresAt,now),0);
-   if(available>0)catalog.push({medication:((({batches,...m})=>m)(rule.medication)),pharmacyLocation:rule.pharmacyLocation,program:rule.program,requiresPrescription:rule.medication.requiresPrescription,availability:"AVAILABLE_FOR_REQUEST"});
+   catalog.push({medication:((({batches,...m})=>m)(rule.medication)),pharmacyLocation:rule.pharmacyLocation,program:rule.program,requiresPrescription:rule.medication.requiresPrescription,availability:available>0?"AVAILABLE_FOR_REQUEST":"WAITING_STOCK"});
   }
   res.json({catalog});
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar as farmácias e os medicamentos disponíveis para solicitação."})}
@@ -1744,13 +1744,13 @@ app.post("/api/patient/pharmacy-requests",auth(),roles("PATIENT"),async(req,res)
    if(!rule?.enabled||(rule.validFrom&&rule.validFrom>now)||(rule.validUntil&&rule.validUntil<=now))throw Object.assign(new Error("Este medicamento não está habilitado nesta farmácia para o programa selecionado."),{status:409});
    const batches=await tx.medicationBatch.findMany({where:{medicationId:d.medicationId,pharmacyLocationId:location.id,status:"AVAILABLE",expiresAt:{gt:today}},select:{id:true,quantityOnHand:true,status:true,expiresAt:true,reservations:{where:{status:"ACTIVE",expiresAt:{gt:now}},select:{quantity:true}}}});
    const available=batches.reduce((sum,b)=>sum+calculateAvailableQuantity(b.quantityOnHand,b.reservations.reduce((n,r)=>n+r.quantity,0),b.status,b.expiresAt,now),0);
-   if(available<d.quantity)throw Object.assign(new Error("A quantidade solicitada não está disponível neste momento. Atualize o catálogo ou escolha outra farmácia habilitada."),{status:409});
+   
    const active=await tx.pharmacyCitizenRequest.findFirst({where:{patientRecordId:patient.id,medicationId:d.medicationId,status:{in:["REQUESTED","IN_REVIEW","WAITING_DOCUMENTS","APPROVED"]}},select:{id:true}});
    if(active)throw Object.assign(new Error("Você já possui um pedido deste medicamento em andamento."),{status:409});
    return tx.pharmacyCitizenRequest.create({data:{patientRecordId:patient.id,medicationId:d.medicationId,pharmacyLocationId:location.id,program:d.program,requestedQuantity:d.quantity,prescriptionReference:d.prescriptionReference||null,notes:d.notes||null}});
   },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
   await log(req.user.id,"PHARMACY_CITIZEN_REQUEST_CREATED","PharmacyCitizenRequest",item.id);
-  res.status(201).json({request:item,message:"Pedido enviado. A equipe farmacêutica ainda precisa conferir a documentação e confirmar a disponibilidade; nenhum medicamento foi reservado."});
+  res.status(201).json({request:item,availability:available>=d.quantity?"AVAILABLE_FOR_REQUEST":"WAITING_STOCK",message:available>=d.quantity?"Pedido enviado. A equipe farmacêutica ainda precisa conferir a documentação e confirmar a reserva; nenhum medicamento foi reservado.":"Pedido registrado como pendente por falta de estoque disponível. A farmácia poderá analisá-lo quando houver reposição; nenhuma reserva ou entrega foi registrada."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||e.message||"Não foi possível enviar o pedido."})}
 });
 app.patch("/api/patient/pharmacy-requests/:requestId/cancel",auth(),roles("PATIENT"),async(req,res)=>{
