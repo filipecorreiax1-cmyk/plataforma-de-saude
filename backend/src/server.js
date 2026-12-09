@@ -857,8 +857,8 @@ app.patch("/api/admin/pharmacy/locations/:locationId/habilitation",auth(),roles(
   res.json({location:updated,message:d.status==="ACTIVE"?"Habilitação registrada. A farmácia está operacional, sujeita às permissões e regras específicas.":d.status==="SUSPENDED"?"Habilitação suspensa. O acesso operacional ao estabelecimento foi bloqueado.":"Situação de habilitação atualizada; o estabelecimento permanece indisponível para operação."});
  }catch(e){logError(e,req);res.status(e.code==="P2025"?404:400).json({error:e.code==="P2025"?"Farmácia não encontrada.":validationMessage(e)||"Não foi possível atualizar a habilitação."})}
 });
-// Estoque por lote: primeira etapa permite somente recebimento conferido e consulta administrativa.
-// Transferências: estoque de origem só baixa no despacho; destino só recebe saldo na conferência.
+// Estoque por lote, inventário e transferências: cada operação valida permissão vigente no estabelecimento.
+// A origem só baixa no despacho; o destino só recebe saldo após conferência física.
 app.get("/api/admin/pharmacy/transfers",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   if(req.user.role==="PHARMACIST"&&(!req.user.twoFactorOn||!req.user.twoFactorSecret))return res.status(403).json({error:"Ative a autenticação em duas etapas para consultar transferências."});
@@ -974,7 +974,7 @@ app.post("/api/admin/pharmacy/transfers/:transferId/receive",auth(),roles("ADMIN
   res.json({...result,message:"Recebimento conferido. O estoque do destino foi creditado somente após a confirmação."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível confirmar o recebimento."})}
 });
-// Bloqueios e perdas de estoque por lote. Nesta fase, somente ADMIN executa estas operações.
+// Bloqueios e perdas de estoque por lote, com autorização local e justificativa obrigatória.
 app.patch("/api/admin/pharmacy/locations/:locationId/stock/batches/:batchId/status",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   if(!await requirePharmacyPermission(req,res,req.params.locationId,["STOCK_ADJUST_REQUEST"]))return;
@@ -1058,7 +1058,7 @@ app.post("/api/admin/pharmacy/inventory/:sessionId/submit",auth(),roles("ADMIN",
    return tx.inventorySession.update({where:{id:current.id},data:{status:"PENDING_APPROVAL",submittedAt:new Date()}});
   });
   await log(req.user.id,"PHARMACY_INVENTORY_SUBMITTED","InventorySession",session.id);
-  res.json({session,message:"Inventário enviado para aprovação por outro administrador."});
+  res.json({session,message:"Inventário enviado para aprovação por outra pessoa autorizada."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível enviar o inventário."})}
 });
 app.post("/api/admin/pharmacy/inventory/:sessionId/review",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
