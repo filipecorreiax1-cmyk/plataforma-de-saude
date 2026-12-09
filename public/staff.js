@@ -414,7 +414,7 @@ async function mountPharmacyOperations(prefix,adminMode){
  async function loadAll(){
   const locationId=$p("location").value;if(!locationId)return;
   $p("message").textContent="Atualizando estoque e operações...";
-  try{await Promise.all([loadStock(),loadMedications(),can("INVENTORY_COUNT")||can("STOCK_ADJUST_APPROVE")?loadInventory():Promise.resolve(),can("STOCK_TRANSFER_REQUEST")||can("STOCK_TRANSFER_APPROVE")||can("STOCK_TRANSFER_RECEIVE")?loadTransfers():Promise.resolve()]);
+  try{const canReadStock=["REPORT_VIEW","STOCK_RECEIVE","INVENTORY_COUNT","STOCK_ADJUST_REQUEST","STOCK_ADJUST_APPROVE","STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_TRANSFER_RECEIVE"].some(can);await Promise.all([canReadStock?loadStock():Promise.resolve(),loadMedications(),can("INVENTORY_COUNT")||can("STOCK_ADJUST_APPROVE")?loadInventory():Promise.resolve(),can("STOCK_TRANSFER_REQUEST")||can("STOCK_TRANSFER_APPROVE")||can("STOCK_TRANSFER_RECEIVE")?loadTransfers():Promise.resolve()]);if(!canReadStock)$p("batches").innerHTML='<p class="muted">Seu perfil não possui permissão de consulta ao estoque deste estabelecimento.</p>';
    $p("receipt").closest("section").hidden=!can("STOCK_RECEIVE");$p("inventory-start").closest("section").hidden=!(can("INVENTORY_COUNT")||can("STOCK_ADJUST_APPROVE"));$p("inventory-start").hidden=!can("INVENTORY_COUNT");$p("transfer-form").hidden=!can("STOCK_TRANSFER_REQUEST");$p("destination").disabled=!can("STOCK_TRANSFER_REQUEST");
    $p("message").textContent="Dados atualizados. O saldo exibido é físico e não representa disponibilidade para dispensação."}
   catch(e){$p("message").textContent=e.message}
