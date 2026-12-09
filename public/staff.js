@@ -376,9 +376,11 @@ async function mountPharmacyOperations(prefix,adminMode){
  }
  async function loadMedications(){
   const locationId=$p("location").value;if(!locationId)return;
-  const d=await api(adminMode?"/api/admin/pharmacy/medications":"/api/pharmacy/locations/"+locationId+"/medications");
-  state.medications=(d.medications||[]).filter(x=>x.active!==false);
-  $p("medication").innerHTML='<option value="">Selecione o medicamento</option>'+state.medications.map(x=>'<option value="'+x.id+'">'+esc(x.name)+' · '+esc(x.concentration||"")+' · '+esc(x.unitOfMeasure||"")+'</option>').join("");
+  try{
+   const d=await api("/api/admin/pharmacy/locations/"+locationId+"/medications");
+   state.medications=(d.medications||[]).filter(x=>x.active!==false);
+   $p("medication").innerHTML='<option value="">Selecione o medicamento</option>'+state.medications.map(x=>'<option value="'+x.id+'">'+esc(x.name)+' · '+esc(x.concentration||"")+' · '+esc(x.unitOfMeasure||"")+'</option>').join("");
+  }catch(e){state.medications=[];$p("medication").innerHTML='<option value="">Sem permissão de recebimento de estoque</option>'}
  }
  async function loadStock(){
   const locationId=$p("location").value;if(!locationId)return;
