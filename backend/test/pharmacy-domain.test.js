@@ -1,6 +1,6 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable}=require("../src/pharmacy-domain");
+const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation}=require("../src/pharmacy-domain");
 
 test("saldo disponível desconta reservas sem alterar saldo físico",()=>{
  assert.equal(calculateAvailableQuantity(20,7,"AVAILABLE",new Date("2027-01-01"),new Date("2026-12-01")),13);
@@ -29,4 +29,19 @@ test("cidadão só pode cancelar pedido ainda não analisado ou aguardando docum
  assert.equal(isCitizenRequestCancellable("WAITING_DOCUMENTS"),true);
  assert.equal(isCitizenRequestCancellable("IN_REVIEW"),false);
  assert.equal(isCitizenRequestCancellable("APPROVED"),false);
+});
+
+test("fila farmacêutica só permite transições de análise previstas",()=>{
+ assert.equal(isCitizenRequestTransitionAllowed("REQUESTED","IN_REVIEW"),true);
+ assert.equal(isCitizenRequestTransitionAllowed("IN_REVIEW","WAITING_DOCUMENTS"),true);
+ assert.equal(isCitizenRequestTransitionAllowed("WAITING_DOCUMENTS","IN_REVIEW"),true);
+ assert.equal(isCitizenRequestTransitionAllowed("APPROVED","REJECTED"),false);
+ assert.equal(isCitizenRequestTransitionAllowed("CANCELLED","IN_REVIEW"),false);
+});
+test("pedido só vira reserva se estiver em análise e os dados coincidirem",()=>{
+ const request={status:"IN_REVIEW",pharmacyLocationId:"loc",patientRecordId:"patient",medicationId:"med",program:"MUNICIPAL_BASIC",requestedQuantity:10};
+ assert.equal(citizenRequestMatchesReservation(request,{pharmacyLocationId:"loc",patientRecordId:"patient",medicationId:"med",program:"MUNICIPAL_BASIC",quantity:8}),true);
+ assert.equal(citizenRequestMatchesReservation(request,{pharmacyLocationId:"loc",patientRecordId:"patient",medicationId:"other",program:"MUNICIPAL_BASIC",quantity:8}),false);
+ assert.equal(citizenRequestMatchesReservation({...request,status:"WAITING_DOCUMENTS"},{pharmacyLocationId:"loc",patientRecordId:"patient",medicationId:"med",program:"MUNICIPAL_BASIC",quantity:8}),false);
+ assert.equal(citizenRequestMatchesReservation(request,{pharmacyLocationId:"loc",patientRecordId:"patient",medicationId:"med",program:"MUNICIPAL_BASIC",quantity:11}),false);
 });
