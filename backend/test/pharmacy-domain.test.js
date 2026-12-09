@@ -45,3 +45,13 @@ test("pedido só vira reserva se estiver em análise e os dados coincidirem",()=
  assert.equal(citizenRequestMatchesReservation({...request,status:"WAITING_DOCUMENTS"},{pharmacyLocationId:"loc",patientRecordId:"patient",medicationId:"med",program:"MUNICIPAL_BASIC",quantity:8}),false);
  assert.equal(citizenRequestMatchesReservation(request,{pharmacyLocationId:"loc",patientRecordId:"patient",medicationId:"med",program:"MUNICIPAL_BASIC",quantity:11}),false);
 });
+
+test("saldo disponível desconta reservas e quantidade segregada em quarentena",()=>{
+ const now=new Date("2026-12-01");
+ assert.equal(calculateAvailableQuantity(20,5,"AVAILABLE",new Date("2027-01-01"),now,6),9);
+ assert.equal(calculateAvailableQuantity(10,5,"AVAILABLE",new Date("2027-01-01"),now,8),0);
+});
+test("quarentena não torna lote bloqueado disponível",()=>{
+ const now=new Date("2026-12-01");
+ assert.equal(calculateAvailableQuantity(20,0,"QUARANTINE",new Date("2027-01-01"),now,5),0);
+});
