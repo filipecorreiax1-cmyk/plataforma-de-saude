@@ -1,6 +1,6 @@
 require("dotenv").config();
 const path=require("node:path"),express=require("express"),helmet=require("helmet"),cookieParser=require("cookie-parser"),rateLimit=require("express-rate-limit"),bcrypt=require("bcryptjs"),jwt=require("jsonwebtoken"),speakeasy=require("speakeasy"),{PrismaClient}=require("@prisma/client"),{z}=require("zod");
-const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable}=require("./pharmacy-domain");
+const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation}=require("./pharmacy-domain");
 const app=express(),prisma=new PrismaClient(),PORT=process.env.PORT||3000,SECRET=process.env.JWT_SECRET;
 if (!SECRET || SECRET.length < 32) {
   throw new Error("Configure JWT_SECRET com ao menos 32 caracteres.");
@@ -1181,8 +1181,7 @@ app.patch("/api/admin/pharmacy/citizen-requests/:requestId/review",auth(),roles(
   const current=await prisma.pharmacyCitizenRequest.findUnique({where:{id:req.params.requestId},select:{id:true,pharmacyLocationId:true,status:true}});
   if(!current)return res.status(404).json({error:"Pedido não encontrado."});
   if(!await requirePharmacyPermission(req,res,current.pharmacyLocationId,["TECHNICAL_REVIEW"]))return;
-  const allowed={REQUESTED:["IN_REVIEW","WAITING_DOCUMENTS","REJECTED"],IN_REVIEW:["WAITING_DOCUMENTS","REJECTED"],WAITING_DOCUMENTS:["IN_REVIEW","REJECTED"]};
-  if(!allowed[current.status]?.includes(d.status))return res.status(409).json({error:"Esta mudança de situação não é permitida a partir do estado atual do pedido."});
+  if(!isCitizenRequestTransitionAllowed(current.status,d.status))return res.status(409).json({error:"Esta mudança de situação não é permitida a partir do estado atual do pedido."});
   const updated=await prisma.pharmacyCitizenRequest.updateMany({where:{id:current.id,status:current.status},data:{status:d.status,reviewNotes:d.reviewNotes,reviewedById:req.user.id,reviewedAt:new Date()}});
   if(updated.count!==1)return res.status(409).json({error:"O pedido foi atualizado por outro profissional. Atualize a fila."});
   await log(req.user.id,"PHARMACY_CITIZEN_REQUEST_REVIEWED","PharmacyCitizenRequest",current.id);
@@ -1211,7 +1210,7 @@ app.post("/api/admin/pharmacy/locations/:locationId/reservations",auth(),roles("
   const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
   const reservation=await prisma.$transaction(async tx=>{
    const citizenRequest=d.citizenRequestId?await tx.pharmacyCitizenRequest.findUnique({where:{id:d.citizenRequestId}}):null;
-   if(d.citizenRequestId&&(!citizenRequest||citizenRequest.status!=="IN_REVIEW"||citizenRequest.pharmacyLocationId!==req.params.locationId||citizenRequest.patientRecordId!==d.patientRecordId||citizenRequest.medicationId===null||citizenRequest.program!==d.program||d.quantity>citizenRequest.requestedQuantity))throw Object.assign(new Error("O pedido do cidadão não está em análise ou os dados da reserva não correspondem à solicitação."),{status:409});
+   if(d.citizenRequestId&&!citizenRequestMatchesReservation(citizenRequest,{pharmacyLocationId:req.params.locationId,patientRecordId:d.patientRecordId,medicationId:citizenRequest?.medicationId,program:d.program,quantity:d.quantity}))throw Object.assign(new Error("O pedido do cidadão não está em análise ou os dados da reserva não correspondem à solicitação."),{status:409});
    const [location,batch,patient]=await Promise.all([
     tx.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,municipality:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}}),
     tx.medicationBatch.findFirst({where:{id:d.batchId,pharmacyLocationId:req.params.locationId},include:{medication:{select:{id:true,name:true,active:true,requiresPrescription:true,classification:true,controlledCategory:true}}}}),
