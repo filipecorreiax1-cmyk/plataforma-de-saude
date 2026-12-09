@@ -134,6 +134,7 @@ enum StockTransferStatus {
   RECEIVED
   REJECTED
   CANCELLED
+  INCIDENT
 }
 
 enum AppointmentStatus {
@@ -263,6 +264,7 @@ model User {
   stockTransfersApproved StockTransfer[] @relation("StockTransferApprovedBy")
   stockTransfersDispatched StockTransfer[] @relation("StockTransferDispatchedBy")
   stockTransfersReceived StockTransfer[] @relation("StockTransferReceivedBy")
+  stockTransferIncidentsReported StockTransferIncident[] @relation("TransferIncidentReporter")
   pharmacyRulesConfigured PharmacyMedicationRule[]
   pharmacyPermissions PharmacyStaffPermission[] @relation("PharmacyPermissionUser")
   pharmacyPermissionsGranted PharmacyStaffPermission[] @relation("PharmacyPermissionGrantedBy")
@@ -1049,6 +1051,7 @@ model StockTransfer {
   dispatchedBy          User?               @relation("StockTransferDispatchedBy", fields: [dispatchedById], references: [id], onDelete: Restrict)
   receivedBy            User?               @relation("StockTransferReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
   items                 StockTransferItem[]
+  incident              StockTransferIncident?
   @@index([sourceLocationId, status, requestedAt])
   @@index([destinationLocationId, status, requestedAt])
 }
@@ -1065,4 +1068,20 @@ model StockTransferItem {
   @@unique([transferId, sourceBatchId])
   @@index([sourceBatchId])
   @@index([receivedBatchId])
+}
+
+
+/// Ocorrência de recebimento divergente. Não credita estoque nem altera o livro-razão.
+model StockTransferIncident {
+  id                String        @id @default(uuid())
+  transferId        String        @unique
+  reportedById      String
+  documentReference String        @db.VarChar(160)
+  incidentType      String        @db.VarChar(40)
+  details           String        @db.VarChar(1000)
+  reportedItems     Json
+  createdAt         DateTime      @default(now())
+  transfer          StockTransfer @relation(fields: [transferId], references: [id], onDelete: Restrict)
+  reportedBy        User          @relation("TransferIncidentReporter", fields: [reportedById], references: [id], onDelete: Restrict)
+  @@index([reportedById, createdAt])
 }
