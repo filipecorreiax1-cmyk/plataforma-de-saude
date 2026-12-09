@@ -21,7 +21,7 @@ CREATE TABLE "MedicationBatch" (
   "updatedAt" TIMESTAMP(3) NOT NULL,
   CONSTRAINT "MedicationBatch_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "MedicationBatch_quantityReceived_check" CHECK ("quantityReceived" > 0),
-  CONSTRAINT "MedicationBatch_quantityOnHand_check" CHECK ("quantityOnHand" >= 0 AND "quantityOnHand" <= "quantityReceived"),
+  CONSTRAINT "MedicationBatch_quantityOnHand_check" CHECK ("quantityOnHand" >= 0),
   CONSTRAINT "MedicationBatch_manufacturedAt_check" CHECK ("manufacturedAt" IS NULL OR "manufacturedAt" <= "expiresAt")
 );
 CREATE UNIQUE INDEX "MedicationBatch_medicationId_pharmacyLocationId_manufacturer_batchNumber_key"
