@@ -100,6 +100,15 @@ enum StockMovementType {
   RESERVATION_RELEASE
 }
 
+enum InventorySessionStatus {
+  OPEN
+  COUNTING
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
 enum AppointmentStatus {
   SCHEDULED
   CANCELLED
@@ -220,6 +229,9 @@ model User {
   pharmacyLocationsCreated PharmacyLocation[] @relation("PharmacyLocationCreatedBy")
   medicationBatchesReceived MedicationBatch[] @relation("MedicationBatchReceivedBy")
   stockMovements StockMovement[] @relation("StockMovementActor")
+  inventorySessionsCreated InventorySession[] @relation("InventoryCreatedBy")
+  inventoryCounts InventoryCount[] @relation("InventoryCountedBy")
+  inventorySessionsReviewed InventorySession[] @relation("InventoryReviewedBy")
   pharmacyRulesConfigured PharmacyMedicationRule[]
   pharmacyPermissions PharmacyStaffPermission[] @relation("PharmacyPermissionUser")
   pharmacyPermissionsGranted PharmacyStaffPermission[] @relation("PharmacyPermissionGrantedBy")
@@ -718,6 +730,7 @@ model PharmacyLocation {
   medicationRules PharmacyMedicationRule[]
   medicationBatches MedicationBatch[]
   stockMovements StockMovement[]
+  inventorySessions InventorySession[]
   @@index([healthUnitId, active])
   @@index([municipality, type, habilitationStatus])
 }
@@ -816,6 +829,7 @@ model MedicationBatch {
   pharmacyLocation        PharmacyLocation      @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
   receivedBy              User                  @relation("MedicationBatchReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
   movements               StockMovement[]
+  inventoryCounts         InventoryCount[]
   @@unique([medicationId, pharmacyLocationId, manufacturer, batchNumber])
   @@index([pharmacyLocationId, status, expiresAt])
   @@index([medicationId, pharmacyLocationId, expiresAt])
@@ -844,4 +858,41 @@ model StockMovement {
   @@index([pharmacyLocationId, createdAt])
   @@index([batchId, createdAt])
   @@index([movementType, createdAt])
+}
+
+
+/// Contagem física segregada; fechamento depende de aprovação por outro usuário.
+model InventorySession {
+  id                String                @id @default(uuid())
+  pharmacyLocationId String
+  status            InventorySessionStatus @default(OPEN)
+  note              String?               @db.VarChar(500)
+  createdById       String
+  reviewedById      String?
+  createdAt         DateTime              @default(now())
+  submittedAt       DateTime?
+  reviewedAt        DateTime?
+  reviewNote        String?               @db.VarChar(500)
+  pharmacyLocation PharmacyLocation      @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
+  createdBy         User                  @relation("InventoryCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  reviewedBy        User?                 @relation("InventoryReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
+  counts            InventoryCount[]
+  @@index([pharmacyLocationId, status, createdAt])
+}
+
+model InventoryCount {
+  id              String   @id @default(uuid())
+  sessionId       String
+  batchId         String
+  expectedQuantity Int
+  countedQuantity Int?
+  discrepancyReason String? @db.VarChar(500)
+  countedById     String?
+  countedAt       DateTime?
+  createdAt       DateTime @default(now())
+  session         InventorySession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  batch           MedicationBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  countedBy       User? @relation("InventoryCountedBy", fields: [countedById], references: [id], onDelete: Restrict)
+  @@unique([sessionId, batchId])
+  @@index([batchId])
 }
