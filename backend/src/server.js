@@ -846,6 +846,116 @@ app.patch("/api/admin/pharmacy/locations/:locationId/habilitation",auth(),roles(
  }catch(e){logError(e,req);res.status(e.code==="P2025"?404:400).json({error:e.code==="P2025"?"Farmácia não encontrada.":validationMessage(e)||"Não foi possível atualizar a habilitação."})}
 });
 // Estoque por lote: primeira etapa permite somente recebimento conferido e consulta administrativa.
+// Bloqueios e perdas de estoque por lote. Nesta fase, somente ADMIN executa estas operações.
+app.patch("/api/admin/pharmacy/locations/:locationId/stock/batches/:batchId/status",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({status:z.enum(["AVAILABLE","QUARANTINE","BLOCKED","RECALLED"]),reason:z.string().trim().min(5).max(500)}).parse(req.body);
+  const result=await prisma.$transaction(async tx=>{
+   const batch=await tx.medicationBatch.findFirst({where:{id:req.params.batchId,pharmacyLocationId:req.params.locationId},select:{id:true,status:true,expiresAt:true,quantityOnHand:true}});
+   if(!batch)throw Object.assign(new Error("Lote não encontrado nesta farmácia."),{status:404});
+   const today=new Date();today.setUTCHours(0,0,0,0);
+   if(d.status==="AVAILABLE"&&(batch.expiresAt<=today||batch.status==="EXPIRED"||batch.status==="RECALLED"))throw Object.assign(new Error("Lote vencido ou recolhido não pode voltar ao estoque disponível."),{status:409});
+   const updated=await tx.medicationBatch.update({where:{id:batch.id},data:{status:d.status}});
+   return {before:batch,after:updated};
+  });
+  await log(req.user.id,"PHARMACY_BATCH_STATUS_CHANGED","MedicationBatch",result.after.id);
+  res.json({batch:result.after,message:"Situação do lote atualizada. O histórico da alteração foi registrado."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível alterar a situação do lote."})}
+});
+app.post("/api/admin/pharmacy/locations/:locationId/stock/batches/:batchId/losses",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({quantity:z.number().int().positive().max(1000000),reason:z.string().trim().min(5).max(500),documentReference:z.string().trim().max(160).optional()}).parse(req.body);
+  const result=await prisma.$transaction(async tx=>{
+   const batch=await tx.medicationBatch.findFirst({where:{id:req.params.batchId,pharmacyLocationId:req.params.locationId},select:{id:true,status:true,expiresAt:true,quantityOnHand:true}});
+   if(!batch)throw Object.assign(new Error("Lote não encontrado nesta farmácia."),{status:404});
+   if(d.quantity>batch.quantityOnHand)throw Object.assign(new Error("A quantidade da perda supera o saldo físico do lote."),{status:409});
+   const changed=await tx.medicationBatch.updateMany({where:{id:batch.id,quantityOnHand:{gte:d.quantity}},data:{quantityOnHand:{decrement:d.quantity}}});
+   if(changed.count!==1)throw Object.assign(new Error("O saldo mudou durante a operação. Atualize a tela e tente novamente."),{status:409});
+   const movement=await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:req.params.locationId,movementType:"LOSS",quantity:d.quantity,documentReference:d.documentReference,reason:d.reason,actorId:req.user.id}});
+   const after=await tx.medicationBatch.findUnique({where:{id:batch.id}});
+   if(after.quantityOnHand===0&&after.status==="AVAILABLE")await tx.medicationBatch.update({where:{id:batch.id},data:{status:"DEPLETED"}});
+   return {batch:after,movement};
+  },{maxWait:10000,timeout:15000});
+  await log(req.user.id,"PHARMACY_STOCK_LOSS_RECORDED","StockMovement",result.movement.id);
+  res.status(201).json({batch:result.batch,movement:result.movement,message:"Perda registrada e saldo atualizado com trilha de auditoria."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível registrar a perda."})}
+});
+
+// Inventário físico: captura fotografia de saldo, exige contagem e aprovação por pessoa diferente.
+app.post("/api/admin/pharmacy/locations/:locationId/inventory",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({note:z.string().trim().max(500).optional()}).parse(req.body);
+  const session=await prisma.$transaction(async tx=>{
+   const location=await tx.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true}});
+   if(!location)throw Object.assign(new Error("Farmácia não encontrada."),{status:404});
+   const open=await tx.inventorySession.findFirst({where:{pharmacyLocationId:location.id,status:{in:["OPEN","COUNTING","PENDING_APPROVAL"]}},select:{id:true}});
+   if(open)throw Object.assign(new Error("Já existe um inventário aberto ou aguardando aprovação nesta farmácia."),{status:409});
+   const batches=await tx.medicationBatch.findMany({where:{pharmacyLocationId:location.id,status:{notIn:["EXPIRED","DEPLETED"]}},select:{id:true,quantityOnHand:true}});
+   return tx.inventorySession.create({data:{pharmacyLocationId:location.id,note:d.note,createdById:req.user.id,counts:{create:batches.map(b=>({batchId:b.id,expectedQuantity:b.quantityOnHand}))}},include:{counts:true}});
+  });
+  await log(req.user.id,"PHARMACY_INVENTORY_STARTED","InventorySession",session.id);
+  res.status(201).json({session,message:"Inventário iniciado com fotografia do saldo de cada lote."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível iniciar o inventário."})}
+});
+app.patch("/api/admin/pharmacy/inventory/:sessionId/counts/:countId",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({countedQuantity:z.number().int().nonnegative().max(1000000),discrepancyReason:z.string().trim().max(500).optional()}).parse(req.body);
+  const result=await prisma.$transaction(async tx=>{
+   const count=await tx.inventoryCount.findFirst({where:{id:req.params.countId,sessionId:req.params.sessionId},include:{session:true}});
+   if(!count)throw Object.assign(new Error("Contagem não encontrada."),{status:404});
+   if(!["OPEN","COUNTING"].includes(count.session.status))throw Object.assign(new Error("Este inventário não está aberto para contagem."),{status:409});
+   if(d.countedQuantity!==count.expectedQuantity&&!d.discrepancyReason)throw Object.assign(new Error("Informe o motivo da divergência encontrada."),{status:400});
+   await tx.inventorySession.update({where:{id:count.sessionId},data:{status:"COUNTING"}});
+   return tx.inventoryCount.update({where:{id:count.id},data:{countedQuantity:d.countedQuantity,discrepancyReason:d.discrepancyReason||null,countedById:req.user.id,countedAt:new Date()}});
+  });
+  res.json({count:result,message:"Contagem registrada."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível registrar a contagem."})}
+});
+app.post("/api/admin/pharmacy/inventory/:sessionId/submit",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const session=await prisma.$transaction(async tx=>{
+   const current=await tx.inventorySession.findUnique({where:{id:req.params.sessionId},include:{counts:true}});
+   if(!current)throw Object.assign(new Error("Inventário não encontrado."),{status:404});
+   if(!["OPEN","COUNTING"].includes(current.status))throw Object.assign(new Error("Inventário não pode ser enviado neste estado."),{status:409});
+   if(current.counts.some(x=>x.countedQuantity===null))throw Object.assign(new Error("Conclua a contagem de todos os lotes antes de enviar."),{status:400});
+   return tx.inventorySession.update({where:{id:current.id},data:{status:"PENDING_APPROVAL",submittedAt:new Date()}});
+  });
+  await log(req.user.id,"PHARMACY_INVENTORY_SUBMITTED","InventorySession",session.id);
+  res.json({session,message:"Inventário enviado para aprovação por outro administrador."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível enviar o inventário."})}
+});
+app.post("/api/admin/pharmacy/inventory/:sessionId/review",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({decision:z.enum(["APPROVE","REJECT"]),reviewNote:z.string().trim().min(5).max(500)}).parse(req.body);
+  const result=await prisma.$transaction(async tx=>{
+   const session=await tx.inventorySession.findUnique({where:{id:req.params.sessionId},include:{counts:{include:{batch:true}}}});
+   if(!session)throw Object.assign(new Error("Inventário não encontrado."),{status:404});
+   if(session.status!=="PENDING_APPROVAL")throw Object.assign(new Error("Inventário não está aguardando aprovação."),{status:409});
+   if(session.createdById===req.user.id||session.counts.some(c=>c.countedById===req.user.id))throw Object.assign(new Error("Quem iniciou ou realizou a contagem não pode aprovar o próprio inventário."),{status:403});
+   if(d.decision==="REJECT"){
+    const rejected=await tx.inventorySession.update({where:{id:session.id},data:{status:"REJECTED",reviewedById:req.user.id,reviewedAt:new Date(),reviewNote:d.reviewNote}});
+    return {session:rejected,adjustments:0};
+   }
+   let adjustments=0;
+   for(const count of session.counts){
+    if(count.countedQuantity===null)throw Object.assign(new Error("Há lotes sem contagem."),{status:409});
+    const batch=await tx.medicationBatch.findUnique({where:{id:count.batchId}});
+    if(!batch||batch.pharmacyLocationId!==session.pharmacyLocationId)throw Object.assign(new Error("Um lote não pertence mais a esta farmácia."),{status:409});
+    const delta=count.countedQuantity-batch.quantityOnHand;
+    if(delta!==0){
+     await tx.medicationBatch.update({where:{id:batch.id},data:{quantityOnHand:count.countedQuantity,status:count.countedQuantity===0&&batch.status==="AVAILABLE"?"DEPLETED":batch.status==="DEPLETED"&&count.countedQuantity>0?"AVAILABLE":batch.status}});
+     await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:session.pharmacyLocationId,movementType:"ADJUSTMENT",quantity:Math.abs(delta),reason:"Ajuste aprovado em inventário: "+d.reviewNote,referenceType:"INVENTORY",referenceId:session.id,actorId:req.user.id,approvedById:req.user.id}});
+     adjustments++;
+    }
+   }
+   const approved=await tx.inventorySession.update({where:{id:session.id},data:{status:"APPROVED",reviewedById:req.user.id,reviewedAt:new Date(),reviewNote:d.reviewNote}});
+   return {session:approved,adjustments};
+  },{maxWait:10000,timeout:30000});
+  await log(req.user.id,"PHARMACY_INVENTORY_"+d.decision,"InventorySession",result.session.id);
+  res.json({...result,message:d.decision==="APPROVE"?"Inventário aprovado; divergências foram registradas como movimentos de ajuste.":"Inventário rejeitado; nenhum saldo foi alterado."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível revisar o inventário."})}
+});
+
 app.get("/api/admin/pharmacy/locations/:locationId/stock",auth(),roles("ADMIN"),async(req,res)=>{
  try{
   const location=await prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,name:true,active:true,habilitationStatus:true}});
