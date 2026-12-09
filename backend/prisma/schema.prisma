@@ -99,6 +99,12 @@ enum StockMovementType {
   DISPENSE
   RESERVATION_HOLD
   RESERVATION_RELEASE
+  QUARANTINE_IN
+  QUARANTINE_RELEASE
+  TRANSFER_RETURN_PENDING
+  TRANSFER_RETURN_OUT
+  TRANSFER_RETURN_IN
+  TRANSFER_LOSS
 }
 
 enum MedicationReservationStatus {
@@ -876,6 +882,7 @@ model MedicationBatch {
   sourceDocumentReference String?               @db.VarChar(160)
   quantityReceived        Int
   quantityOnHand          Int
+  quantityQuarantined     Int                   @default(0)
   status                  MedicationBatchStatus @default(AVAILABLE)
   receivedById            String
   createdAt               DateTime              @default(now())
