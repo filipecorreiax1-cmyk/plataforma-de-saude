@@ -449,3 +449,25 @@ As rotas de estoque, inventário e transferências passam a validar a permissão
 - A remoção do vínculo à unidade revoga as permissões locais associadas, preservando os registros históricos.
 
 A enumeração de permissões é extensível e a migração de STOCK_TRANSFER_RECEIVE é aditiva. O painel administrativo já permite conceder, consultar e revogar permissões por estabelecimento. Ainda faltam a interface operacional de estoque para farmacêuticos, a configuração formal de RT e testes de integração em ambiente isolado com usuários fictícios. A implementação não deve ser considerada pronta para produção até que essas etapas e a revisão de segurança estejam concluídas.
+
+## 16. Interface operacional inicial
+
+A interface de estoque foi adicionada ao painel administrativo e à área do farmacêutico:
+- seleção do estabelecimento autorizado;
+- resumo de saldo disponível no estoque físico, saldo bloqueado e lotes vencidos;
+- consulta de lotes por medicamento, fabricante, número, validade e situação;
+- recebimento de lote com medicamento habilitado para o estabelecimento, fabricante, lote, fabricação, validade, quantidade e documento;
+- bloqueio, quarentena e recolhimento com justificativa;
+- registro de perdas com quantidade e motivo;
+- abertura de inventário, contagem por lote, envio para aprovação e revisão segregada;
+- solicitação, aprovação, despacho e conferência de transferências;
+- conferência de quantidade por item no recebimento. Divergências não creditam saldo e precisam de apuração separada.
+
+A interface respeita as permissões locais e esconde/desabilita operações sem autorização; o backend continua sendo a autoridade final e valida cada operação. O painel deixa explícito que saldo físico não significa disponibilidade para dispensação.
+
+Limitações conhecidas desta etapa:
+- a interface de transferência suporta uma linha de lote por solicitação; o backend aceita múltiplos itens, mas a composição múltipla será ampliada;
+- a ocorrência de divergência durante transporte ainda depende de fluxo formal próprio; a conferência rejeita a operação sem crédito parcial;
+- o histórico de movimentos ainda não tem tela detalhada própria;
+- não há testes de integração com banco isolado nem validação visual manual em navegador;
+- a etapa de reservas e dispensação ainda não foi iniciada.
