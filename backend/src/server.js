@@ -575,9 +575,14 @@ app.patch("/api/admin/staff/:id/status",auth(),roles("ADMIN"),async(req,res)=>{
   const staff=await prisma.user.findUnique({where:{id:req.params.id}});
   if(!staff||!["DOCTOR","NURSE","RECEPTIONIST","PHARMACIST","COORDINATOR"].includes(staff.role))return res.status(404).json({error:"Profissional não encontrado."});
   if(staff.id===req.user.id)return res.status(400).json({error:"Não é permitido desativar a própria conta por esta função."});
+  if(!active&&staff.role==="PHARMACIST"){
+   const responsibility=await prisma.pharmacyTechnicalResponsibility.findFirst({where:{professionalUserId:staff.id,status:"ACTIVE"},select:{id:true}});
+   if(responsibility)return res.status(409).json({error:"Este farmacêutico possui designação de responsável técnico ativa. Encerre ou substitua formalmente a designação antes de desativar a conta."});
+  }
   await prisma.$transaction(async tx=>{
    await tx.user.update({where:{id:staff.id},data:{active}});
    if(!active&&staff.role==="DOCTOR")await tx.scheduleSlot.updateMany({where:{doctorId:staff.id,isOpen:true,startsAt:{gt:new Date()}},data:{isOpen:false}});
+   if(!active&&staff.role==="PHARMACIST")await tx.pharmacyStaffPermission.updateMany({where:{userId:staff.id,revokedAt:null},data:{revokedAt:new Date()}});
   });
   await log(req.user.id,active?"STAFF_REACTIVATED":"STAFF_DEACTIVATED","User",staff.id);
   res.json({message:active?"Profissional reativado. Revise e publique novos horários quando estiver pronto.":"Profissional desativado. Novos agendamentos foram bloqueados; consultas existentes e histórico foram preservados."});
