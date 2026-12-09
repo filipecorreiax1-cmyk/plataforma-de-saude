@@ -710,6 +710,14 @@ app.put("/api/admin/pharmacy/medications/:medicationId/rules/:locationId/:progra
  }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível salvar a regra do medicamento."})}
 });
 
+app.get("/api/admin/pharmacy/locations/:locationId/permissions",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const location=await prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,name:true}});
+  if(!location)return res.status(404).json({error:"Farmácia não encontrada."});
+  const permissions=await prisma.pharmacyStaffPermission.findMany({where:{pharmacyLocationId:location.id},include:{user:{select:{id:true,name:true,role:true,active:true,twoFactorOn:true}}},orderBy:[{createdAt:"desc"}],take:300});
+  res.json({location,permissions});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar as permissões desta farmácia."})}
+});
 app.post("/api/admin/pharmacy/locations/:locationId/permissions",auth(),roles("ADMIN"),async(req,res)=>{
  try{
   const d=z.object({userId:z.string().uuid(),permission:z.enum(["COUNTER_INTAKE","DOCUMENT_VIEW","TECHNICAL_REVIEW","DISPENSE","STOCK_RECEIVE","STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_ADJUST_REQUEST","STOCK_ADJUST_APPROVE","INVENTORY_COUNT","REPORT_VIEW","MANAGE_CATALOG","MANAGE_LOCAL_RULES"]),validUntil:z.string().datetime().optional(),reason:z.string().trim().min(5).max(500)}).parse(req.body);
