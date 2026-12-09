@@ -241,7 +241,7 @@ app.get("/api/admin/period-schedules",auth(),roles("ADMIN"),async(req,res)=>{
 app.patch("/api/admin/period-schedules/:id",auth(),roles("ADMIN"),async(req,res)=>{
  try{
   const {active}=z.object({active:z.boolean()}).parse(req.body);
-  const item=await prisma.$transaction(async tx=>{
+  const {item,available}=await prisma.$transaction(async tx=>{
    const current=await tx.doctorPeriodSchedule.findUnique({where:{id:req.params.id}});
    if(!current)throw Object.assign(new Error("Período não encontrado."),{status:404});
    await tx.$queryRaw`SELECT "id" FROM "HealthUnit" WHERE "id"=${current.healthUnitId} FOR UPDATE`;
@@ -1747,7 +1747,8 @@ app.post("/api/patient/pharmacy-requests",auth(),roles("PATIENT"),async(req,res)
    
    const active=await tx.pharmacyCitizenRequest.findFirst({where:{patientRecordId:patient.id,medicationId:d.medicationId,status:{in:["REQUESTED","IN_REVIEW","WAITING_DOCUMENTS","APPROVED"]}},select:{id:true}});
    if(active)throw Object.assign(new Error("Você já possui um pedido deste medicamento em andamento."),{status:409});
-   return tx.pharmacyCitizenRequest.create({data:{patientRecordId:patient.id,medicationId:d.medicationId,pharmacyLocationId:location.id,program:d.program,requestedQuantity:d.quantity,prescriptionReference:d.prescriptionReference||null,notes:d.notes||null}});
+   const request=await tx.pharmacyCitizenRequest.create({data:{patientRecordId:patient.id,medicationId:d.medicationId,pharmacyLocationId:location.id,program:d.program,requestedQuantity:d.quantity,prescriptionReference:d.prescriptionReference||null,notes:d.notes||null}});
+   return {item:request,available};
   },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
   await log(req.user.id,"PHARMACY_CITIZEN_REQUEST_CREATED","PharmacyCitizenRequest",item.id);
   res.status(201).json({request:item,availability:available>=d.quantity?"AVAILABLE_FOR_REQUEST":"WAITING_STOCK",message:available>=d.quantity?"Pedido enviado. A equipe farmacêutica ainda precisa conferir a documentação e confirmar a reserva; nenhum medicamento foi reservado.":"Pedido registrado como pendente por falta de estoque disponível. A farmácia poderá analisá-lo quando houver reposição; nenhuma reserva ou entrega foi registrada."});
