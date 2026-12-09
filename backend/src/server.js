@@ -869,7 +869,7 @@ app.get("/api/admin/pharmacy/transfers",auth(),roles("ADMIN","PHARMACIST"),async
   if(req.query.locationId)where.AND=[{OR:[{sourceLocationId:req.query.locationId},{destinationLocationId:req.query.locationId}]}];
   if(req.query.status)where.status=req.query.status;
   const found=await prisma.stockTransfer.findMany({where,include:{sourceLocation:{select:{id:true,code:true,name:true}},destinationLocation:{select:{id:true,code:true,name:true}},items:{include:{sourceBatch:{include:{medication:{select:{name:true,activeIngredient:true,concentration:true,unitOfMeasure:true}}}},receivedBatch:true}}},orderBy:{requestedAt:"desc"},take:100});
-  const transfers=req.user.role==="ADMIN"?found:(await Promise.all(found.map(async t=>({transfer:t,source:await hasPharmacyPermission(req.user,t.sourceLocationId,["STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE"]),destination:await hasPharmacyPermission(req.user,t.destinationLocationId,["STOCK_TRANSFER_RECEIVE"])})))).filter(x=>x.source||x.destination).map(x=>x.transfer);
+  const transfers=req.user.role==="ADMIN"?found:(await Promise.all(found.map(async t=>({transfer:t,source:await hasPharmacyPermission(req.user,t.sourceLocationId,["STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE"],req.authClaims?.mfa===true),destination:await hasPharmacyPermission(req.user,t.destinationLocationId,["STOCK_TRANSFER_RECEIVE"],req.authClaims?.mfa===true)})))).filter(x=>x.source||x.destination).map(x=>x.transfer);
   res.json({transfers});
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar as transferências."})}
 });
