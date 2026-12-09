@@ -141,7 +141,7 @@ async function openCitizenRequest(){
 }
 
 let pharmacyCitizenCatalog=[];
-const pharmacyRequestStatusLabels={REQUESTED:"Recebido",IN_REVIEW:"Em análise",WAITING_DOCUMENTS:"Aguardando documentos",APPROVED:"Aprovado e reservado",REJECTED:"Não aprovado",CANCELLED:"Cancelado",FULFILLED:"Concluído"};
+const pharmacyRequestStatusLabels={REQUESTED:"Recebido — aguardando análise",IN_REVIEW:"Em análise",WAITING_DOCUMENTS:"Aguardando documentos",APPROVED:"Aprovado e reservado",REJECTED:"Não aprovado",CANCELLED:"Cancelado",FULFILLED:"Concluído"};
 async function loadPharmacyCitizenRequests(){
  const list=$("#pharmacy-citizen-requests");if(!list||currentUser?.role!=="PATIENT")return;
  list.innerHTML='<p class="muted">Carregando seus pedidos...</p>';
@@ -156,7 +156,7 @@ async function openPharmacyRequest(){
  $("#pharmacy-citizen-error").textContent="";
  try{
   const {catalog}=await api("/api/pharmacy/catalog");pharmacyCitizenCatalog=catalog||[];
-  select.innerHTML=pharmacyCitizenCatalog.length?'<option value="">Selecione o medicamento e a farmácia</option>'+pharmacyCitizenCatalog.map((item,index)=>'<option value="'+index+'">'+escapeHtml(item.medication.name+' · '+item.medication.concentration+' — '+item.pharmacyLocation.name+' ('+item.program+')')+'</option>').join(""):'<option value="">Nenhum medicamento disponível para solicitação</option>';
+  select.innerHTML=pharmacyCitizenCatalog.length?'<option value="">Selecione o medicamento e a farmácia</option>'+pharmacyCitizenCatalog.map((item,index)=>'<option value="'+index+'">'+escapeHtml(item.medication.name+' · '+item.medication.concentration+' — '+item.pharmacyLocation.name+' ('+item.program+')'+(item.availability==="WAITING_STOCK"?" — sem estoque; pedido ficará pendente":""))+'</option>').join(""):'<option value="">Nenhum medicamento disponível para solicitação</option>';
   await loadPharmacyCitizenRequests();openDialog("#pharmacy-request-dialog");
  }catch(error){select.innerHTML='<option value="">Não foi possível carregar o catálogo</option>';toast(error.message);}
 }
