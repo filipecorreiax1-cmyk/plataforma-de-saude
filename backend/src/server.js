@@ -887,7 +887,8 @@ app.post("/api/admin/pharmacy/transfers",auth(),roles("ADMIN","PHARMACIST"),asyn
    if(batches.length!==ids.length)throw Object.assign(new Error("Um ou mais lotes não pertencem à farmácia de origem."),{status:400});
    for(const item of d.items){
     const batch=batches.find(x=>x.id===item.sourceBatchId);
-    if(batch.status!=="AVAILABLE"||batch.expiresAt<=now||!batch.medication.active||batch.quantityOnHand<item.quantity)throw Object.assign(new Error("Há lote indisponível, vencido, inativo ou com saldo insuficiente."),{status:409});
+    const reserved=await tx.medicationReservation.aggregate({where:{batchId:batch.id,status:"ACTIVE",expiresAt:{gt:now}},_sum:{quantity:true}});const available=batch.quantityOnHand-(reserved._sum.quantity||0);
+    if(batch.status!=="AVAILABLE"||batch.expiresAt<=now||!batch.medication.active||available<item.quantity)throw Object.assign(new Error("Há lote indisponível, vencido, inativo ou com saldo disponível insuficiente após as reservas."),{status:409});
     const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:batch.medicationId,pharmacyLocationId:d.destinationLocationId,enabled:true,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},select:{id:true}});
     if(!rule)throw Object.assign(new Error("O destino não possui regra vigente para um dos medicamentos."),{status:409});
    }
@@ -929,6 +930,8 @@ app.post("/api/admin/pharmacy/transfers/:transferId/dispatch",auth(),roles("ADMI
     const batch=await tx.medicationBatch.findUnique({where:{id:item.sourceBatchId}});
     const now=new Date();
     if(!batch||batch.pharmacyLocationId!==t.sourceLocationId||batch.status!=="AVAILABLE"||batch.expiresAt<=now)throw Object.assign(new Error("Um lote não está mais apto para despacho."),{status:409});
+    const reserved=await tx.medicationReservation.aggregate({where:{batchId:batch.id,status:"ACTIVE",expiresAt:{gt:now}},_sum:{quantity:true}});const available=batch.quantityOnHand-(reserved._sum.quantity||0);
+    if(available<item.quantity)throw Object.assign(new Error("O lote possui reservas ativas e não há saldo livre suficiente para o despacho."),{status:409});
     const changed=await tx.medicationBatch.updateMany({where:{id:batch.id,quantityOnHand:{gte:item.quantity},status:"AVAILABLE",expiresAt:{gt:now}},data:{quantityOnHand:{decrement:item.quantity}}});
     if(changed.count!==1)throw Object.assign(new Error("Saldo insuficiente ou alterado durante o despacho. Atualize e tente novamente."),{status:409});
     await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:t.sourceLocationId,movementType:"TRANSFER_OUT",quantity:item.quantity,sourceLocationId:t.sourceLocationId,destinationLocationId:t.destinationLocationId,referenceType:"TRANSFER",referenceId:t.id,documentReference:d.documentReference,reason:"Despacho de transferência",actorId:req.user.id}});
@@ -985,6 +988,7 @@ app.patch("/api/admin/pharmacy/locations/:locationId/stock/batches/:batchId/stat
    if(!batch)throw Object.assign(new Error("Lote não encontrado nesta farmácia."),{status:404});
    const today=new Date();today.setUTCHours(0,0,0,0);
    if(d.status==="AVAILABLE"&&(batch.expiresAt<=today||batch.status==="EXPIRED"||batch.status==="RECALLED"))throw Object.assign(new Error("Lote vencido ou recolhido não pode voltar ao estoque disponível."),{status:409});
+   if(d.status!=="AVAILABLE"){const reserved=await tx.medicationReservation.aggregate({where:{batchId:batch.id,status:"ACTIVE",expiresAt:{gt:new Date()}},_sum:{quantity:true}});if((reserved._sum.quantity||0)>0)throw Object.assign(new Error("Não é possível bloquear o lote enquanto houver reservas ativas. Libere ou finalize as reservas primeiro."),{status:409});}
    const updated=await tx.medicationBatch.update({where:{id:batch.id},data:{status:d.status}});
    return {before:batch,after:updated};
   });
@@ -999,7 +1003,8 @@ app.post("/api/admin/pharmacy/locations/:locationId/stock/batches/:batchId/losse
   const result=await prisma.$transaction(async tx=>{
    const batch=await tx.medicationBatch.findFirst({where:{id:req.params.batchId,pharmacyLocationId:req.params.locationId},select:{id:true,status:true,expiresAt:true,quantityOnHand:true}});
    if(!batch)throw Object.assign(new Error("Lote não encontrado nesta farmácia."),{status:404});
-   if(d.quantity>batch.quantityOnHand)throw Object.assign(new Error("A quantidade da perda supera o saldo físico do lote."),{status:409});
+   const reserved=await tx.medicationReservation.aggregate({where:{batchId:batch.id,status:"ACTIVE",expiresAt:{gt:new Date()}},_sum:{quantity:true}});const available=batch.quantityOnHand-(reserved._sum.quantity||0);
+   if(d.quantity>available)throw Object.assign(new Error("A perda supera o saldo disponível. Há quantidades comprometidas em reservas ativas."),{status:409});
    const changed=await tx.medicationBatch.updateMany({where:{id:batch.id,quantityOnHand:{gte:d.quantity}},data:{quantityOnHand:{decrement:d.quantity}}});
    if(changed.count!==1)throw Object.assign(new Error("O saldo mudou durante a operação. Atualize a tela e tente novamente."),{status:409});
    const movement=await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:req.params.locationId,movementType:"LOSS",quantity:d.quantity,documentReference:d.documentReference,reason:d.reason,actorId:req.user.id}});
@@ -1082,6 +1087,7 @@ app.post("/api/admin/pharmacy/inventory/:sessionId/review",auth(),roles("ADMIN",
     if(count.countedQuantity===null)throw Object.assign(new Error("Há lotes sem contagem."),{status:409});
     const batch=await tx.medicationBatch.findUnique({where:{id:count.batchId}});
     if(!batch||batch.pharmacyLocationId!==session.pharmacyLocationId)throw Object.assign(new Error("Um lote não pertence mais a esta farmácia."),{status:409});
+    const reserved=await tx.medicationReservation.aggregate({where:{batchId:batch.id,status:"ACTIVE",expiresAt:{gt:new Date()}},_sum:{quantity:true}});if(count.countedQuantity<(reserved._sum.quantity||0))throw Object.assign(new Error("A contagem física do lote é menor que a quantidade comprometida em reservas ativas. Libere ou revise as reservas antes de aprovar."),{status:409});
     const delta=count.countedQuantity-batch.quantityOnHand;
     if(delta!==0){
      await tx.medicationBatch.update({where:{id:batch.id},data:{quantityOnHand:count.countedQuantity,status:count.countedQuantity===0&&batch.status==="AVAILABLE"?"DEPLETED":batch.status==="DEPLETED"&&count.countedQuantity>0?"AVAILABLE":batch.status}});
