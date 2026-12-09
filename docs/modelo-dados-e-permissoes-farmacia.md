@@ -511,3 +511,22 @@ Continuam pendentes antes de integração: teste isolado de ponta a ponta com co
 - O comprovante formal de dispensação e assinatura/recibo do cidadão ainda precisam ser desenvolvidos.
 - Não foram realizados testes de integração com banco isolado nem validação visual manual em navegador.
 - Nenhuma migração foi aplicada ao banco oficial e nenhum dado oficial foi alterado.
+
+## 19. Solicitação de medicamentos pelo cidadão
+
+- O cidadão autenticado consulta o catálogo das farmácias municipais habilitadas do próprio município.
+- O catálogo mostra somente combinações medicamento/programa/local com regra vigente e saldo disponível positivo; não expõe lote, quantidade física ou quantidade reservada.
+- A disponibilidade é uma fotografia no momento da consulta. O backend revalida habilitação, regra, validade dos lotes e saldo no envio do pedido.
+- O pedido é vinculado ao mesmo `PatientRecord` municipal, medicamento, programa e farmácia escolhida.
+- Um pedido em aberto para o mesmo medicamento impede duplicidade pelo mesmo cadastro.
+- Estados previstos: recebido, em análise, aguardando documentos, aprovado para próxima etapa, não aprovado, cancelado e concluído.
+- O pedido do cidadão **não cria reserva**, não bloqueia saldo e não garante dispensação. A reserva só pode ocorrer depois da análise da equipe farmacêutica e da conferência documental.
+- O cidadão pode cancelar enquanto o pedido ainda estiver recebido ou aguardando documentos. Depois que a análise começa, a alteração depende da equipe.
+- O portal apresenta os pedidos e suas atualizações, sem expor dados de lote ou estoque interno.
+- Receita e demais documentos ainda não são anexados nesta etapa: o armazenamento privado precisa ser configurado antes de receber arquivos de saúde.
+
+### Pendências do fluxo cidadão/equipe
+- Construir a fila operacional para farmacêuticos analisarem os pedidos, solicitarem documentos, aprovarem/rejeitarem e, quando aplicável, criarem a reserva.
+- Integrar a fila de pedidos com a tela operacional de reservas/dispensação.
+- Configurar armazenamento privado e controles de acesso para documentos.
+- Teste integrado isolado e revisão de permissões antes de qualquer integração oficial.
