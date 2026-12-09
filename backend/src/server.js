@@ -1146,7 +1146,7 @@ app.get("/api/pharmacy/locations/:locationId/patient-lookup",auth(),roles("ADMIN
   const raw=String(req.query.q||"").trim();
   const scope={OR:[{municipality:location.municipality},{referenceHealthUnit:{is:{municipality:location.municipality}}}]};
   let patients=[];
-  if(/^\d+$/.test(raw)){
+  if(/^[\d.\\/\\-\\s]+$/.test(raw)&&raw.replace(/\D/g,"").length>0){
    const digits=raw.replace(/\D/g,"");
    const identity=patientIdentityInput.parse({cpf:digits.length===11?digits:undefined,susCard:digits.length===15?digits:undefined});
    const where=identity.cpf?{cpfLookupHash:hashPatientIdentifier("CPF",identity.cpf)}:{susLookupHash:hashPatientIdentifier("SUS",identity.susCard)};
@@ -1243,9 +1243,9 @@ app.post("/api/admin/pharmacy/reservations/:reservationId/dispense",auth(),roles
   if(!await requirePharmacyPermission(req,res,current.pharmacyLocationId,["DISPENSE"]))return;
   const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
   const dispensation=await prisma.$transaction(async tx=>{
-   const reservation=await tx.medicationReservation.findUnique({where:{id:req.params.reservationId},include:{batch:{include:{medication:{select:{name:true,requiresPrescription:true}}}}}});
+   const reservation=await tx.medicationReservation.findUnique({where:{id:req.params.reservationId},include:{batch:{include:{medication:{select:{name:true,requiresPrescription:true,active:true}}}}}});
    if(!reservation||reservation.status!=="ACTIVE"||reservation.expiresAt<=now)throw Object.assign(new Error("Reserva inexistente, encerrada ou expirada. Atualize a fila de reservas."),{status:409});
-   if(reservation.batch.status!=="AVAILABLE"||reservation.batch.expiresAt<=today)throw Object.assign(new Error("O lote está bloqueado ou vencido e não pode ser dispensado."),{status:409});
+   if(reservation.batch.status!=="AVAILABLE"||reservation.batch.expiresAt<=today||!reservation.batch.medication.active)throw Object.assign(new Error("O lote está bloqueado, vencido ou o medicamento foi inativado e não pode ser dispensado."),{status:409});
    const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:reservation.batch.medicationId,pharmacyLocationId:reservation.pharmacyLocationId,program:reservation.program,enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:now}}]},{OR:[{validUntil:null},{validUntil:{gt:now}}]}]},select:{requiredDocuments:true}});
    if(!rule)throw Object.assign(new Error("A regra de atendimento foi suspensa ou expirou; a dispensação foi bloqueada."),{status:409});
    const missingDocuments=missingRequiredDocuments(rule.requiredDocuments,reservation.confirmedDocuments);
