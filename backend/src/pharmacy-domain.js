@@ -1,0 +1,16 @@
+function calculateAvailableQuantity(quantityOnHand,reservedQuantity,status,expiresAt,now=new Date()){
+ const physical=Number.isInteger(quantityOnHand)?quantityOnHand:0;
+ const reserved=Number.isInteger(reservedQuantity)?reservedQuantity:0;
+ const expiry=expiresAt instanceof Date?expiresAt:new Date(expiresAt);
+ if(status!=="AVAILABLE"||!Number.isFinite(expiry.getTime())||expiry<=now)return 0;
+ return Math.max(0,physical-Math.max(0,reserved));
+}
+function reservationExpiresAt(now,hours){
+ if(!Number.isInteger(hours)||hours<1||hours>168)throw new RangeError("Prazo de reserva deve estar entre 1 e 168 horas.");
+ return new Date(now.getTime()+hours*60*60*1000);
+}
+function missingRequiredDocuments(required=[],confirmed=[]){
+ const accepted=new Set(confirmed);
+ return required.filter(item=>!accepted.has(item));
+}
+module.exports={calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments};
