@@ -692,6 +692,7 @@ model PharmacyLocation {
   createdBy           User                     @relation("PharmacyLocationCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   staffPermissions    PharmacyStaffPermission[]
   technicalResponsibilities PharmacyTechnicalResponsibility[]
+  medicationRules PharmacyMedicationRule[]
   @@index([healthUnitId, active])
   @@index([municipality, type, habilitationStatus])
 }
