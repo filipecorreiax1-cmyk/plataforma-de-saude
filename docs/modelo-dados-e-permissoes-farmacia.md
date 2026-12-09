@@ -344,3 +344,30 @@ Rotas:
 A regra significa somente que o local está configurado para atender aquele medicamento/programa. **Não representa estoque, saldo disponível, reserva, autorização clínica individual nem promessa de retirada.** O cidadão ainda não deve receber indicação de disponibilidade. Estoque por lote, validade, reservas, transferências e dispensação permanecem fora desta etapa.
 
 A imagem ilustrativa do medicamento também permanece pendente de integração com storage privado. Nenhum arquivo ou base64 é gravado nesta fase.
+
+## 12. Estoque inicial por lote e recebimento
+
+A primeira camada de estoque foi adicionada à branch:
+- MedicationBatch identifica medicamento + local + fabricante + número do lote;
+- guarda fabricação, validade, documento de origem, quantidade recebida, saldo físico e situação;
+- restrições no banco impedem quantidade inicial não positiva, saldo negativo ou saldo maior que o total recebido;
+- StockMovement registra cada entrada/saída como evento append-only; UPDATE e DELETE são bloqueados por trigger no PostgreSQL;
+- recebimento só ocorre para medicamento ativo, regra vigente e local habilitado/vigente;
+- lote vencido não pode ser recebido;
+- recebimentos adicionais do mesmo lote e mesma validade são somados ao saldo e geram novo movimento;
+- um lote bloqueado, recolhido, em quarentena ou vencido não aceita novo recebimento;
+- consulta apresenta saldo por lote e resumo de unidades disponíveis fisicamente, bloqueadas e lotes vencidos.
+
+Rotas administrativas iniciais:
+- GET /api/admin/pharmacy/locations/:locationId/stock
+- POST /api/admin/pharmacy/locations/:locationId/stock/receipts
+
+Limites importantes:
+- nesta etapa, somente ADMIN consegue registrar e consultar recebimentos; o acesso de farmacêuticos/estoquistas será conectado depois às permissões granulares por local, com 2FA e segregação de funções;
+- ainda não existem rotas para perdas, bloqueio/desbloqueio, inventário, ajustes ou transferências;
+- o saldo físico não é saldo dispensável: não há reserva, validação de prescrição individual nem confirmação de entrega;
+- não há baixa por dispensação nesta etapa;
+- a tela de estoque ainda será construída;
+- a migração ainda não foi aplicada a nenhum banco real.
+
+A próxima etapa deverá adicionar bloqueios/quarentena/recolhimento e inventário com divergência auditada, antes de liberar transferências ou dispensação.
