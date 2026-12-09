@@ -101,6 +101,13 @@ enum StockMovementType {
   RESERVATION_RELEASE
 }
 
+enum MedicationReservationStatus {
+  ACTIVE
+  RELEASED
+  EXPIRED
+  DISPENSED
+}
+
 enum InventorySessionStatus {
   OPEN
   COUNTING
@@ -252,6 +259,9 @@ model User {
   pharmacyTechnicalResponsibilities PharmacyTechnicalResponsibility[] @relation("PharmacyRTProfessional")
   pharmacyTechnicalAppointmentsMade PharmacyTechnicalResponsibility[] @relation("PharmacyRTAppointedBy")
   pharmacyTechnicalAppointmentsEnded PharmacyTechnicalResponsibility[] @relation("PharmacyRTEndedBy")
+  medicationReservationsCreated MedicationReservation[] @relation("MedicationReservationCreatedBy")
+  medicationReservationsReleased MedicationReservation[] @relation("MedicationReservationReleasedBy")
+  dispensationsMade Dispensation[] @relation("DispensationActor")
 }
 
 model Appointment {
@@ -552,6 +562,8 @@ model PatientRecord {
   referenceHealthUnit HealthUnit? @relation("PatientReferenceHealthUnit", fields: [referenceHealthUnitId], references: [id], onDelete: Restrict)
   addressConfirmedBy User? @relation("AddressConfirmationActor", fields: [addressConfirmedById], references: [id], onDelete: SetNull)
   encounters InPersonEncounter[]
+  medicationReservations MedicationReservation[]
+  dispensations Dispensation[]
   reviews PatientReview[]
   addressChanges PatientAddressChange[]
   @@index([name])
@@ -743,6 +755,8 @@ model PharmacyLocation {
   technicalResponsibilities PharmacyTechnicalResponsibility[]
   medicationRules PharmacyMedicationRule[]
   medicationBatches MedicationBatch[]
+  medicationReservations MedicationReservation[]
+  dispensations Dispensation[]
   stockMovements StockMovement[]
   inventorySessions InventorySession[] 
   transfersOut StockTransfer[] @relation("StockTransferSource")
@@ -812,6 +826,7 @@ model PharmacyMedicationRule {
   validUntil             DateTime?
   requiredDocuments      String[]        @default([])
   notes                  String?         @db.VarChar(1000)
+  reservationHours       Int             @default(48)
   configuredById         String
   createdAt              DateTime        @default(now())
   updatedAt              DateTime        @updatedAt
@@ -845,12 +860,66 @@ model MedicationBatch {
   pharmacyLocation        PharmacyLocation      @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
   receivedBy              User                  @relation("MedicationBatchReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
   movements               StockMovement[]
+  reservations             MedicationReservation[]
+  dispensations            Dispensation[]
   inventoryCounts         InventoryCount[]
   transferItems           StockTransferItem[] @relation("TransferSourceBatch")
   receivedTransferItems   StockTransferItem[] @relation("TransferReceivedBatch")
   @@unique([medicationId, pharmacyLocationId, manufacturer, batchNumber])
   @@index([pharmacyLocationId, status, expiresAt])
   @@index([medicationId, pharmacyLocationId, expiresAt])
+}
+
+/// Reserva de quantidade por lote. Não altera o saldo físico; reduz apenas o saldo disponível.
+model MedicationReservation {
+  id                    String                     @id @default(uuid())
+  pharmacyLocationId    String
+  patientRecordId       String
+  batchId               String
+  quantity              Int
+  status                MedicationReservationStatus @default(ACTIVE)
+  prescriptionReference String?                    @db.VarChar(160)
+  program               PharmacyProgram            @default(MUNICIPAL_BASIC)
+  notes                 String?                    @db.VarChar(500)
+  createdById           String
+  releasedById          String?
+  releaseReason         String?                    @db.VarChar(500)
+  expiresAt             DateTime
+  createdAt             DateTime                   @default(now())
+  updatedAt             DateTime                   @updatedAt
+  releasedAt            DateTime?
+  dispensedAt           DateTime?
+  pharmacyLocation      PharmacyLocation           @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
+  patientRecord         PatientRecord              @relation(fields: [patientRecordId], references: [id], onDelete: Restrict)
+  batch                 MedicationBatch            @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  createdBy             User                       @relation("MedicationReservationCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  releasedBy            User?                      @relation("MedicationReservationReleasedBy", fields: [releasedById], references: [id], onDelete: Restrict)
+  dispensation          Dispensation?
+  @@index([pharmacyLocationId, status, expiresAt])
+  @@index([patientRecordId, status, createdAt])
+  @@index([batchId, status, expiresAt])
+}
+
+/// Registro definitivo de entrega; só é criado quando o medicamento é fisicamente entregue.
+model Dispensation {
+  id                String                @id @default(uuid())
+  reservationId     String                @unique
+  pharmacyLocationId String
+  patientRecordId   String
+  batchId           String
+  quantity          Int
+  documentReference String?               @db.VarChar(160)
+  deliveredAt       DateTime              @default(now())
+  dispensedById     String
+  notes             String?               @db.VarChar(500)
+  reservation       MedicationReservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  pharmacyLocation  PharmacyLocation      @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
+  patientRecord     PatientRecord         @relation(fields: [patientRecordId], references: [id], onDelete: Restrict)
+  batch             MedicationBatch       @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  dispensedBy       User                  @relation("DispensationActor", fields: [dispensedById], references: [id], onDelete: Restrict)
+  @@index([pharmacyLocationId, deliveredAt])
+  @@index([patientRecordId, deliveredAt])
+  @@index([batchId, deliveredAt])
 }
 
 /// Livro-razão imutável: movimentos positivos; sentido define entrada ou saída.
