@@ -868,7 +868,7 @@ app.get("/api/admin/pharmacy/transfers",auth(),roles("ADMIN","PHARMACIST"),async
   if(req.user.role==="PHARMACIST")where.OR=[{sourceLocation:{staffPermissions:{some:{userId:req.user.id,permission:{in:["STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE"]},revokedAt:null,validFrom:{lte:new Date()},OR:[{validUntil:null},{validUntil:{gt:new Date()}}]}}}},{destinationLocation:{staffPermissions:{some:{userId:req.user.id,permission:"STOCK_TRANSFER_RECEIVE",revokedAt:null,validFrom:{lte:new Date()},OR:[{validUntil:null},{validUntil:{gt:new Date()}}]}}}}];
   if(req.query.locationId)where.AND=[{OR:[{sourceLocationId:req.query.locationId},{destinationLocationId:req.query.locationId}]}];
   if(req.query.status)where.status=req.query.status;
-  const found=await prisma.stockTransfer.findMany({where,include:{sourceLocation:{select:{id:true,code:true,name:true}},destinationLocation:{select:{id:true,code:true,name:true}},items:{include:{sourceBatch:{include:{medication:{select:{name:true,activeIngredient:true,concentration:true,unitOfMeasure:true}}}},receivedBatch:true}}},orderBy:{requestedAt:"desc"},take:100});
+  const found=await prisma.stockTransfer.findMany({where,include:{sourceLocation:{select:{id:true,code:true,name:true}},destinationLocation:{select:{id:true,code:true,name:true}},items:{include:{sourceBatch:{include:{medication:{select:{name:true,activeIngredient:true,concentration:true,unitOfMeasure:true}}}},receivedBatch:true}},incident:true},orderBy:{requestedAt:"desc"},take:100});
   const transfers=req.user.role==="ADMIN"?found:(await Promise.all(found.map(async t=>({transfer:t,source:await hasPharmacyPermission(req.user,t.sourceLocationId,["STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE"],req.authClaims?.mfa===true),destination:await hasPharmacyPermission(req.user,t.destinationLocationId,["STOCK_TRANSFER_RECEIVE"],req.authClaims?.mfa===true)})))).filter(x=>x.source||x.destination).map(x=>x.transfer);
   res.json({transfers});
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar as transferências."})}
@@ -991,6 +991,24 @@ app.post("/api/admin/pharmacy/transfers/:transferId/incident",auth(),roles("ADMI
   await log(req.user.id,"PHARMACY_TRANSFER_INCIDENT_REPORTED","StockTransferIncident",result.incident.id);
   res.status(201).json({...result,message:"Ocorrência registrada. Nenhuma quantidade foi creditada no estoque de destino; a transferência ficará bloqueada até análise e resolução autorizada."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível registrar a ocorrência."})}
+});
+app.post("/api/admin/pharmacy/transfers/:transferId/incident/review",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({note:z.string().trim().min(10).max(500)}).parse(req.body);
+  const pre=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{destinationLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.destinationLocationId,["STOCK_TRANSFER_RECEIVE"]))return;
+  const result=await prisma.$transaction(async tx=>{
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{incident:true}});
+   if(!t||t.status!=="INCIDENT"||!t.incident)throw Object.assign(new Error("Não há ocorrência aberta para análise nesta transferência."),{status:409});
+   if(t.incident.reportedById===req.user.id)throw Object.assign(new Error("Quem registrou a ocorrência não pode realizar a revisão."),{status:403});
+   if(t.incident.status!=="OPEN")throw Object.assign(new Error("Esta ocorrência já foi encaminhada para análise ou resolvida."),{status:409});
+   const incident=await tx.stockTransferIncident.update({where:{id:t.incident.id},data:{status:"UNDER_REVIEW",reviewedById:req.user.id,reviewedAt:new Date(),reviewNote:d.note}});
+   return incident;
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:15000});
+  await log(req.user.id,"PHARMACY_TRANSFER_INCIDENT_REVIEW_STARTED","StockTransferIncident",result.id);
+  res.json({incident:result,message:"Análise iniciada e registrada. O estoque permanece bloqueado e nenhuma quantidade foi creditada."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível iniciar a análise da ocorrência."})}
 });
 app.post("/api/admin/pharmacy/transfers/:transferId/receive",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
