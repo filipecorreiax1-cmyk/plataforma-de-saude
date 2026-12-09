@@ -411,11 +411,53 @@ $("#medication-catalog-form")?.addEventListener("submit",async e=>{
  try{const d=await api("/api/admin/pharmacy/medications",{method:"POST",body:JSON.stringify(body)});message.textContent=d.message;e.target.reset();$("#med-controlled-wrap").hidden=true;$("#med-prescription").checked=true;await loadMedicationCatalog()}catch(x){message.textContent=x.message}
 });
 
+
+const pharmacyPermissionLabels={COUNTER_INTAKE:"Recepção administrativa",DOCUMENT_VIEW:"Visualizar documentos",TECHNICAL_REVIEW:"Avaliação técnica",DISPENSE:"Dispensação",STOCK_RECEIVE:"Receber estoque",STOCK_TRANSFER_REQUEST:"Solicitar transferência",STOCK_TRANSFER_APPROVE:"Aprovar/despachar transferência",STOCK_TRANSFER_RECEIVE:"Conferir recebimento",STOCK_ADJUST_REQUEST:"Solicitar bloqueio/perda/ajuste",STOCK_ADJUST_APPROVE:"Aprovar ajustes",INVENTORY_COUNT:"Contagem de inventário",REPORT_VIEW:"Consultar saldos e relatórios",MANAGE_CATALOG:"Gerenciar catálogo",MANAGE_LOCAL_RULES:"Gerenciar regras locais"};
+async function loadPharmacyPermissions(){
+ const locationId=$("#pharmacy-permission-location")?.value,list=$("#pharmacy-permission-list");
+ if(!list)return;
+ if(!locationId){list.innerHTML='<p class="muted">Selecione uma farmácia para consultar.</p>';return}
+ list.innerHTML='<p class="muted">Carregando permissões...</p>';
+ try{
+  const d=await api("/api/admin/pharmacy/locations/"+locationId+"/permissions"),now=Date.now();
+  list.innerHTML=d.permissions.length?d.permissions.map(p=>{
+   const expired=p.validUntil&&new Date(p.validUntil).getTime()<=now,revoked=Boolean(p.revokedAt),active=p.user.active&&!expired&&!revoked&&new Date(p.validFrom).getTime()<=now;
+   const status=revoked?"Revogada":expired?"Expirada":active?"Vigente":"Não vigente";
+   return '<article class="appointment-row staff-person-card"><div class="staff-person-info"><b>'+esc(p.user.name)+'</b><p>'+esc(p.user.role)+' · 2FA: '+(p.user.twoFactorOn?"Ativo":"Pendente")+'</p><p>'+esc(pharmacyPermissionLabels[p.permission]||p.permission)+' · <span class="staff-status-tag '+(active?"is-active":"is-inactive")+'">'+status+'</span></p><p class="muted">Motivo: '+esc(p.reason)+' · Concedida em '+new Date(p.createdAt).toLocaleDateString("pt-BR")+(p.validUntil?' · Validade: '+new Date(p.validUntil).toLocaleDateString("pt-BR"):" · Sem data final")+'</p></div><div class="staff-person-actions">'+(!revoked?'<button class="button button-outline" type="button" data-pharmacy-permission-revoke="'+p.id+'">Revogar</button>':'')+'</div></article>';
+  }).join(""):'<p class="muted">Nenhuma permissão cadastrada para esta farmácia.</p>';
+ }catch(e){list.innerHTML='<p class="form-error">'+esc(e.message)+'</p>'}
+}
+function updatePharmacyPermissionUsers(){
+ const role=$("#pharmacy-permission-type")?.value,select=$("#pharmacy-permission-user");if(!select)return;
+ const basic=["COUNTER_INTAKE","DOCUMENT_VIEW"].includes(role);
+ const people=(adminStaff||[]).filter(x=>x.active&&(basic?["RECEPTIONIST","PHARMACIST"].includes(x.role):x.role==="PHARMACIST"));
+ select.innerHTML='<option value="">Selecione um profissional</option>'+people.map(x=>'<option value="'+x.id+'">'+esc(x.name)+' · '+esc(x.role)+' · 2FA: '+(x.twoFactorOn?"ativo":"pendente")+'</option>').join("");
+}
+$("#pharmacy-permission-location")?.addEventListener("change",loadPharmacyPermissions);
+$("#pharmacy-permission-type")?.addEventListener("change",updatePharmacyPermissionUsers);
+$("#pharmacy-permission-form")?.addEventListener("submit",async e=>{
+ e.preventDefault();const message=$("#pharmacy-permission-message");message.textContent="";
+ const locationId=$("#pharmacy-permission-location").value,userId=$("#pharmacy-permission-user").value,validUntil=$("#pharmacy-permission-until").value,reason=$("#pharmacy-permission-reason").value.trim();
+ try{
+  if(!locationId||!userId)throw Error("Selecione a farmácia e o profissional.");
+  const permission=$("#pharmacy-permission-type").value;
+  const d=await api("/api/admin/pharmacy/locations/"+locationId+"/permissions",{method:"POST",body:JSON.stringify({userId,permission,validUntil:validUntil?new Date(validUntil+"T23:59:59-03:00").toISOString():undefined,reason})});
+  message.textContent=d.message;e.target.reset();updatePharmacyPermissionUsers();await loadPharmacyPermissions();
+ }catch(x){message.textContent=x.message}
+});
+$("#pharmacy-permission-list")?.addEventListener("click",async e=>{
+ const button=e.target.closest("[data-pharmacy-permission-revoke]");if(!button)return;
+ if(!confirm("Revogar esta permissão? O histórico será preservado."))return;
+ try{const d=await api("/api/admin/pharmacy/permissions/"+button.dataset.pharmacyPermissionRevoke,{method:"DELETE"});toast(d.message);await loadPharmacyPermissions()}catch(x){toast(x.message,"error")}
+});
+
 async function loadPharmacyLocations(){
  const list=$("#pharmacy-location-list");if(!list)return;
  list.innerHTML='<p class="muted">Carregando estabelecimentos...</p>';
  try{
   const d=await api("/api/admin/pharmacy/locations"),locations=d.locations||[];
+  const permissionSelect=$("#pharmacy-permission-location");if(permissionSelect){const selected=permissionSelect.value;permissionSelect.innerHTML='<option value="">Selecione uma farmácia</option>'+locations.map(p=>'<option value="'+p.id+'">'+esc(p.name)+' · '+esc(p.code)+'</option>').join("");if(locations.some(p=>p.id===selected))permissionSelect.value=selected;else if(locations.length)permissionSelect.value=locations[0].id;}
+  if(!adminStaff?.length)await loadStaff();updatePharmacyPermissionUsers();await loadPharmacyPermissions();
   list.innerHTML=locations.length?locations.map(p=>{
    const statusLabel=({PENDING:"Pendente",ACTIVE:"Habilitada",SUSPENDED:"Suspensa",EXPIRED:"Vencida"})[p.habilitationStatus]||p.habilitationStatus;
    const statusClass=p.habilitationStatus==="ACTIVE"?"is-active":"is-inactive";
