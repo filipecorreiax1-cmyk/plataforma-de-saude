@@ -879,3 +879,58 @@
     grid-column: 1;
   }
 }
+
+
+/* Doctor workspace: improve the existing appointment list without adding clinical features. */
+.staff-portal .doctor-dashboard {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.staff-portal .doctor-dashboard > h2 {
+  margin: 0;
+  color: #183b4e;
+  font-size: clamp(22px, 2vw, 27px);
+  letter-spacing: -.02em;
+}
+.staff-portal .doctor-dashboard > .muted {
+  margin: 0;
+  max-width: 70ch;
+  color: #607782;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.staff-portal .doctor-dashboard #doctor-appointments {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+  min-width: 0;
+}
+.staff-portal .doctor-dashboard #doctor-appointments > .appointment-row {
+  min-width: 0;
+  margin: 0;
+  padding: 18px;
+  background: #fff;
+  border: 1px solid #dce8e8;
+  border-radius: 14px;
+  box-shadow: 0 5px 18px rgba(24,59,78,.035);
+}
+.staff-portal .doctor-dashboard #doctor-appointments > .appointment-row b {
+  display: block;
+  margin-bottom: 8px;
+  color: #183b4e;
+  font-size: 15px;
+}
+.staff-portal .doctor-dashboard #doctor-appointments > .appointment-row p {
+  margin: 5px 0 0;
+  color: #607782;
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .staff-portal .doctor-dashboard #doctor-appointments {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
