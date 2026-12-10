@@ -376,7 +376,7 @@ function setupStaffRoleSidebar(){
  sidebar.hidden=false;
  workspace.classList.add("has-role-sidebar");
  document.body.classList.add("staff-role-"+String(currentUser.role).toLowerCase());
- const identity=$("#staff-identity"),logout=$("#logout"),topActions=document.querySelector(".top-actions");
+ const logout=$("#logout"),topActions=document.querySelector(".top-actions");
  if(topActions)topActions.hidden=true;
  if(logout)footer.append(logout);
  toggle.hidden=false;
