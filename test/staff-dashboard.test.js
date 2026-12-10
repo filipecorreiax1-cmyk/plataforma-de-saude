@@ -38,8 +38,10 @@ test("unit assignment forms use separate select IDs and matching handlers", () =
 });
 
 test("nurse vaccination view is moved out of the hidden admin container", () => {
-  const nurseBranch = js.match(/if\(currentUser\.role==="NURSE"\)\{([\s\S]*?)\}\nif\(\["RECEPTIONIST"/);
-  assert.ok(nurseBranch, "nurse initialization block must be present");
-  assert.match(nurseBranch[1], /\$\("#nurse-area"\)\.append\(vaccineView\)/);
-  assert.doesNotMatch(nurseBranch[1], /\$\("#admin-area"\)\.hidden=false/);
+  const nurseStart = js.indexOf('if(currentUser.role==="NURSE"){');
+  const nurseEnd = js.indexOf('\\nif(["RECEPTIONIST"', nurseStart);
+  assert.ok(nurseStart >= 0 && nurseEnd > nurseStart, "nurse initialization block must be present");
+  const nurseBranch = js.slice(nurseStart, nurseEnd);
+  assert.ok(nurseBranch.includes('$("#nurse-area").append(vaccineView)'));
+  assert.ok(!nurseBranch.includes('$("#admin-area").hidden=false'));
 });
