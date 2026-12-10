@@ -88,3 +88,17 @@ test("reception redesign preserves all existing workflow controls", () => {
   assert.match(js, /api\("\/api\/reception\/patient-records\/lookup\?/);
   assert.match(js, /api\("\/api\/reception\/service-requests\?/);
 });
+
+
+test("nursing dashboard visually separates triage and existing immunization workflows", () => {
+  assert.match(html, /id="nurse-area"/);
+  assert.match(html, /id="nurse-queue"/);
+  assert.match(html, /id="admin-view-vaccines"/);
+  assert.match(html, /id="vaccine-form"/);
+  assert.match(html, /id="event-form"/);
+  assert.match(css, /\.staff-portal #nurse-area:not\(\[hidden\]\)/);
+  assert.match(css, /#nurse-area #vaccine-area:not\(\[hidden\]\)/);
+  assert.match(css, /@media \(max-width: 760px\)/);
+  assert.match(js, /api\("\/api\/nurse\/encounters\?/);
+  assert.match(js, /api\("\/api\/nurse\/encounters\/"\+form\.dataset\.nurseTriage\+"\/triage"/);
+});
