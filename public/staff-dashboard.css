@@ -607,3 +607,14 @@
 @media(prefers-reduced-motion:reduce) {
  .staff-portal .admin-shortcut-card { transition: none; }
 }
+
+.staff-portal .admin-menu-toggle svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.staff-portal .admin-menu-toggle .admin-menu-label { width: auto; }
