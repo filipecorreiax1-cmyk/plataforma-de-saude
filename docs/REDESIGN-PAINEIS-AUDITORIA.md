@@ -282,3 +282,20 @@ Nenhuma alteração foi feita no portal público, banco de dados, contas, permis
 - Inspeção estática de HTML, JavaScript e rotas backend concluída.
 - Não houve teste autenticado de navegador da enfermagem nesta etapa.
 - A modernização visual da enfermagem ainda não foi aplicada; o próximo passo é implementar apenas a organização visual escopada e depois rodar a regressão.
+
+
+### Atualização — organização visual da enfermagem implementada em QA
+
+- A área de triagem foi mantida como bloco principal, com seleção da unidade, atualização e fila no mesmo cartão.
+- A área de vacinação/campanhas existente foi mantida separada da triagem, com organização em duas colunas em telas maiores e uma coluna em telas estreitas.
+- Os estilos novos estão escopados em `.staff-portal`; não alteram o portal do cidadão.
+- Nenhum formulário, ID, endpoint, campo de triagem, validação, regra de autorização ou fluxo de gravação foi substituído.
+- A estrutura visual reaproveita o contêiner de vacinação existente movido para dentro de `nurse-area` no runtime.
+
+### Verificações desta etapa
+- Teste estático adicional cobre a presença da triagem, dos formulários existentes de vacina/campanha, dos estilos responsivos e dos dois fluxos de API da triagem.
+- GitHub Actions execução `48585830215`, commit `48d5dcb14a6e0de5e7b59c6fdad3f85afc0adf4c`: sucesso. Instalação, validação e geração Prisma, sintaxe backend/frontend e testes automatizados concluídos sem falha.
+- Deploy de preview Vercel READY para o mesmo commit: `https://plataforma-de-saude-g4o2ozzoi-sistema-de-chamada.vercel.app`.
+- Os recursos `/staff.html`, `/staff-dashboard.css` e `/staff.js` responderam HTTP 200 no preview. Foram confirmados os IDs de triagem/vacinação, seletores CSS responsivos e presença das rotas de enfermagem nos arquivos servidos.
+- A confirmação HTTP não demonstra a experiência após login; ainda faltam testes autenticados com conta NURSE em desktop e celular, incluindo unidade vinculada, início da triagem, validação dos sinais, conclusão, retorno à recepção e operações de vacina/campanha.
+- Nenhuma alteração de backend, banco, schema, migração, conta, permissão ou produção foi realizada nesta etapa.
