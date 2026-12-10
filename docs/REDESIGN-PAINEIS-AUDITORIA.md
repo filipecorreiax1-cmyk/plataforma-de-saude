@@ -185,7 +185,43 @@ Foi iniciada a implementação visual, sem alterar backend ou banco:
 ### Estado atual e limites
 
 - Branch: `feature/redesign-paineis-internos-qa`.
-- O preview do commit `70dbb29dd890035fb292f16c9daaec27b570d6bc` estava em BUILDING na última consulta; aguardar READY antes de compartilhar como versão pronta para teste.
+- O preview da branch está disponível em builds READY; a etapa administrativa abaixo registra o endereço mais recente validado.
 - Não foram alterados `index.html`, `app.js`, endpoints, contratos, schema Prisma, migrações, dados, contas, permissões ou banco.
 - Nenhum deploy oficial ou merge foi realizado.
 - Próxima etapa: revisar a renderização do shell no preview, ajustar o layout do painel administrativo para a mesma linguagem visual e depois modernizar os blocos específicos por função, sempre com comparação de regressão.
+
+
+## Atualização — painel administrativo modernizado em QA
+
+### Alterações entregues
+
+- Menu administrativo existente recebeu a mesma linguagem visual do shell: sidebar verde-petróleo, navegação por grupos, SVGs de traço e estados ativos mais claros.
+- Perfil do administrador e ação de logout ficam no rodapé da sidebar; quando o cartão de perfil está montado, a faixa superior duplicada de identidade/logout é ocultada. O fluxo de logout original é chamado pelo botão do cartão.
+- Visão geral deixou de ser apenas um texto de boas-vindas e passou a exibir quatro indicadores:
+  - profissionais ativos, calculados de `adminStaff`;
+  - unidades ativas, calculadas de `adminUnits`;
+  - médicos ativos, calculados de `adminDoctors`;
+  - agendamentos listados, contados no resultado já renderizado de `#admin-appointments`.
+- Os números são preenchidos somente depois das chamadas de dados já existentes; não há valores de demonstração, chamadas API novas ou acesso clínico novo.
+- Quatro atalhos levam às seções existentes de unidades, profissionais, agendamentos e segurança.
+- O botão de menu móvel usa SVG consistente; nenhum caractere Unicode decorativo é usado como ícone nesses menus.
+- CSS segue isolado em `staff-dashboard.css`, sem inclusão no portal do cidadão.
+
+### Verificações da etapa
+
+- HTML: 235 IDs únicos, sem duplicidades.
+- Os nove destinos de menu por função correspondem a IDs existentes no HTML.
+- Os quatro indicadores administrativos possuem elementos próprios e são preenchidos a partir de coleções/resultado já carregados.
+- Os quatro atalhos usam `showAdminView` e os destinos existentes.
+- `staff.html`, `staff-dashboard.css` e `staff.js` responderam HTTP 200 no preview Vercel.
+- GitHub Actions no commit `1952f541bb5d6402d84c2b5339d8fcebce31f634`, execução `48584206552`: sucesso. Validação Prisma, geração do cliente, sintaxe backend/frontend e 52 testes automatizados aprovados; 0 falhas.
+- Preview Vercel READY para o commit `1952f541bb5d6402d84c2b5339d8fcebce31f634`: `https://plataforma-de-saude-c0hvganwt-sistema-de-chamada.vercel.app`.
+- A inspeção HTTP confirma os arquivos servidos, mas não substitui teste de navegador autenticado. Ainda faltam teste visual real em desktop/celular, teste de cada perfil e validação de acessibilidade.
+
+### Próxima etapa
+
+1. Modernizar a área de recepção, mantendo busca municipal, registro presencial, fila, agenda e solicitações exatamente ligados aos seus handlers atuais.
+2. Depois, revisar enfermagem (triagem e vacinação), médico e farmácia.
+3. Validar visualmente e com contas QA por perfil antes de qualquer integração à versão oficial.
+
+Nenhuma alteração foi feita no portal público, banco de dados, contas, permissões, APIs, contratos, schema, migrações ou produção.
