@@ -705,7 +705,7 @@ $("#pharmacy-rt-form")?.addEventListener("submit",async e=>{
   const file=$("#pharmacy-rt-document").files[0];
   if(!file)throw Error("Selecione o PDF do ato de designação.");
   if(file.size>4*1024*1024)throw Error("O PDF deve ter no máximo 4 MB.");
-  if(file.type!=="application/pdf"&&!file.name.toLowerCase().endsWith(".pdf"))throw Error("Selecione um arquivo PDF.");
+  if(file.type!=="application/pdf"||!file.name.toLowerCase().endsWith(".pdf"))throw Error("Selecione um arquivo PDF válido.");
   const uploaded=await api("/api/admin/pharmacy/locations/"+locationId+"/technical-responsibility/document",{method:"POST",headers:{"Content-Type":"application/pdf"},body:file});
   try{
    const body={professionalUserId:$("#pharmacy-rt-professional").value,registrationCouncil:$("#pharmacy-rt-council").value,registrationNumber:$("#pharmacy-rt-registration").value,appointmentDocumentKey:uploaded.key,validFrom:toIso(from),validUntil:until?toIso(until):null};
