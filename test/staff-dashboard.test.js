@@ -45,3 +45,23 @@ test("nurse vaccination view is moved out of the hidden admin container", () => 
   assert.ok(nurseBranch.includes('$("#nurse-area").append(vaccineView)'));
   assert.ok(!nurseBranch.includes('$("#admin-area").hidden=false'));
 });
+
+test("admin overview uses real loaded collections and existing sections", () => {
+  for (const id of ["admin-metric-staff", "admin-metric-units", "admin-metric-doctors", "admin-metric-appointments"]) {
+    assert.ok(ids.includes(id), "missing admin indicator #" + id);
+  }
+  for (const target of ["units", "staff", "appointments", "security"]) {
+    assert.ok(html.includes('data-admin-shortcut="' + target + '"'));
+  }
+  assert.match(js, /adminStaff\.filter\(person=>person\.active\)\.length/);
+  assert.match(js, /adminUnits\.filter\(unit=>unit\.active\)\.length/);
+  assert.match(js, /adminDoctors\.filter\(doctor=>doctor\.active\)\.length/);
+  assert.match(js, /admin-appointments.*querySelectorAll\("\.appointment-row"\)/);
+});
+
+test("admin visual styles remain scoped to internal staff area", () => {
+  assert.match(css, /\.staff-portal \.admin-sidebar/);
+  assert.match(css, /\.staff-portal \.admin-overview-metrics/);
+  assert.match(css, /\.staff-portal \.admin-shortcut-card/);
+  assert.doesNotMatch(publicHtml, /admin-overview-metrics/);
+});
