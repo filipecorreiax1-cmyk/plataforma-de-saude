@@ -391,7 +391,7 @@ function mountStaffWorkSidebar(user){
   nav.append(link);
  });
  const footer=document.createElement("div");footer.className="work-sidebar-footer";footer.textContent="Acesso conforme seu perfil e suas permissões.";
- toggle.addEventListener("click",()=>{const collapsed=aside.classList.toggle("is-collapsed");toggle.setAttribute("aria-expanded",String(!collapsed));toggle.textContent=collapsed?"Expandir navegação":"Recolher navegação";});
+ toggle.addEventListener("click",()=>{const collapsed=aside.classList.toggle("is-collapsed");main.classList.toggle("staff-sidebar-collapsed",collapsed);toggle.setAttribute("aria-expanded",String(!collapsed));toggle.textContent=collapsed?"Expandir":"Recolher";toggle.setAttribute("aria-label",collapsed?"Expandir menu lateral":"Recolher menu lateral");});
  nav.addEventListener("click",event=>{const link=event.target.closest("a[data-work-target]");if(!link)return;const target=document.getElementById(link.dataset.workTarget);if(!target)return;nav.querySelectorAll("a").forEach(item=>item.removeAttribute("aria-current"));link.setAttribute("aria-current","page");});
  aside.append(brand,userBox,toggle,nav,footer);main.insertBefore(aside,main.firstChild);
 }
