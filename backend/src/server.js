@@ -2262,6 +2262,13 @@ app.get("/api/staff/patients",auth(),roles("DOCTOR","ADMIN"),async(req,res)=>{
  res.json({patients:p.map(x=>({...x,cpf:cpfMask(x.cpf),susCard:susMask(x.susCard)}))});
 });
 
+const privatePdfExists=async key=>{
+ const {get}=await import("@vercel/blob");
+ const stored=await get(key,{access:"private"});
+ if(!stored?.stream||stored.blob?.contentType!=="application/pdf")return false;
+ await stored.stream.cancel().catch(()=>{});
+ return true;
+};
 /* Documentos de designação RT: upload e leitura somente por administrador autenticado com 2FA. */
 app.post("/api/admin/pharmacy/locations/:locationId/technical-responsibility/document",auth(),roles("ADMIN"),express.raw({type:"application/pdf",limit:"4mb"}),async(req,res)=>{
  let pathname;
@@ -2299,7 +2306,7 @@ app.get("/api/admin/pharmacy/technical-responsibilities/:id/document",auth(),rol
   if(!appointment.appointmentDocumentKey.startsWith(expectedPrefix))return res.status(404).json({error:"Referência do documento inválida."});
   const {get}=await import("@vercel/blob");
   const file=await get(appointment.appointmentDocumentKey,{access:"private"});
-  if(!file||file.statusCode!==200||!file.stream)return res.status(404).json({error:"Arquivo não encontrado no armazenamento privado."});
+  if(!file?.stream||file.blob?.contentType!=="application/pdf")return res.status(404).json({error:"Arquivo PDF não encontrado no armazenamento privado."});
   await log(req.user.id,"PHARMACY_RT_DOCUMENT_ACCESSED","PharmacyTechnicalResponsibility",appointment.id);
   res.setHeader("Content-Type","application/pdf");
   res.setHeader("Content-Disposition",'attachment; filename="documento-responsabilidade-tecnica.pdf"');
@@ -2337,6 +2344,7 @@ app.post("/api/admin/pharmacy/locations/:locationId/technical-responsibility",au
   }).parse(req.body);
   const from=new Date(d.validFrom),until=d.validUntil?new Date(d.validUntil):null,now=new Date();
   if(!d.appointmentDocumentKey.startsWith("pharmacy/technical-responsibility/"+req.params.locationId+"/")||!d.appointmentDocumentKey.endsWith(".pdf"))return res.status(400).json({error:"Envie o documento comprobatório pelo formulário antes de registrar a designação."});
+  if(!await privatePdfExists(d.appointmentDocumentKey))return res.status(409).json({error:"O PDF não foi localizado no armazenamento privado. Envie o documento novamente."});
   if(until&&until<=from)return res.status(400).json({error:"O fim da vigência deve ser posterior ao início."});
   if(until&&until<=now)return res.status(400).json({error:"A vigência informada já terminou."});
   const [location,professional]=await Promise.all([
@@ -2390,6 +2398,7 @@ app.post("/api/admin/pharmacy/technical-responsibilities/:id/replace",auth(),rol
   const prior=await prisma.pharmacyTechnicalResponsibility.findUnique({where:{id:req.params.id},select:{id:true,pharmacyLocationId:true,status:true}});
   if(!prior)return res.status(404).json({error:"Designação atual não encontrada."});
   if(!d.appointmentDocumentKey.startsWith("pharmacy/technical-responsibility/"+prior.pharmacyLocationId+"/")||!d.appointmentDocumentKey.endsWith(".pdf"))return res.status(400).json({error:"Envie o documento comprobatório pelo formulário antes de substituir a designação."});
+  if(!await privatePdfExists(d.appointmentDocumentKey))return res.status(409).json({error:"O PDF da nova designação não foi localizado no armazenamento privado. Envie o documento novamente."});
   const professional=await prisma.user.findUnique({where:{id:d.professionalUserId},select:{id:true,name:true,role:true,active:true,twoFactorOn:true,twoFactorSecret:true}});
   if(!professional||professional.role!=="PHARMACIST"||!professional.active||!professional.twoFactorOn||!professional.twoFactorSecret)return res.status(409).json({error:"O novo responsável deve ser um farmacêutico ativo com autenticação em duas etapas configurada."});
   const location=await prisma.pharmacyLocation.findUnique({where:{id:prior.pharmacyLocationId},select:{id:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}});
