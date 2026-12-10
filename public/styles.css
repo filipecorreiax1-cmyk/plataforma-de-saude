@@ -2280,3 +2280,30 @@ body.staff-portal{background:#f3f7f7;color:#183b4e}
 /* O administrador já possui navegação própria; preservar seu layout de duas colunas. */
 .staff-portal.is-admin-layout .staff-main{display:block}
 .staff-portal.is-admin-layout .staff-main>.staff-welcome{margin-bottom:20px}
+
+
+/* Menu lateral recolhível também em telas grandes. */
+.staff-work-sidebar .work-sidebar-toggle{display:inline-flex;align-items:center;justify-content:center;min-height:36px;margin:8px 4px;padding:7px 10px;border:1px solid rgba(255,255,255,.24);border-radius:8px;background:transparent;color:#fff;font:inherit;font-size:11px;font-weight:700;cursor:pointer}
+.staff-work-sidebar .work-sidebar-toggle:hover{background:rgba(255,255,255,.1)}
+.staff-portal .staff-main.staff-sidebar-collapsed{grid-template-columns:78px minmax(0,1fr)}
+.staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-brand{justify-content:center;padding-inline:0}
+.staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-brand>div,
+.staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-user,
+.staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-footer,
+.staff-sidebar-collapsed #staff-work-nav a span{display:none}
+.staff-sidebar-collapsed #staff-work-nav a{justify-content:center;padding-inline:8px}
+.staff-sidebar-collapsed #staff-work-nav a svg{width:20px;height:20px}
+.staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-toggle{width:100%;font-size:0;padding-inline:4px}
+.staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-toggle::before{content:"›";font-size:22px;line-height:1}
+.staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-toggle[aria-expanded="true"]::before{content:"‹"}
+@media(max-width:900px){
+ .staff-portal .staff-main.staff-sidebar-collapsed{grid-template-columns:minmax(0,1fr)}
+ .staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-brand{justify-content:flex-start}
+ .staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-brand>div,
+ .staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-user{display:block}
+ .staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-footer{display:none}
+ .staff-sidebar-collapsed #staff-work-nav a{justify-content:flex-start}
+ .staff-sidebar-collapsed #staff-work-nav a span{display:inline}
+ .staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-toggle{width:auto;font-size:11px;padding:8px 11px}
+ .staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-toggle::before{content:none}
+}
