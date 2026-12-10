@@ -7,7 +7,7 @@ const root = path.resolve(__dirname, "..");
 const html = fs.readFileSync(path.join(root, "public/staff.html"), "utf8");
 const js = fs.readFileSync(path.join(root, "public/staff.js"), "utf8");
 const css = fs.readFileSync(path.join(root, "public/staff-dashboard.css"), "utf8");
-const publicHtml = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
+const publicHtml = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const ids = [...html.matchAll(/\bid=["']([^"']+)["']/g)].map((match) => match[1]);
 
 test("staff panel keeps unique DOM IDs", () => {
