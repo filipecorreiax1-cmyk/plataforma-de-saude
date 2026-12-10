@@ -299,3 +299,27 @@ Nenhuma alteração foi feita no portal público, banco de dados, contas, permis
 - Os recursos `/staff.html`, `/staff-dashboard.css` e `/staff.js` responderam HTTP 200 no preview. Foram confirmados os IDs de triagem/vacinação, seletores CSS responsivos e presença das rotas de enfermagem nos arquivos servidos.
 - A confirmação HTTP não demonstra a experiência após login; ainda faltam testes autenticados com conta NURSE em desktop e celular, incluindo unidade vinculada, início da triagem, validação dos sinais, conclusão, retorno à recepção e operações de vacina/campanha.
 - Nenhuma alteração de backend, banco, schema, migração, conta, permissão ou produção foi realizada nesta etapa.
+
+
+## Atualização — painel médico modernizado em QA
+
+### Auditoria do fluxo atual
+- A tela médica contém a agenda de atendimentos vinculados ao usuário e lista nome do paciente, data/hora, especialidade, unidade, CPF/CNS mascarados, telefone e situação do agendamento.
+- O frontend usa a rota existente `GET /api/appointments`.
+- O backend restringe o resultado do perfil DOCTOR a `doctorId = req.user.id`; ADMIN e PATIENT têm comportamentos próprios na mesma rota.
+- A resposta para DOCTOR contém identificadores mascarados por `cpfMask` e `susMask`.
+- Não há, no painel médico atual, formulário de consulta clínica, diagnóstico, prescrição ou prontuário. A auditoria do schema também não encontrou modelos clínicos completos para essas funções. Não foram adicionados elementos que prometam essas operações.
+
+### Alterações visuais
+- A área existente recebeu a classe de escopo `doctor-dashboard`.
+- A agenda foi organizada em cartões responsivos, com hierarquia visual para paciente e dados de atendimento.
+- Em telas estreitas, os cartões passam a uma única coluna.
+- O HTML mantém `doctor-area` e `doctor-appointments`; o carregamento continua usando `loadDoctorAppointments()` e a mesma rota.
+
+### Verificações
+- Teste estático adicional confirma a classe do painel, o container original, a chamada existente à API e a ausência de novos IDs de prontuário/prescrição.
+- GitHub Actions execução `48586199565`, commit `39ba15e323540c10681061e92e00a5e6d75c3270`: sucesso. Instalação, validação e geração Prisma, sintaxe backend/frontend e testes automatizados concluídos sem falha.
+- Preview Vercel READY: `https://plataforma-de-saude-l0amt39tj-sistema-de-chamada.vercel.app`.
+- `staff.html`, `staff-dashboard.css` e `staff.js` responderam HTTP 200 e serviram os elementos/estilos/handlers médicos esperados.
+- Ainda faltam testes autenticados com conta DOCTOR, confirmação da filtragem de agenda em execução, teste visual desktop/celular e avaliação de acessibilidade.
+- Nenhum endpoint, contrato, modelo, banco, permissão, conta ou ambiente oficial foi alterado.
