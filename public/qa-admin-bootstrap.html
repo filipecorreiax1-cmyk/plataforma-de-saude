@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#087f8c">
+  <title>Configuração de acesso QA | Saúde Perto</title>
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    body{min-height:100vh;background:#f3f7f8;display:grid;place-items:center;padding:24px}
+    .qa-card{width:min(100%,620px);background:#fff;border:1px solid #dce7e9;border-radius:18px;padding:clamp(22px,4vw,38px);box-shadow:0 18px 48px #1233}
+    .qa-card h1{font-size:1.55rem;margin:0 0 8px;color:#123b43}
+    .qa-card p{color:#52666b;line-height:1.55}
+    .qa-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+    .qa-grid label{display:grid;gap:6px;font-weight:600;color:#27464c}
+    .qa-grid input{width:100%;padding:12px;border:1px solid #c9d7da;border-radius:9px;font:inherit}
+    .qa-wide{grid-column:1/-1}
+    .qa-card button{margin-top:18px}
+    .qa-secret{margin-top:20px;padding:18px;border-radius:12px;background:#eff8f7;border:1px solid #b8dcd7;overflow-wrap:anywhere}
+    .qa-secret code{display:block;margin:10px 0;padding:12px;background:#fff;border-radius:8px;font-size:1.05rem;letter-spacing:.08em}
+    .qa-error{color:#a32222!important}
+    @media(max-width:560px){.qa-grid{grid-template-columns:1fr}.qa-wide{grid-column:auto}}
+  </style>
+</head>
+<body>
+  <main class="qa-card">
+    <p><strong>Saúde Perto · Ambiente isolado de testes</strong></p>
+    <h1>Preparar administrador de QA</h1>
+    <p>Esta configuração cria uma única conta administrativa fictícia exclusivamente no ambiente de testes. A conta já será criada com autenticação em duas etapas ativada.</p>
+    <form id="qa-bootstrap-form">
+      <div class="qa-grid">
+        <label class="qa-wide">Token temporário de configuração<input id="qa-token" type="password" autocomplete="off" required></label>
+        <label>Nome de teste<input id="qa-name" minlength="3" maxlength="100" required></label>
+        <label>E-mail de teste<input id="qa-email" type="email" maxlength="160" required></label>
+        <label>CPF fictício válido<input id="qa-cpf" inputmode="numeric" maxlength="14" required></label>
+        <label>Telefone de teste<input id="qa-phone" inputmode="tel" minlength="10" maxlength="20" required></label>
+        <label class="qa-wide">Senha (mínimo 14 caracteres)<input id="qa-password" type="password" minlength="14" maxlength="72" autocomplete="new-password" required></label>
+      </div>
+      <button class="button button-primary" type="submit">Criar administrador de testes</button>
+      <p id="qa-feedback" role="status" aria-live="polite"></p>
+    </form>
+    <section id="qa-result" class="qa-secret" hidden>
+      <h2>Conta de QA criada</h2>
+      <p id="qa-account"></p>
+      <p><strong>Chave manual para o aplicativo autenticador</strong></p>
+      <code id="qa-mfa-key"></code>
+      <p>Adicione esta chave como uma conta de Saúde Perto no Google Authenticator, Microsoft Authenticator ou outro app TOTP. Depois entre no portal com o e-mail, senha e código de seis dígitos. Guarde a chave em local seguro; ela será exibida apenas uma vez.</p>
+      <p id="qa-otpauth" hidden></p>
+    </section>
+  </main>
+  <script src="/qa-admin-bootstrap.js" defer></script>
+</body>
+</html>
