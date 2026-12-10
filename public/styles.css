@@ -2217,3 +2217,93 @@ body.staff-portal .staff-form input[type="file"]{
     padding:18px 12px 40px;
   }
 }
+
+
+/* Redesign dos painéis internos — escopo restrito à área da equipe. */
+body.staff-portal{background:#f3f7f7;color:#183b4e}
+.staff-portal>.topbar{background:#fff;min-height:72px;padding-inline:clamp(16px,3vw,42px);position:relative;z-index:20;border-bottom:1px solid #dce8e8}
+.staff-portal .staff-main{width:min(1600px,100%);max-width:1600px;margin:0 auto;padding:28px clamp(16px,3vw,42px) 48px;display:grid;grid-template-columns:250px minmax(0,1fr);gap:18px 26px;align-items:start}
+.staff-portal .staff-main>.staff-work-sidebar{grid-column:1;grid-row:1 / span 40;position:sticky;top:18px;min-width:0;max-height:calc(100vh - 36px);overflow:auto;background:#183b4e;color:#fff;border:1px solid #244c5d;border-radius:17px;padding:18px 14px;box-shadow:0 8px 24px rgba(24,59,78,.08)}
+.work-sidebar-brand{display:flex;align-items:center;gap:10px;padding:4px 7px 17px;border-bottom:1px solid rgba(255,255,255,.14)}
+.work-sidebar-brand .brand-mark{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:12px;background:#e5f4f2}
+.work-sidebar-brand .brand-mark img{width:30px;height:30px;object-fit:contain}
+.work-sidebar-brand strong,.work-sidebar-brand small{display:block}
+.work-sidebar-brand strong{font-size:15px;line-height:1.3;color:#fff}
+.work-sidebar-brand small{color:#c1d2d8;font-size:11px;margin-top:3px}
+.work-sidebar-user{padding:15px 8px;color:#eaf3f5;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+.work-sidebar-user small{display:block;color:#b7cbd1;font-size:11px;margin-top:3px}
+.work-sidebar-toggle{display:none}
+#staff-work-nav{display:grid;gap:5px;padding:8px 0}
+#staff-work-nav a{display:flex;align-items:center;gap:11px;min-height:42px;padding:9px 11px;border-radius:9px;text-decoration:none;color:#d6e4e8;font-size:12px;font-weight:700;transition:background .18s ease,color .18s ease}
+#staff-work-nav a svg{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#staff-work-nav a:hover,#staff-work-nav a[aria-current=page]{background:#087f8c;color:#fff}
+.work-sidebar-footer{border-top:1px solid rgba(255,255,255,.14);margin-top:12px;padding:13px 8px 2px;color:#b7cbd1;font-size:10px;line-height:1.5}
+.staff-portal .staff-main>.staff-welcome,.staff-portal .staff-main>section:not(.staff-work-sidebar){grid-column:2;min-width:0;width:100%;margin:0}
+.staff-portal .staff-welcome{background:#fff;border:1px solid #dce8e8;border-left:4px solid #087f8c;border-radius:15px;padding:24px 27px;box-shadow:0 5px 18px rgba(24,59,78,.035)}
+.staff-portal .staff-welcome h1{font-size:clamp(23px,2.4vw,30px);line-height:1.2;margin:8px 0;color:#183b4e}
+.staff-portal .staff-welcome p{margin:0;color:#607782}
+.staff-portal .staff-section{background:transparent;border:0;padding:0;box-shadow:none}
+.staff-portal .staff-section>h2{font-size:21px;margin:0 0 5px}
+.staff-portal .staff-section>.muted{margin:0 0 16px}
+.staff-portal .staff-section .staff-form,.staff-portal .staff-section .appointment-row{border:1px solid #dce8e8;border-radius:13px;box-shadow:0 4px 15px rgba(24,59,78,.035)}
+.staff-portal .admin-sidebar{background:#183b4e;border-color:#244c5d;color:#fff;border-radius:16px}
+.staff-portal .admin-sidebar-heading{border-color:rgba(255,255,255,.14)}
+.staff-portal .admin-sidebar-heading b{color:#fff}
+.staff-portal .admin-sidebar-heading small{color:#c1d2d8}
+.staff-portal .admin-sidebar-nav .admin-nav-group{color:#a9c0c8}
+.staff-portal .admin-sidebar-nav a,.staff-portal .admin-sidebar-nav a span{color:#d6e4e8}
+.staff-portal .admin-sidebar-nav a:hover,.staff-portal .admin-sidebar-nav a.active{background:#087f8c;color:#fff;box-shadow:none}
+.staff-portal .admin-sidebar-nav a:hover span,.staff-portal .admin-sidebar-nav a.active span{color:#fff}
+.staff-portal .admin-sidebar-footer{border-color:rgba(255,255,255,.14);color:#b7cbd1}
+.staff-portal .admin-sidebar,.staff-portal .admin-sidebar-heading .brand-mark{background-image:none}
+@media(max-width:900px){
+ .staff-portal .staff-main{grid-template-columns:minmax(0,1fr);padding-top:16px;gap:14px}
+ .staff-portal .staff-main>.staff-work-sidebar{grid-column:1;grid-row:auto;position:relative;top:auto;max-height:none;padding:12px}
+ .work-sidebar-brand{padding-bottom:10px}
+ .work-sidebar-user{padding:9px 8px}
+ .work-sidebar-toggle{display:inline-flex;align-items:center;justify-content:center;min-height:38px;margin:8px 4px;padding:8px 11px;border:1px solid rgba(255,255,255,.24);border-radius:8px;background:transparent;color:#fff;font:inherit;font-size:12px;font-weight:700}
+ #staff-work-nav{display:flex;overflow-x:auto;gap:6px;padding:5px 0 8px;scrollbar-width:thin}
+ #staff-work-nav a{white-space:nowrap;flex:none}
+ .staff-work-sidebar.is-collapsed #staff-work-nav{display:none}
+ .staff-work-sidebar.is-collapsed .work-sidebar-footer{display:none}
+ .staff-portal .staff-main>.staff-welcome,.staff-portal .staff-main>section:not(.staff-work-sidebar){grid-column:1}
+}
+@media(max-width:520px){
+ .staff-portal>.topbar{align-items:flex-start;gap:10px;padding:10px 14px}
+ .staff-portal .top-actions{gap:7px;flex-wrap:wrap;justify-content:flex-end}
+ .staff-portal #staff-identity{font-size:11px;max-width:58vw;text-align:right}
+ .staff-portal .top-actions .button{min-height:38px;padding:7px 11px}
+ .staff-portal .staff-welcome{padding:18px}
+ .staff-portal .staff-welcome h1{font-size:23px}
+}
+
+/* O administrador já possui navegação própria; preservar seu layout de duas colunas. */
+.staff-portal.is-admin-layout .staff-main{display:block}
+.staff-portal.is-admin-layout .staff-main>.staff-welcome{margin-bottom:20px}
+
+
+/* Menu lateral recolhível também em telas grandes. */
+.staff-work-sidebar .work-sidebar-toggle{display:inline-flex;align-items:center;justify-content:center;min-height:36px;margin:8px 4px;padding:7px 10px;border:1px solid rgba(255,255,255,.24);border-radius:8px;background:transparent;color:#fff;font:inherit;font-size:11px;font-weight:700;cursor:pointer}
+.staff-work-sidebar .work-sidebar-toggle:hover{background:rgba(255,255,255,.1)}
+.staff-portal .staff-main.staff-sidebar-collapsed{grid-template-columns:78px minmax(0,1fr)}
+.staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-brand{justify-content:center;padding-inline:0}
+.staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-brand>div,
+.staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-user,
+.staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-footer,
+.staff-sidebar-collapsed #staff-work-nav a span{display:none}
+.staff-sidebar-collapsed #staff-work-nav a{justify-content:center;padding-inline:8px}
+.staff-sidebar-collapsed #staff-work-nav a svg{width:20px;height:20px}
+.staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-toggle{width:100%;font-size:0;padding-inline:4px}
+.staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-toggle::before{content:"›";font-size:22px;line-height:1}
+.staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-toggle[aria-expanded="true"]::before{content:"‹"}
+@media(max-width:900px){
+ .staff-portal .staff-main.staff-sidebar-collapsed{grid-template-columns:minmax(0,1fr)}
+ .staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-brand{justify-content:flex-start}
+ .staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-brand>div,
+ .staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-user{display:block}
+ .staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-footer{display:none}
+ .staff-sidebar-collapsed #staff-work-nav a{justify-content:flex-start}
+ .staff-sidebar-collapsed #staff-work-nav a span{display:inline}
+ .staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-toggle{width:auto;font-size:11px;padding:8px 11px}
+ .staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-toggle::before{content:none}
+}
