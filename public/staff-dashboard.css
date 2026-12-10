@@ -280,3 +280,11 @@
   .staff-portal .staff-role-sidebar,
   .staff-portal .staff-role-nav a { transition: none; }
 }
+
+.staff-portal .admin-sidebar-nav a span.admin-nav-label {
+  flex: 1 1 auto;
+  width: auto;
+  text-align: left;
+  color: inherit;
+  font-size: 13px;
+}
