@@ -17,6 +17,139 @@ enum Role {
   ADMIN
 }
 
+enum MedicationClassification {
+  BASIC
+  SPECIALIZED
+  CONTROLLED
+  OTHER
+}
+
+enum ControlledMedicationCategory {
+  ANTIMICROBIAL
+  CONTROLLED_A
+  CONTROLLED_B
+  CONTROLLED_C
+  OTHER
+}
+
+enum MedicationImageStatus {
+  ACTIVE
+  REPLACED
+  REJECTED
+}
+
+enum PharmacyLocationType {
+  CENTRAL
+  UNIT
+  SPECIALIZED
+}
+
+enum PharmacyHabilitationStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  EXPIRED
+}
+
+enum PharmacyProgram {
+  MUNICIPAL_BASIC
+  CEAF
+  CONTROLLED
+  OTHER
+}
+
+enum PharmacyPermissionType {
+  COUNTER_INTAKE
+  DOCUMENT_VIEW
+  TECHNICAL_REVIEW
+  DISPENSE
+  STOCK_RECEIVE
+  STOCK_TRANSFER_REQUEST
+  STOCK_TRANSFER_APPROVE
+  STOCK_TRANSFER_RECEIVE
+  STOCK_ADJUST_REQUEST
+  STOCK_ADJUST_APPROVE
+  INVENTORY_COUNT
+  REPORT_VIEW
+  MANAGE_CATALOG
+  MANAGE_LOCAL_RULES
+}
+
+enum PharmacyTechnicalResponsibilityStatus {
+  ACTIVE
+  ENDED
+  REVOKED
+}
+
+enum MedicationBatchStatus {
+  AVAILABLE
+  QUARANTINE
+  BLOCKED
+  RECALLED
+  EXPIRED
+  DEPLETED
+}
+
+enum StockMovementType {
+  RECEIPT
+  LOSS
+  ADJUSTMENT
+  TRANSFER_OUT
+  TRANSFER_IN
+  DISPENSE
+  RESERVATION_HOLD
+  RESERVATION_RELEASE
+  QUARANTINE_IN
+  QUARANTINE_RELEASE
+  TRANSFER_RETURN_PENDING
+  TRANSFER_RETURN_OUT
+  TRANSFER_RETURN_IN
+  TRANSFER_LOSS
+}
+
+enum MedicationReservationStatus {
+  ACTIVE
+  RELEASED
+  EXPIRED
+  DISPENSED
+}
+
+enum PharmacyCitizenRequestStatus {
+  REQUESTED
+  IN_REVIEW
+  WAITING_DOCUMENTS
+  APPROVED
+  REJECTED
+  CANCELLED
+  FULFILLED
+}
+
+enum InventorySessionStatus {
+  OPEN
+  COUNTING
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum StockTransferIncidentStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+}
+
+enum StockTransferStatus {
+  REQUESTED
+  APPROVED
+  DISPATCHED
+  RECEIVED
+  REJECTED
+  CANCELLED
+  INCIDENT
+  RETURN_PENDING
+}
+
 enum AppointmentStatus {
   SCHEDULED
   CANCELLED
@@ -131,6 +264,36 @@ model User {
   requestedAddressChanges PatientAddressChange[] @relation("AddressChangeRequester")
   reviewedAddressChanges PatientAddressChange[] @relation("AddressChangeReviewer")
   moderatedReviews PatientReview[] @relation("ReviewModerator")
+  medicationsCreated Medication[] @relation("MedicationCreatedBy")
+  medicationsUpdated Medication[] @relation("MedicationUpdatedBy")
+  medicationImagesUploaded MedicationImage[] @relation("MedicationImageUploadedBy")
+  pharmacyLocationsCreated PharmacyLocation[] @relation("PharmacyLocationCreatedBy")
+  medicationBatchesReceived MedicationBatch[] @relation("MedicationBatchReceivedBy")
+  stockMovements StockMovement[] @relation("StockMovementActor")
+  inventorySessionsCreated InventorySession[] @relation("InventoryCreatedBy")
+  inventoryCounts InventoryCount[] @relation("InventoryCountedBy")
+  inventorySessionsReviewed InventorySession[] @relation("InventoryReviewedBy")
+  stockTransfersRequested StockTransfer[] @relation("StockTransferRequestedBy")
+  stockTransfersApproved StockTransfer[] @relation("StockTransferApprovedBy")
+  stockTransfersDispatched StockTransfer[] @relation("StockTransferDispatchedBy")
+  stockTransfersReceived StockTransfer[] @relation("StockTransferReceivedBy")
+  stockTransferIncidentsReported StockTransferIncident[] @relation("TransferIncidentReporter")
+  stockTransferIncidentsReviewed StockTransferIncident[] @relation("TransferIncidentReviewer")
+  stockTransferIncidentsResolved StockTransferIncident[] @relation("TransferIncidentResolver")
+  stockTransferIncidentReceipts StockTransferIncidentPhysicalReceipt[]
+  stockTransferReturnsCreated StockTransferReturn[] @relation("TransferReturnCreator")
+  stockTransferReturnsDispatched StockTransferReturn[] @relation("TransferReturnDispatcher")
+  stockTransferReturnsReceived StockTransferReturn[] @relation("TransferReturnReceiver")
+  pharmacyRulesConfigured PharmacyMedicationRule[]
+  pharmacyPermissions PharmacyStaffPermission[] @relation("PharmacyPermissionUser")
+  pharmacyPermissionsGranted PharmacyStaffPermission[] @relation("PharmacyPermissionGrantedBy")
+  pharmacyTechnicalResponsibilities PharmacyTechnicalResponsibility[] @relation("PharmacyRTProfessional")
+  pharmacyTechnicalAppointmentsMade PharmacyTechnicalResponsibility[] @relation("PharmacyRTAppointedBy")
+  pharmacyTechnicalAppointmentsEnded PharmacyTechnicalResponsibility[] @relation("PharmacyRTEndedBy")
+  medicationReservationsCreated MedicationReservation[] @relation("MedicationReservationCreatedBy")
+  pharmacyCitizenRequestsReviewed PharmacyCitizenRequest[] @relation("PharmacyCitizenRequestReviewer")
+  medicationReservationsReleased MedicationReservation[] @relation("MedicationReservationReleasedBy")
+  dispensationsMade Dispensation[] @relation("DispensationActor")
 }
 
 model Appointment {
@@ -238,6 +401,7 @@ model HealthUnit {
   inPersonEncounters InPersonEncounter[]
   patientReviews PatientReview[]
   patientRecords PatientRecord[] @relation("PatientReferenceHealthUnit")
+  pharmacyLocations PharmacyLocation[]
   @@unique([name, municipality])
   @@index([municipality, active])
 }
@@ -430,6 +594,9 @@ model PatientRecord {
   referenceHealthUnit HealthUnit? @relation("PatientReferenceHealthUnit", fields: [referenceHealthUnitId], references: [id], onDelete: Restrict)
   addressConfirmedBy User? @relation("AddressConfirmationActor", fields: [addressConfirmedById], references: [id], onDelete: SetNull)
   encounters InPersonEncounter[]
+  medicationReservations MedicationReservation[]
+  pharmacyCitizenRequests PharmacyCitizenRequest[]
+  dispensations Dispensation[]
   reviews PatientReview[]
   addressChanges PatientAddressChange[]
   @@index([name])
@@ -545,4 +712,452 @@ model PatientAddressChange {
   reviewedBy User? @relation("AddressChangeReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   @@index([patientRecordId, status, requestedAt])
   @@index([requestedById, requestedAt])
+}
+
+
+/// Catálogo municipal de medicamentos; lotes e saldos ficam em entidades próprias.
+model Medication {
+  id                    String                    @id @default(uuid())
+  code                  String?                   @unique
+  name                  String
+  activeIngredient      String
+  concentration         String
+  pharmaceuticalForm    String
+  presentation          String
+  unitOfMeasure         String
+  classification        MedicationClassification  @default(BASIC)
+  requiresPrescription  Boolean                   @default(true)
+  controlledCategory    ControlledMedicationCategory?
+  storageInstructions   String?                   @db.VarChar(1000)
+  active                Boolean                   @default(true)
+  createdById           String
+  updatedById           String?
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+  createdBy             User                      @relation("MedicationCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy             User?                     @relation("MedicationUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  images                MedicationImage[]
+  pharmacyRules         PharmacyMedicationRule[]
+  citizenRequests        PharmacyCitizenRequest[]
+  batches               MedicationBatch[]
+  @@index([name, active])
+  @@index([activeIngredient, concentration])
+  @@index([classification, active])
+}
+
+/// Metadados de imagem; o arquivo permanece em storage privado, nunca em base64 no banco.
+model MedicationImage {
+  id           String               @id @default(uuid())
+  medicationId String
+  storageKey   String               @unique
+  mimeType     String               @db.VarChar(80)
+  byteSize     Int
+  width        Int?
+  height       Int?
+  altText      String               @db.VarChar(240)
+  status       MedicationImageStatus @default(ACTIVE)
+  uploadedById String
+  createdAt    DateTime             @default(now())
+  replacedAt   DateTime?
+  medication   Medication           @relation(fields: [medicationId], references: [id], onDelete: Restrict)
+  uploadedBy   User                 @relation("MedicationImageUploadedBy", fields: [uploadedById], references: [id], onDelete: Restrict)
+  @@index([medicationId, status, createdAt])
+}
+
+/// Local físico de estoque. Um local central não precisa ser uma unidade assistencial.
+model PharmacyLocation {
+  id                  String                   @id @default(uuid())
+  healthUnitId        String?
+  code                String                   @unique
+  name                String
+  type                PharmacyLocationType
+  municipality        String
+  address             String?
+  active              Boolean                  @default(false)
+  habilitationStatus  PharmacyHabilitationStatus @default(PENDING)
+  habilitatedFrom     DateTime?
+  habilitatedUntil    DateTime?
+  habilitationProtocol String?                  @db.VarChar(100)
+  habilitationAuthority String?                 @db.VarChar(160)
+  habilitationNotes   String?                   @db.VarChar(500)
+  createdById         String
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+  healthUnit          HealthUnit?              @relation(fields: [healthUnitId], references: [id], onDelete: Restrict)
+  createdBy           User                     @relation("PharmacyLocationCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  staffPermissions    PharmacyStaffPermission[]
+  technicalResponsibilities PharmacyTechnicalResponsibility[]
+  medicationRules PharmacyMedicationRule[]
+  medicationBatches MedicationBatch[]
+  medicationReservations MedicationReservation[]
+  citizenRequests PharmacyCitizenRequest[]
+  dispensations Dispensation[]
+  stockMovements StockMovement[]
+  inventorySessions InventorySession[] 
+  transfersOut StockTransfer[] @relation("StockTransferSource")
+  transfersIn StockTransfer[] @relation("StockTransferDestination")
+  @@index([healthUnitId, active])
+  @@index([municipality, type, habilitationStatus])
+}
+
+
+/// Concessão explícita de capacidade operacional por pessoa e local farmacêutico.
+model PharmacyStaffPermission {
+  id                String                @id @default(uuid())
+  userId            String
+  pharmacyLocationId String
+  permission        PharmacyPermissionType
+  grantedById       String
+  validFrom         DateTime              @default(now())
+  validUntil        DateTime?
+  revokedAt         DateTime?
+  reason            String                @db.VarChar(500)
+  createdAt         DateTime              @default(now())
+  user              User                  @relation("PharmacyPermissionUser", fields: [userId], references: [id], onDelete: Restrict)
+  pharmacyLocation  PharmacyLocation      @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
+  grantedBy         User                  @relation("PharmacyPermissionGrantedBy", fields: [grantedById], references: [id], onDelete: Restrict)
+  @@index([userId, pharmacyLocationId, permission, revokedAt])
+  @@index([pharmacyLocationId, permission, validFrom, validUntil])
+}
+
+/// Designação formal de responsável técnico; nunca concedida implicitamente pelo perfil.
+model PharmacyTechnicalResponsibility {
+  id                    String                                @id @default(uuid())
+  pharmacyLocationId    String
+  professionalUserId    String
+  registrationCouncil   String                                @db.VarChar(40)
+  registrationNumber    String                                @db.VarChar(80)
+  appointmentDocumentKey String?
+  validFrom             DateTime
+  validUntil            DateTime?
+  status                PharmacyTechnicalResponsibilityStatus @default(ACTIVE)
+  appointedById         String
+  endedById             String?
+  endedAt               DateTime?
+  endReason             String?                               @db.VarChar(500)
+  createdAt             DateTime                              @default(now())
+  updatedAt             DateTime                              @updatedAt
+  pharmacyLocation      PharmacyLocation                      @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
+  professional          User                                  @relation("PharmacyRTProfessional", fields: [professionalUserId], references: [id], onDelete: Restrict)
+  appointedBy           User                                  @relation("PharmacyRTAppointedBy", fields: [appointedById], references: [id], onDelete: Restrict)
+  endedBy               User?                                 @relation("PharmacyRTEndedBy", fields: [endedById], references: [id], onDelete: Restrict)
+  @@index([pharmacyLocationId, status, validFrom, validUntil])
+  @@index([professionalUserId, status])
+}
+
+
+/// Elegibilidade de um medicamento em um local e programa; não representa saldo nem disponibilidade.
+model PharmacyMedicationRule {
+  id                     String          @id @default(uuid())
+  medicationId           String
+  pharmacyLocationId     String
+  program                PharmacyProgram @default(MUNICIPAL_BASIC)
+  enabled                Boolean         @default(false)
+  requiresColdChain      Boolean         @default(false)
+  storageConfirmed       Boolean         @default(false)
+  authorizationReference String?         @db.VarChar(160)
+  authorizationAuthority String?         @db.VarChar(160)
+  validFrom              DateTime?
+  validUntil             DateTime?
+  requiredDocuments      String[]        @default([])
+  notes                  String?         @db.VarChar(1000)
+  reservationHours       Int             @default(48)
+  configuredById         String
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+  medication             Medication      @relation(fields: [medicationId], references: [id], onDelete: Restrict)
+  pharmacyLocation       PharmacyLocation @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
+  configuredBy           User            @relation(fields: [configuredById], references: [id], onDelete: Restrict)
+  @@unique([medicationId, pharmacyLocationId, program])
+  @@index([pharmacyLocationId, program, enabled])
+  @@index([medicationId, enabled])
+}
+
+
+/// Lote físico por medicamento e local. Saldos só mudam junto com movimento registrado.
+model MedicationBatch {
+  id                      String                @id @default(uuid())
+  medicationId            String
+  pharmacyLocationId      String
+  manufacturer            String                @db.VarChar(160)
+  batchNumber             String                @db.VarChar(100)
+  manufacturedAt          DateTime?             @db.Date
+  expiresAt               DateTime              @db.Date
+  receivedAt              DateTime              @default(now())
+  sourceDocumentReference String?               @db.VarChar(160)
+  quantityReceived        Int
+  quantityOnHand          Int
+  quantityQuarantined     Int                   @default(0)
+  status                  MedicationBatchStatus @default(AVAILABLE)
+  receivedById            String
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+  medication              Medication            @relation(fields: [medicationId], references: [id], onDelete: Restrict)
+  pharmacyLocation        PharmacyLocation      @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
+  receivedBy              User                  @relation("MedicationBatchReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
+  movements               StockMovement[]
+  reservations             MedicationReservation[]
+  dispensations            Dispensation[]
+  inventoryCounts         InventoryCount[]
+  transferItems           StockTransferItem[] @relation("TransferSourceBatch")
+  receivedTransferItems   StockTransferItem[] @relation("TransferReceivedBatch")
+  @@unique([medicationId, pharmacyLocationId, manufacturer, batchNumber])
+  @@index([pharmacyLocationId, status, expiresAt])
+  @@index([medicationId, pharmacyLocationId, expiresAt])
+}
+
+/// Reserva de quantidade por lote. Não altera o saldo físico; reduz apenas o saldo disponível.
+model MedicationReservation {
+  id                    String                     @id @default(uuid())
+  pharmacyLocationId    String
+  patientRecordId       String
+  batchId               String
+  quantity              Int
+  status                MedicationReservationStatus @default(ACTIVE)
+  prescriptionReference String?                    @db.VarChar(160)
+  confirmedDocuments    String[]                   @default([])
+  program               PharmacyProgram            @default(MUNICIPAL_BASIC)
+  notes                 String?                    @db.VarChar(500)
+  createdById           String
+  releasedById          String?
+  releaseReason         String?                    @db.VarChar(500)
+  expiresAt             DateTime
+  createdAt             DateTime                   @default(now())
+  updatedAt             DateTime                   @updatedAt
+  releasedAt            DateTime?
+  dispensedAt           DateTime?
+  pharmacyLocation      PharmacyLocation           @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
+  patientRecord         PatientRecord              @relation(fields: [patientRecordId], references: [id], onDelete: Restrict)
+  batch                 MedicationBatch            @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  createdBy             User                       @relation("MedicationReservationCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  releasedBy            User?                      @relation("MedicationReservationReleasedBy", fields: [releasedById], references: [id], onDelete: Restrict)
+  dispensation          Dispensation?
+  @@index([pharmacyLocationId, status, expiresAt])
+  @@index([patientRecordId, status, createdAt])
+  @@index([batchId, status, expiresAt])
+}
+
+/// Pedido do cidadão; não reserva nem reduz estoque até análise da equipe farmacêutica.
+model PharmacyCitizenRequest {
+  id                  String                       @id @default(uuid())
+  patientRecordId     String
+  medicationId        String
+  pharmacyLocationId  String
+  program             PharmacyProgram
+  requestedQuantity   Int
+  prescriptionReference String?                    @db.VarChar(160)
+  notes               String?                      @db.VarChar(500)
+  status              PharmacyCitizenRequestStatus @default(REQUESTED)
+  reviewNotes         String?                      @db.VarChar(500)
+  reviewedById        String?
+  reviewedAt          DateTime?
+  createdAt           DateTime                     @default(now())
+  updatedAt           DateTime                     @updatedAt
+  patientRecord       PatientRecord                @relation(fields: [patientRecordId], references: [id], onDelete: Restrict)
+  medication          Medication                   @relation(fields: [medicationId], references: [id], onDelete: Restrict)
+  pharmacyLocation    PharmacyLocation             @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
+  reviewedBy          User?                        @relation("PharmacyCitizenRequestReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  @@index([patientRecordId, status, createdAt])
+  @@index([pharmacyLocationId, status, createdAt])
+  @@index([medicationId, pharmacyLocationId, program])
+}
+
+/// Registro definitivo de entrega; só é criado quando o medicamento é fisicamente entregue.
+model Dispensation {
+  id                String                @id @default(uuid())
+  reservationId     String                @unique
+  pharmacyLocationId String
+  patientRecordId   String
+  batchId           String
+  quantity          Int
+  documentReference String?               @db.VarChar(160)
+  deliveredAt       DateTime              @default(now())
+  dispensedById     String
+  notes             String?               @db.VarChar(500)
+  reservation       MedicationReservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  pharmacyLocation  PharmacyLocation      @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
+  patientRecord     PatientRecord         @relation(fields: [patientRecordId], references: [id], onDelete: Restrict)
+  batch             MedicationBatch       @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  dispensedBy       User                  @relation("DispensationActor", fields: [dispensedById], references: [id], onDelete: Restrict)
+  @@index([pharmacyLocationId, deliveredAt])
+  @@index([patientRecordId, deliveredAt])
+  @@index([batchId, deliveredAt])
+}
+
+/// Livro-razão imutável: movimentos positivos; sentido define entrada ou saída.
+model StockMovement {
+  id                    String            @id @default(uuid())
+  batchId               String
+  pharmacyLocationId    String
+  movementType          StockMovementType
+  quantity              Int
+  sourceLocationId      String?
+  destinationLocationId String?
+  referenceType         String?           @db.VarChar(60)
+  referenceId           String?           @db.VarChar(100)
+  documentReference     String?           @db.VarChar(160)
+  reason                String?           @db.VarChar(500)
+  actorId               String
+  approvedById          String?
+  occurredAt            DateTime          @default(now())
+  createdAt             DateTime          @default(now())
+  batch                 MedicationBatch   @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  pharmacyLocation      PharmacyLocation  @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
+  actor                 User              @relation("StockMovementActor", fields: [actorId], references: [id], onDelete: Restrict)
+  @@index([pharmacyLocationId, createdAt])
+  @@index([batchId, createdAt])
+  @@index([movementType, createdAt])
+}
+
+
+/// Contagem física segregada; fechamento depende de aprovação por outro usuário.
+model InventorySession {
+  id                String                @id @default(uuid())
+  pharmacyLocationId String
+  status            InventorySessionStatus @default(OPEN)
+  note              String?               @db.VarChar(500)
+  createdById       String
+  reviewedById      String?
+  createdAt         DateTime              @default(now())
+  submittedAt       DateTime?
+  reviewedAt        DateTime?
+  reviewNote        String?               @db.VarChar(500)
+  pharmacyLocation PharmacyLocation      @relation(fields: [pharmacyLocationId], references: [id], onDelete: Restrict)
+  createdBy         User                  @relation("InventoryCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  reviewedBy        User?                 @relation("InventoryReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
+  counts            InventoryCount[]
+  @@index([pharmacyLocationId, status, createdAt])
+}
+
+model InventoryCount {
+  id              String   @id @default(uuid())
+  sessionId       String
+  batchId         String
+  expectedQuantity Int
+  countedQuantity Int?
+  discrepancyReason String? @db.VarChar(500)
+  countedById     String?
+  countedAt       DateTime?
+  createdAt       DateTime @default(now())
+  session         InventorySession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  batch           MedicationBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  countedBy       User? @relation("InventoryCountedBy", fields: [countedById], references: [id], onDelete: Restrict)
+  @@unique([sessionId, batchId])
+  @@index([batchId])
+}
+
+
+/// Transferência rastreada entre dois estoques independentes.
+model StockTransfer {
+  id                    String              @id @default(uuid())
+  sourceLocationId      String
+  destinationLocationId String
+  status                StockTransferStatus @default(REQUESTED)
+  requestNote           String?             @db.VarChar(500)
+  decisionNote          String?             @db.VarChar(500)
+  documentReference     String?             @db.VarChar(160)
+  requestedById         String
+  approvedById          String?
+  dispatchedById        String?
+  receivedById          String?
+  requestedAt           DateTime            @default(now())
+  approvedAt            DateTime?
+  dispatchedAt          DateTime?
+  receivedAt            DateTime?
+  sourceLocation        PharmacyLocation    @relation("StockTransferSource", fields: [sourceLocationId], references: [id], onDelete: Restrict)
+  destinationLocation   PharmacyLocation    @relation("StockTransferDestination", fields: [destinationLocationId], references: [id], onDelete: Restrict)
+  requestedBy           User                @relation("StockTransferRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvedBy            User?               @relation("StockTransferApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  dispatchedBy          User?               @relation("StockTransferDispatchedBy", fields: [dispatchedById], references: [id], onDelete: Restrict)
+  receivedBy            User?               @relation("StockTransferReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
+  items                 StockTransferItem[]
+  incident              StockTransferIncident?
+  returnProcess         StockTransferReturn?
+  @@index([sourceLocationId, status, requestedAt])
+  @@index([destinationLocationId, status, requestedAt])
+}
+
+model StockTransferItem {
+  id               String          @id @default(uuid())
+  transferId       String
+  sourceBatchId    String
+  receivedBatchId  String?
+  quantity         Int
+  transfer         StockTransfer   @relation(fields: [transferId], references: [id], onDelete: Restrict)
+  sourceBatch      MedicationBatch @relation("TransferSourceBatch", fields: [sourceBatchId], references: [id], onDelete: Restrict)
+  receivedBatch    MedicationBatch? @relation("TransferReceivedBatch", fields: [receivedBatchId], references: [id], onDelete: Restrict)
+  @@unique([transferId, sourceBatchId])
+  @@index([sourceBatchId])
+  @@index([receivedBatchId])
+}
+
+
+/// Ocorrência de recebimento divergente. Não credita estoque nem altera o livro-razão.
+model StockTransferIncident {
+  id                String        @id @default(uuid())
+  transferId        String        @unique
+  reportedById      String
+  documentReference String        @db.VarChar(160)
+  incidentType      String        @db.VarChar(40)
+  status            StockTransferIncidentStatus @default(OPEN)
+  reviewedById      String?
+  reviewedAt        DateTime?
+  reviewNote        String?       @db.VarChar(500)
+  details           String        @db.VarChar(1000)
+  reportedItems     Json
+  createdAt         DateTime      @default(now())
+  transfer          StockTransfer @relation(fields: [transferId], references: [id], onDelete: Restrict)
+  physicalReceipt   StockTransferIncidentPhysicalReceipt?
+  reportedBy        User          @relation("TransferIncidentReporter", fields: [reportedById], references: [id], onDelete: Restrict)
+  reviewedBy        User?         @relation("TransferIncidentReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  resolvedById      String?
+  resolvedAt        DateTime?
+  resolutionNote    String?       @db.VarChar(1000)
+  resolutionDocumentReference String? @db.VarChar(160)
+  resolutionItems   Json?
+  resolvedBy        User?         @relation("TransferIncidentResolver", fields: [resolvedById], references: [id], onDelete: Restrict)
+  @@index([reportedById, createdAt])
+  @@index([resolvedById, resolvedAt])
+}
+
+
+/// Confirmação física única da destinação aprovada de uma ocorrência de transferência.
+model StockTransferIncidentPhysicalReceipt {
+  id                String               @id @default(uuid())
+  incidentId        String               @unique
+  confirmedById     String
+  documentReference String               @db.VarChar(160)
+  items             Json
+  confirmedAt       DateTime             @default(now())
+  incident          StockTransferIncident @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+  confirmedBy       User                 @relation(fields: [confirmedById], references: [id], onDelete: Restrict)
+  @@index([confirmedById, confirmedAt])
+}
+
+
+enum StockTransferReturnStatus {
+  PENDING
+  DISPATCHED
+  RECEIVED
+}
+
+/// Devolução física rastreada, sem recreditar a origem antes do recebimento.
+model StockTransferReturn {
+  id                String                    @id @default(uuid())
+  transferId        String                    @unique
+  status            StockTransferReturnStatus @default(PENDING)
+  items             Json
+  createdById       String
+  dispatchedById    String?
+  receivedById      String?
+  dispatchDocumentReference String?           @db.VarChar(160)
+  receiptDocumentReference  String?            @db.VarChar(160)
+  createdAt         DateTime                  @default(now())
+  dispatchedAt      DateTime?
+  receivedAt        DateTime?
+  transfer          StockTransfer             @relation(fields: [transferId], references: [id], onDelete: Restrict)
+  createdBy         User                      @relation("TransferReturnCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  dispatchedBy      User?                     @relation("TransferReturnDispatcher", fields: [dispatchedById], references: [id], onDelete: Restrict)
+  receivedBy        User?                     @relation("TransferReturnReceiver", fields: [receivedById], references: [id], onDelete: Restrict)
+  @@index([status, createdAt])
 }

@@ -1,0 +1,46 @@
+name: Validar migrações farmacêuticas (banco isolado)
+
+on:
+  push:
+    branches:
+      - feature/modulo-farmaceutico-arquitetura
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  migrate-isolated:
+    if: github.ref == 'refs/heads/feature/modulo-farmaceutico-arquitetura'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout da branch de desenvolvimento
+        uses: actions/checkout@v4
+        with:
+          ref: feature/modulo-farmaceutico-arquitetura
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Aplicar migrações somente no banco isolado
+        env:
+          DATABASE_URL: ${{ secrets.NEON_TEST_DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "Secret NEON_TEST_DATABASE_URL não configurado."
+            exit 1
+          fi
+          npx prisma migrate resolve --rolled-back 20261213120000_pharmacy_rt_active_unique --schema=backend/prisma/schema.prisma
+          npx prisma migrate deploy --schema=backend/prisma/schema.prisma
+
+      - name: Confirmar estado das migrações
+        env:
+          DATABASE_URL: ${{ secrets.NEON_TEST_DATABASE_URL }}
+        run: npx prisma migrate status --schema=backend/prisma/schema.prisma

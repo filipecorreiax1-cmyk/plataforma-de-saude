@@ -109,6 +109,10 @@
                     <h3>Vacinação</h3>
                     <p>Confira vacinas disponíveis, campanhas e orientações.</p><a class="link-button" href="#vacinas">Ver vacinas <i data-lucide="arrow-right"></i></a>
                 </article>
+                <article class="service-card"><span class="service-icon teal"><i data-lucide="pill"></i></span>
+                    <h3>Medicamentos</h3>
+                    <p>Consulte farmácias municipais habilitadas e envie um pedido de medicamento.</p><button class="link-button" id="pharmacy-request-open" type="button">Consultar medicamentos <i data-lucide="arrow-right"></i></button>
+                </article>
             </div>
         </section>
         <section class="section" id="patient-requests-panel" hidden>
@@ -241,6 +245,31 @@
             <p class="location-note">A reserva é para o período de atendimento, não para um horário exato. O posto organiza o atendimento presencial conforme sua rotina e capacidade.</p>
             <p id="schedule-error" class="form-error" role="alert"></p><button class="button button-primary full" type="submit">Confirmar solicitação</button>
         </form>
+    </dialog>
+    <dialog id="pharmacy-request-dialog" aria-labelledby="pharmacy-request-title">
+        <div class="dialog-content">
+            <button class="dialog-close" type="button" data-close aria-label="Fechar">×</button>
+            <span class="eyebrow">Assistência farmacêutica municipal</span>
+            <h2 id="pharmacy-request-title">Solicitar medicamento</h2>
+            <p class="muted">Escolha um medicamento e uma farmácia habilitada do município. O pedido será analisado pela equipe; o envio não reserva estoque nem garante a entrega.</p>
+            <form id="pharmacy-citizen-form">
+                <label for="pharmacy-citizen-item">Medicamento e farmácia</label>
+                <select id="pharmacy-citizen-item" required><option value="">Carregando opções...</option></select>
+                <div class="form-grid">
+                    <label for="pharmacy-citizen-quantity">Quantidade solicitada</label>
+                    <input id="pharmacy-citizen-quantity" type="number" min="1" max="100" value="1" required>
+                    <label for="pharmacy-citizen-prescription">Referência da receita (se tiver)</label>
+                    <input id="pharmacy-citizen-prescription" maxlength="160" placeholder="Número ou identificação da receita">
+                </div>
+                <label for="pharmacy-citizen-notes">Observações (opcional)</label>
+                <textarea id="pharmacy-citizen-notes" rows="3" maxlength="500" placeholder="Informações adicionais para a equipe farmacêutica"></textarea>
+                <p class="location-note">A receita e os documentos originais poderão ser solicitados pela farmácia. Não envie dados de saúde desnecessários neste campo.</p>
+                <p id="pharmacy-citizen-error" class="form-error" role="alert"></p>
+                <button class="button button-primary full" type="submit">Enviar pedido</button>
+            </form>
+            <div class="section-heading"><div><span class="eyebrow">Acompanhamento</span><h3>Meus pedidos de medicamentos</h3></div><button class="button button-outline" id="pharmacy-requests-refresh" type="button">Atualizar</button></div>
+            <div id="pharmacy-citizen-requests" class="staff-list" aria-live="polite"><p class="muted">Entre na sua conta para consultar seus pedidos.</p></div>
+        </div>
     </dialog>
     <dialog id="appointments-dialog" aria-labelledby="appointments-title">
         <div class="dialog-content"><button class="dialog-close" type="button" data-close

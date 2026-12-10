@@ -1,5 +1,7 @@
 require("dotenv").config();
-const path=require("node:path"),express=require("express"),helmet=require("helmet"),cookieParser=require("cookie-parser"),rateLimit=require("express-rate-limit"),bcrypt=require("bcryptjs"),jwt=require("jsonwebtoken"),speakeasy=require("speakeasy"),{PrismaClient}=require("@prisma/client"),{z}=require("zod");
+const path=require("node:path"),crypto=require("node:crypto"),{Readable}=require("node:stream"),express=require("express"),helmet=require("helmet"),cookieParser=require("cookie-parser"),rateLimit=require("express-rate-limit"),bcrypt=require("bcryptjs"),jwt=require("jsonwebtoken"),speakeasy=require("speakeasy"),{PrismaClient}=require("@prisma/client"),{z}=require("zod");
+const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation}=require("./pharmacy-domain");
+const {isPharmacyPermissionValid}=require("./pharmacy-permissions");
 const app=express(),prisma=new PrismaClient(),PORT=process.env.PORT||3000,SECRET=process.env.JWT_SECRET;
 if (!SECRET || SECRET.length < 32) {
   throw new Error("Configure JWT_SECRET com ao menos 32 caracteres.");
@@ -14,20 +16,22 @@ app.get("/", (req, res) => {
   res.sendFile(path.join(__dirname, "../../index.html"));
 });
 const {cpfOk,cpfMask,susMask}=require("./validation");
+const {createQaAdminBootstrapRouter}=require("./qa-admin-bootstrap");
 const {hashPatientIdentifier,identifierLast4}=require("./patient-identity");
 const {saoPauloDate,isOperatingDate,isAllowedPeriod,isAllowedOperatingSchedule,isWithinPeriodTimes,isWithinAllowedHours,nextOperatingDates,localTime}=require("./operating-calendar");
 const {isUnitOpenForDate,isUnitOpenForSchedule}=require("./unit-operating-calendar");
 const {isUnitOpenAt,nextUnitResponseDeadline}=require("./service-request-deadline");
 const safe=u=>({id:u.id,name:u.name,email:u.email,role:u.role,cpf:cpfMask(u.cpf),susCard:susMask(u.susCard),phone:u.phone,twoFactorOn:u.twoFactorOn});
-const token=u=>jwt.sign({sub:u.id},SECRET,{expiresIn:"8h",issuer:"saude",audience:"portal"});
-const auth=()=>async(req,res,next)=>{try{const t=req.cookies.saude_session||(req.headers.authorization||"").replace(/^Bearer /i,"");if(!t)return res.status(401).json({error:"Faça login para continuar."});const p=jwt.verify(t,SECRET,{issuer:"saude",audience:"portal"});const u=await prisma.user.findUnique({where:{id:p.sub}});if(!u||!u.active)return res.status(401).json({error:"Sessão inválida."});req.user=u;next()}catch{return res.status(401).json({error:"Sessão expirada ou inválida."})}};
+const token=(u,mfaVerified=false)=>jwt.sign({sub:u.id,mfa:Boolean(mfaVerified)},SECRET,{expiresIn:"8h",issuer:"saude",audience:"portal"});
+const auth=()=>async(req,res,next)=>{try{const t=req.cookies.saude_session||(req.headers.authorization||"").replace(/^Bearer /i,"");if(!t)return res.status(401).json({error:"Faça login para continuar."});const p=jwt.verify(t,SECRET,{issuer:"saude",audience:"portal"});const u=await prisma.user.findUnique({where:{id:p.sub}});if(!u||!u.active)return res.status(401).json({error:"Sessão inválida."});req.user=u;req.authClaims=p;next()}catch{return res.status(401).json({error:"Sessão expirada ou inválida."})}};
 const roles=(...r)=>(req,res,next)=>{
- if(req.user.role==="ADMIN"&&!req.user.twoFactorOn&&!req.path.includes("/2fa/"))return res.status(403).json({error:"Configure a autenticação em duas etapas da conta administradora antes de continuar."});
+ if(req.user.role==="ADMIN"&&(!req.user.twoFactorOn||req.authClaims?.mfa!==true)&&!req.path.includes("/2fa/"))return res.status(403).json({error:"Entre novamente com o código de autenticação em duas etapas para continuar."});
  return r.includes(req.user.role)?next():res.status(403).json({error:"Acesso não autorizado."});
 };
 const log=(actorId,action,entity,entityId)=>prisma.auditEvent.create({data:{actorId,action,entity,entityId}}).catch(()=>{});
 const cpfSchema=z.string().transform(v=>v.replace(/\D/g,"")).refine(cpfOk,"CPF inválido");
 app.get("/api/health",(q,s)=>s.json({status:"ok"}));
+app.use("/api/qa/bootstrap-admin",createQaAdminBootstrapRouter({prisma,cpfOk}));
 app.get("/api/internal/expire-service-requests",async(req,res)=>{
  const secret=process.env.CRON_SECRET;
  if(!secret||req.get("authorization")!=="Bearer "+secret)return res.status(401).json({error:"Acesso não autorizado."});
@@ -40,7 +44,7 @@ app.get("/api/internal/expire-service-requests",async(req,res)=>{
 });
 
 app.post("/api/auth/register",registerLimiter,async(req,res)=>{try{const d=z.object({name:z.string().trim().min(3).max(100),email:z.string().email().max(160),password:z.string().min(10).max(72),cpf:cpfSchema,phone:z.string().min(10).max(20),susCard:z.string().optional(),privacyNoticeAccepted:z.literal(true)}).parse(req.body);const email=d.email.toLowerCase();if(await prisma.user.findFirst({where:{OR:[{email},{cpf:d.cpf}]}}))return res.status(409).json({error:"Já existe cadastro com este e-mail ou CPF."});const u=await prisma.user.create({data:{name:d.name,email,cpf:d.cpf,phone:d.phone,susCard:d.susCard?d.susCard.replace(/\D/g,""):null,privacyNoticeAcceptedAt:new Date(),passwordHash:await bcrypt.hash(d.password,12),role:"PATIENT"}});await log(u.id,"PATIENT_REGISTERED","User",u.id);res.status(201).json({message:"Cadastro realizado. Faça login para continuar.",user:safe(u)})}catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível realizar o cadastro."})}});
-app.post("/api/auth/login",loginLimiter,async(req,res)=>{try{const d=z.object({email:z.string().email(),password:z.string().min(1),otp:z.string().optional()}).parse(req.body);const u=await prisma.user.findUnique({where:{email:d.email.toLowerCase()}});if(!u||!u.active||!await bcrypt.compare(d.password,u.passwordHash))return res.status(401).json({error:"E-mail ou senha incorretos."});const requires2FA=["DOCTOR","NURSE","RECEPTIONIST","PHARMACIST","COORDINATOR"].includes(u.role)||(u.role==="ADMIN"&&u.twoFactorOn);if(requires2FA&&(!u.twoFactorOn||!u.twoFactorSecret))return res.status(403).json({error:"Esta conta profissional precisa ter a autenticação em duas etapas configurada e ativada pelo administrador antes do primeiro acesso."});if(requires2FA&&!d.otp)return res.json({requiresTwoFactor:true,message:"Senha confirmada. Informe o código de 6 dígitos do aplicativo autenticador e entre novamente."});if(requires2FA&&!speakeasy.totp.verify({secret:u.twoFactorSecret,encoding:"base32",token:d.otp,window:1}))return res.status(401).json({error:"Código de autenticação em duas etapas inválido. Confira o código atual do aplicativo autenticador."});res.cookie("saude_session",token(u),{httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"strict",maxAge:28800000,path:"/"});await log(u.id,"LOGIN","User",u.id);res.json({user:safe(u)})}catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Dados de acesso inválidos."})}});
+app.post("/api/auth/login",loginLimiter,async(req,res)=>{try{const d=z.object({email:z.string().email(),password:z.string().min(1),otp:z.string().optional()}).parse(req.body);const u=await prisma.user.findUnique({where:{email:d.email.toLowerCase()}});if(!u||!u.active||!await bcrypt.compare(d.password,u.passwordHash))return res.status(401).json({error:"E-mail ou senha incorretos."});const requires2FA=["DOCTOR","NURSE","RECEPTIONIST","PHARMACIST","COORDINATOR"].includes(u.role)||(u.role==="ADMIN"&&u.twoFactorOn);if(requires2FA&&(!u.twoFactorOn||!u.twoFactorSecret))return res.status(403).json({error:"Esta conta profissional precisa ter a autenticação em duas etapas configurada e ativada pelo administrador antes do primeiro acesso."});if(requires2FA&&!d.otp)return res.json({requiresTwoFactor:true,message:"Senha confirmada. Informe o código de 6 dígitos do aplicativo autenticador e entre novamente."});if(requires2FA&&!speakeasy.totp.verify({secret:u.twoFactorSecret,encoding:"base32",token:d.otp,window:1}))return res.status(401).json({error:"Código de autenticação em duas etapas inválido. Confira o código atual do aplicativo autenticador."});res.cookie("saude_session",token(u,requires2FA),{httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"strict",maxAge:28800000,path:"/"});await log(u.id,"LOGIN","User",u.id);res.json({user:safe(u)})}catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Dados de acesso inválidos."})}});
 app.post("/api/auth/logout",(q,s)=>s.clearCookie("saude_session",{httpOnly:true,sameSite:"strict",secure:process.env.NODE_ENV==="production",path:"/"}).json({message:"Sessão encerrada."}));
 app.get("/api/auth/me",auth(),(q,s)=>s.json({user:safe(q.user)}));
 // Provisionamento de 2FA: somente administrador pode iniciar; o profissional confirma o código no app autenticador.
@@ -530,10 +534,19 @@ app.post("/api/admin/units/:id/staff",auth(),roles("ADMIN"),async(req,res)=>{
  }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível vincular o profissional."})}
 });
 app.delete("/api/admin/units/:id/staff/:userId",auth(),roles("ADMIN"),async(req,res)=>{
- const result=await prisma.healthUnitStaff.deleteMany({where:{healthUnitId:req.params.id,userId:req.params.userId}});
- if(!result.count)return res.status(404).json({error:"Vínculo não encontrado."});
- await log(req.user.id,"HEALTH_UNIT_STAFF_UNASSIGNED","HealthUnitStaff",req.params.id+":"+req.params.userId);
- res.json({message:"Vínculo removido."});
+ try{
+  const unitId=req.params.id,userId=req.params.userId;
+  const activeResponsibility=await prisma.pharmacyTechnicalResponsibility.findFirst({where:{professionalUserId:userId,pharmacyLocation:{healthUnitId:unitId},status:"ACTIVE"},select:{id:true}});
+  if(activeResponsibility)return res.status(409).json({error:"Este profissional possui designação de responsável técnico ativa nesta unidade. Encerre ou substitua formalmente a designação antes de remover o vínculo."});
+  const result=await prisma.$transaction(async tx=>{
+   const removed=await tx.healthUnitStaff.deleteMany({where:{healthUnitId:unitId,userId}});
+   if(removed.count)await tx.pharmacyStaffPermission.updateMany({where:{userId,pharmacyLocation:{healthUnitId:unitId},revokedAt:null},data:{revokedAt:new Date()}});
+   return removed;
+  });
+  if(!result.count)return res.status(404).json({error:"Vínculo não encontrado."});
+  await log(req.user.id,"HEALTH_UNIT_STAFF_UNASSIGNED","HealthUnitStaff",unitId+":"+userId);
+  res.json({message:"Vínculo removido. As permissões farmacêuticas locais também foram revogadas; o histórico foi preservado."});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível remover o vínculo."})}
 });
 app.delete("/api/admin/units/:id/doctors/:doctorId",auth(),roles("ADMIN"),async(req,res)=>{
  const result=await prisma.$transaction(async tx=>{const removed=await tx.healthUnitDoctor.deleteMany({where:{healthUnitId:req.params.id,doctorId:req.params.doctorId}});if(removed.count)await tx.scheduleSlot.updateMany({where:{healthUnitId:req.params.id,doctorId:req.params.doctorId,isOpen:true},data:{isOpen:false}});return removed;});
@@ -566,9 +579,14 @@ app.patch("/api/admin/staff/:id/status",auth(),roles("ADMIN"),async(req,res)=>{
   const staff=await prisma.user.findUnique({where:{id:req.params.id}});
   if(!staff||!["DOCTOR","NURSE","RECEPTIONIST","PHARMACIST","COORDINATOR"].includes(staff.role))return res.status(404).json({error:"Profissional não encontrado."});
   if(staff.id===req.user.id)return res.status(400).json({error:"Não é permitido desativar a própria conta por esta função."});
+  if(!active&&staff.role==="PHARMACIST"){
+   const responsibility=await prisma.pharmacyTechnicalResponsibility.findFirst({where:{professionalUserId:staff.id,status:"ACTIVE"},select:{id:true}});
+   if(responsibility)return res.status(409).json({error:"Este farmacêutico possui designação de responsável técnico ativa. Encerre ou substitua formalmente a designação antes de desativar a conta."});
+  }
   await prisma.$transaction(async tx=>{
    await tx.user.update({where:{id:staff.id},data:{active}});
    if(!active&&staff.role==="DOCTOR")await tx.scheduleSlot.updateMany({where:{doctorId:staff.id,isOpen:true,startsAt:{gt:new Date()}},data:{isOpen:false}});
+   if(!active&&staff.role==="PHARMACIST")await tx.pharmacyStaffPermission.updateMany({where:{userId:staff.id,revokedAt:null},data:{revokedAt:new Date()}});
   });
   await log(req.user.id,active?"STAFF_REACTIVATED":"STAFF_DEACTIVATED","User",staff.id);
   res.json({message:active?"Profissional reativado. Revise e publique novos horários quando estiver pronto.":"Profissional desativado. Novos agendamentos foram bloqueados; consultas existentes e histórico foram preservados."});
@@ -576,23 +594,1048 @@ app.patch("/api/admin/staff/:id/status",auth(),roles("ADMIN"),async(req,res)=>{
 });
 app.post("/api/admin/staff",auth(),roles("ADMIN"),async(req,res)=>{
  try{
-  const d=z.object({name:z.string().trim().min(3).max(100),email:z.string().email(),cpf:cpfSchema,phone:z.string().min(10).max(20),password:z.string().min(12).max(72),role:z.enum(["DOCTOR","NURSE","RECEPTIONIST","PHARMACIST","COORDINATOR"]),specialties:z.array(z.string().trim().min(2).max(80)).max(12).optional().default([]),unitId:z.string().uuid().optional()}).parse(req.body);
-  const specialties=[...new Set(d.specialties.map(x=>x.trim()).filter(Boolean))];
+  const d=z.object({name:z.string().trim().min(3).max(100),email:z.string().email(),cpf:cpfSchema,phone:z.string().min(10).max(20),password:z.string().min(12).max(72),role:z.enum(["DOCTOR","NURSE","RECEPTIONIST","PHARMACIST","COORDINATOR"]),specialties:z.array(z.string().trim().min(2).max(80)).max(12).optional().default([]),unitId:z.string().uuid().optional(),unitIds:z.array(z.string().uuid()).max(30).optional().default([])}).parse(req.body);
+  const specialties=[...new Set(d.specialties.map(x=>x.trim()).filter(Boolean))],unitIds=[...new Set(d.unitIds)];
   if(d.role==="DOCTOR"&&!specialties.length)return res.status(400).json({error:"Informe ao menos uma especialidade para o médico."});
   const email=d.email.toLowerCase();
   if(await prisma.user.findFirst({where:{OR:[{email},{cpf:d.cpf}]}}))return res.status(409).json({error:"E-mail ou CPF já cadastrado."});
   if(d.role==="RECEPTIONIST"&&!d.unitId)return res.status(400).json({error:"Selecione a unidade do recepcionista."});
-  if(d.role!=="RECEPTIONIST"&&d.unitId)return res.status(400).json({error:"Vínculo inicial por este formulário é exclusivo da recepção."});
+  if(d.role==="RECEPTIONIST"&&unitIds.length)return res.status(400).json({error:"O cadastro de recepcionista exige somente uma unidade."});
+  if(d.role==="PHARMACIST"&&!unitIds.length)return res.status(400).json({error:"Selecione ao menos uma unidade para o farmacêutico."});
+  if(d.role==="PHARMACIST"&&d.unitId)return res.status(400).json({error:"Para farmacêutico, utilize a seleção de uma ou mais unidades."});
+  if(!["RECEPTIONIST","PHARMACIST"].includes(d.role)&&(d.unitId||unitIds.length))return res.status(400).json({error:"Este perfil não aceita vínculo inicial por este formulário."});
   const u=await prisma.$transaction(async tx=>{
+   if(d.role==="PHARMACIST"){
+    const units=await tx.healthUnit.findMany({where:{id:{in:unitIds},active:true},select:{id:true}});
+    if(units.length!==unitIds.length)throw Object.assign(new Error("Uma ou mais unidades não foram encontradas ou estão inativas."),{status:400});
+   }
+   if(d.role==="RECEPTIONIST"){
+    const unit=await tx.healthUnit.findFirst({where:{id:d.unitId,active:true},select:{id:true}});
+    if(!unit)throw Object.assign(new Error("Unidade não encontrada ou inativa."),{status:400});
+   }
    const created=await tx.user.create({data:{name:d.name,email,cpf:d.cpf,phone:d.phone,passwordHash:await bcrypt.hash(d.password,12),role:d.role}});
    if(d.role==="DOCTOR")await tx.doctorSpecialty.createMany({data:specialties.map((name,index)=>({doctorId:created.id,name,isPrimary:index===0}))});
-   if(d.role==="RECEPTIONIST"){const unit=await tx.healthUnit.findFirst({where:{id:d.unitId,active:true}});if(!unit)throw Object.assign(new Error("Unidade não encontrada ou inativa."),{status:400});await tx.healthUnitStaff.create({data:{healthUnitId:unit.id,userId:created.id}});}
+   if(d.role==="RECEPTIONIST")await tx.healthUnitStaff.create({data:{healthUnitId:d.unitId,userId:created.id}});
+   if(d.role==="PHARMACIST")await tx.healthUnitStaff.createMany({data:unitIds.map(healthUnitId=>({healthUnitId,userId:created.id}))});
    return created;
-  });
+  },{maxWait:10000,timeout:15000});
   await log(req.user.id,"STAFF_CREATED","User",u.id);
-  res.status(201).json({staff:{id:u.id,name:u.name,email:u.email,role:u.role,twoFactorOn:false},message:"Profissional cadastrado. Configure o 2FA antes de liberar o acesso."});
- }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível cadastrar o profissional."})}
+  res.status(201).json({staff:{id:u.id,name:u.name,email:u.email,role:u.role,twoFactorOn:false},message:d.role==="PHARMACIST"?"Farmacêutico cadastrado e vinculado às unidades selecionadas. Configure o 2FA e as permissões de cada farmácia antes de liberar o acesso.":"Profissional cadastrado. Configure o 2FA antes de liberar o acesso."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível cadastrar o profissional."})}
 });
+
+// Catálogo municipal: inativação preserva referências e histórico.
+app.get("/api/admin/pharmacy/medications",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const medications=await prisma.medication.findMany({orderBy:[{active:"desc"},{name:"asc"}],include:{_count:{select:{pharmacyRules:true}}}});
+  res.json({medications});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar o catálogo de medicamentos."})}
+});
+app.post("/api/admin/pharmacy/medications",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({
+   code:z.string().trim().max(60).regex(/^[A-Za-z0-9._-]+$/).optional().nullable(),
+   name:z.string().trim().min(2).max(180),activeIngredient:z.string().trim().min(2).max(180),
+   concentration:z.string().trim().min(1).max(100),pharmaceuticalForm:z.string().trim().min(2).max(100),
+   presentation:z.string().trim().min(1).max(160),unitOfMeasure:z.string().trim().min(1).max(40),
+   classification:z.enum(["BASIC","SPECIALIZED","CONTROLLED","OTHER"]).default("BASIC"),
+   requiresPrescription:z.boolean().default(true),
+   controlledCategory:z.enum(["ANTIMICROBIAL","CONTROLLED_A","CONTROLLED_B","CONTROLLED_C","OTHER"]).nullable().optional(),
+   storageInstructions:z.string().trim().max(1000).optional().nullable()
+  }).parse(req.body);
+  if(d.classification==="CONTROLLED"&&!d.controlledCategory)return res.status(400).json({error:"Informe a categoria regulatória do medicamento controlado."});
+  if(d.classification!=="CONTROLLED"&&d.controlledCategory)return res.status(400).json({error:"Categoria controlada só pode ser informada para classificação CONTROLLED."});
+  if(d.classification==="CONTROLLED"&&!d.requiresPrescription)return res.status(400).json({error:"Medicamento controlado deve exigir receita."});
+  const medication=await prisma.medication.create({data:{...d,code:d.code?.toUpperCase()||null,createdById:req.user.id}});
+  await log(req.user.id,"PHARMACY_MEDICATION_CREATED","Medication",medication.id);
+  res.status(201).json({medication,message:"Medicamento cadastrado no catálogo. Ainda não há estoque nem disponibilidade de retirada associados."});
+ }catch(e){logError(e,req);res.status(e.code==="P2002"?409:400).json({error:e.code==="P2002"?"Já existe medicamento com esse código.":validationMessage(e)||"Não foi possível cadastrar o medicamento."})}
+});
+app.patch("/api/admin/pharmacy/medications/:medicationId",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({
+   code:z.string().trim().max(60).regex(/^[A-Za-z0-9._-]+$/).nullable().optional(),
+   name:z.string().trim().min(2).max(180).optional(),activeIngredient:z.string().trim().min(2).max(180).optional(),
+   concentration:z.string().trim().min(1).max(100).optional(),pharmaceuticalForm:z.string().trim().min(2).max(100).optional(),
+   presentation:z.string().trim().min(1).max(160).optional(),unitOfMeasure:z.string().trim().min(1).max(40).optional(),
+   classification:z.enum(["BASIC","SPECIALIZED","CONTROLLED","OTHER"]).optional(),
+   requiresPrescription:z.boolean().optional(),
+   controlledCategory:z.enum(["ANTIMICROBIAL","CONTROLLED_A","CONTROLLED_B","CONTROLLED_C","OTHER"]).nullable().optional(),
+   storageInstructions:z.string().trim().max(1000).nullable().optional(),active:z.boolean().optional()
+  }).refine(v=>Object.keys(v).length>0).parse(req.body);
+  const current=await prisma.medication.findUnique({where:{id:req.params.medicationId},select:{id:true,classification:true,controlledCategory:true,requiresPrescription:true}});
+  if(!current)return res.status(404).json({error:"Medicamento não encontrado."});
+  const classification=d.classification??current.classification,category=d.controlledCategory!==undefined?d.controlledCategory:current.controlledCategory,requires=d.requiresPrescription??current.requiresPrescription;
+  if(classification==="CONTROLLED"&&(!category||!requires))return res.status(400).json({error:"Medicamento controlado exige categoria regulatória e receita obrigatória."});
+  if(classification!=="CONTROLLED"&&category)return res.status(400).json({error:"Remova a categoria controlada antes de alterar a classificação."});
+  const medication=await prisma.medication.update({where:{id:current.id},data:{...d,code:d.code===undefined?undefined:(d.code?.toUpperCase()||null),updatedById:req.user.id}});
+  await log(req.user.id,d.active===false?"PHARMACY_MEDICATION_DEACTIVATED":"PHARMACY_MEDICATION_UPDATED","Medication",medication.id);
+  res.json({medication,message:d.active===false?"Medicamento inativado. Regras e histórico foram preservados.":"Cadastro do medicamento atualizado."});
+ }catch(e){logError(e,req);res.status(e.code==="P2002"?409:e.code==="P2025"?404:400).json({error:e.code==="P2002"?"Já existe medicamento com esse código.":e.code==="P2025"?"Medicamento não encontrado.":validationMessage(e)||"Não foi possível atualizar o medicamento."})}
+});
+app.get("/api/admin/pharmacy/medications/:medicationId/rules",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const rules=await prisma.pharmacyMedicationRule.findMany({where:{medicationId:req.params.medicationId},include:{pharmacyLocation:{select:{id:true,code:true,name:true,type:true,active:true,habilitationStatus:true}}},orderBy:[{program:"asc"},{createdAt:"desc"}]});
+  res.json({rules});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar as regras do medicamento."})}
+});
+app.put("/api/admin/pharmacy/medications/:medicationId/rules/:locationId/:program",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const program=z.enum(["MUNICIPAL_BASIC","CEAF","CONTROLLED","OTHER"]).parse(req.params.program);
+  const d=z.object({
+   enabled:z.boolean(),requiresColdChain:z.boolean().default(false),storageConfirmed:z.boolean().default(false),
+   authorizationReference:z.string().trim().max(160).optional().nullable(),
+   authorizationAuthority:z.string().trim().max(160).optional().nullable(),
+   validFrom:z.coerce.date().nullable().optional(),validUntil:z.coerce.date().nullable().optional(),
+   requiredDocuments:z.array(z.string().trim().min(2).max(120)).max(30).default([]),
+   reservationHours:z.number().int().min(1).max(168).default(48),
+   notes:z.string().trim().max(1000).optional().nullable()
+  }).parse(req.body);
+  const [medication,location]=await Promise.all([
+   prisma.medication.findUnique({where:{id:req.params.medicationId},select:{id:true,active:true,classification:true,controlledCategory:true}}),
+   prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,active:true,habilitationStatus:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}})
+  ]);
+  if(!medication||!location)return res.status(404).json({error:"Medicamento ou farmácia não encontrado."});
+  if(d.enabled&&(!medication.active||!location.active||location.habilitationStatus!=="ACTIVE"||(location.habilitatedUntil&&location.habilitatedUntil<=new Date())||(location.healthUnitId&&!location.healthUnit?.active)))return res.status(409).json({error:"Só é possível habilitar a regra para medicamento ativo e farmácia vigente, habilitada e vinculada a unidade ativa."});
+  if(d.enabled&&medication.classification==="SPECIALIZED"&&program!=="CEAF")return res.status(400).json({error:"Medicamento especializado só pode ser configurado no programa CEAF."});
+  if(d.enabled&&medication.classification==="CONTROLLED"&&program!=="CONTROLLED")return res.status(400).json({error:"Medicamento controlado exige regra do programa CONTROLLED."});
+  if(d.enabled&&program==="CEAF"&&(!d.authorizationReference||!d.authorizationAuthority||!d.validFrom))return res.status(400).json({error:"CEAF exige referência de autorização, autoridade emissora e início de vigência."});
+  if(d.enabled&&program==="CONTROLLED"&&(!medication.controlledCategory||!d.authorizationReference||!d.authorizationAuthority||!d.validFrom))return res.status(400).json({error:"Medicamento controlado exige categoria, referência de autorização, autoridade e início de vigência."});
+  if(d.enabled&&d.requiresColdChain&&!d.storageConfirmed)return res.status(409).json({error:"Confirme formalmente que o local possui estrutura e monitoramento adequados para a condição de armazenamento."});
+  if(d.validUntil&&d.validFrom&&d.validUntil<=d.validFrom)return res.status(400).json({error:"A data final da regra deve ser posterior à inicial."});
+  if(d.enabled&&d.validFrom&&d.validFrom>new Date())return res.status(400).json({error:"A regra ainda não entrou em vigor."});
+  if(d.enabled&&d.validUntil&&d.validUntil<=new Date())return res.status(400).json({error:"A validade da regra já terminou."});
+  const rule=await prisma.pharmacyMedicationRule.upsert({
+   where:{medicationId_pharmacyLocationId_program:{medicationId:medication.id,pharmacyLocationId:location.id,program}},
+   create:{...d,program,medicationId:medication.id,pharmacyLocationId:location.id,configuredById:req.user.id},
+   update:{...d,configuredById:req.user.id}
+  });
+  await log(req.user.id,d.enabled?"PHARMACY_MEDICATION_RULE_ENABLED":"PHARMACY_MEDICATION_RULE_UPDATED","PharmacyMedicationRule",rule.id);
+  res.json({rule,message:d.enabled?"Regra de atendimento habilitada. Isso não confirma estoque nem disponibilidade para retirada.":"Regra salva desabilitada; o medicamento não será elegível neste local."});
+ }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível salvar a regra do medicamento."})}
+});
+
+app.get("/api/admin/pharmacy/locations/:locationId/permissions",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const location=await prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,name:true}});
+  if(!location)return res.status(404).json({error:"Farmácia não encontrada."});
+  const permissions=await prisma.pharmacyStaffPermission.findMany({where:{pharmacyLocationId:location.id},include:{user:{select:{id:true,name:true,role:true,active:true,twoFactorOn:true}}},orderBy:[{createdAt:"desc"}],take:300});
+  res.json({location,permissions});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar as permissões desta farmácia."})}
+});
+app.post("/api/admin/pharmacy/locations/:locationId/permissions",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({userId:z.string().uuid(),permission:z.enum(["COUNTER_INTAKE","DOCUMENT_VIEW","TECHNICAL_REVIEW","DISPENSE","STOCK_RECEIVE","STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_ADJUST_REQUEST","STOCK_ADJUST_APPROVE","INVENTORY_COUNT","REPORT_VIEW","MANAGE_CATALOG","MANAGE_LOCAL_RULES"]),validUntil:z.string().datetime().optional(),reason:z.string().trim().min(5).max(500)}).parse(req.body);
+  const [location,staff]=await Promise.all([
+   prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,healthUnitId:true,active:true,habilitationStatus:true,healthUnit:{select:{active:true}}}}),
+   prisma.user.findUnique({where:{id:d.userId},select:{id:true,role:true,active:true,twoFactorOn:true,twoFactorSecret:true}})
+  ]);
+  if(!location||!location.active||location.habilitationStatus!=="ACTIVE"||(location.healthUnitId&&!location.healthUnit?.active))return res.status(404).json({error:"Farmácia não encontrada, unidade inativa ou estabelecimento ainda não habilitado."});
+  if(!staff||!staff.active||!["PHARMACIST","RECEPTIONIST"].includes(staff.role))return res.status(400).json({error:"Selecione um farmacêutico ou recepcionista ativo."});
+  const technicalPermissions=["TECHNICAL_REVIEW","DISPENSE","STOCK_RECEIVE","STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_TRANSFER_RECEIVE","STOCK_ADJUST_REQUEST","STOCK_ADJUST_APPROVE","INVENTORY_COUNT","MANAGE_CATALOG","MANAGE_LOCAL_RULES"];
+  if(technicalPermissions.includes(d.permission)&&staff.role!=="PHARMACIST")return res.status(403).json({error:"Esta permissão exige perfil de farmacêutico."});
+  if(technicalPermissions.includes(d.permission)&&(!staff.twoFactorOn||!staff.twoFactorSecret))return res.status(409).json({error:"Ative a autenticação em duas etapas do farmacêutico antes de conceder esta permissão."});
+  if(location.healthUnitId){
+   const linked=await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:location.healthUnitId,userId:staff.id}},select:{id:true}});
+   if(!linked)return res.status(409).json({error:"O profissional precisa estar vinculado à unidade da farmácia antes de receber permissões."});
+  }
+  const now=new Date(),validUntil=d.validUntil?new Date(d.validUntil):null;
+  if(validUntil&&validUntil<=now)return res.status(400).json({error:"A validade da permissão deve ser futura."});
+  const existing=await prisma.pharmacyStaffPermission.findFirst({where:{userId:staff.id,pharmacyLocationId:location.id,permission:d.permission,revokedAt:null},select:{id:true,validUntil:true}});
+  if(existing&&(!existing.validUntil||existing.validUntil>now))return res.status(409).json({error:"Esta permissão já está ativa para o profissional nesta farmácia."});
+  const permission=await prisma.$transaction(async tx=>{
+   if(existing)await tx.pharmacyStaffPermission.update({where:{id:existing.id},data:{revokedAt:now}});
+   return tx.pharmacyStaffPermission.create({data:{userId:staff.id,pharmacyLocationId:location.id,permission:d.permission,grantedById:req.user.id,validUntil,reason:d.reason}});
+  });
+  await log(req.user.id,"PHARMACY_PERMISSION_GRANTED","PharmacyStaffPermission",permission.id);
+  res.status(201).json({permission,message:"Permissão concedida somente para esta farmácia."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível conceder a permissão."})}
+});
+app.delete("/api/admin/pharmacy/permissions/:permissionId",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const result=await prisma.pharmacyStaffPermission.updateMany({where:{id:req.params.permissionId,revokedAt:null},data:{revokedAt:new Date()}});
+  if(!result.count)return res.status(404).json({error:"Permissão ativa não encontrada."});
+  await log(req.user.id,"PHARMACY_PERMISSION_REVOKED","PharmacyStaffPermission",req.params.permissionId);
+  res.json({message:"Permissão revogada. O histórico operacional foi preservado."});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível revogar a permissão."})}
+});
+app.get("/api/pharmacy/locations",auth(),roles("PHARMACIST","RECEPTIONIST"),async(req,res)=>{
+ try{
+  if(!req.user.twoFactorOn||!req.user.twoFactorSecret)return res.status(403).json({error:"Ative a autenticação em duas etapas para acessar a farmácia."});
+  const now=new Date();
+  if(req.user.role==="PHARMACIST"&&(!req.user.twoFactorOn||!req.user.twoFactorSecret))return res.status(403).json({error:"Ative a autenticação em duas etapas para acessar a farmácia."});
+  const locations=await prisma.pharmacyLocation.findMany({
+   where:{active:true,habilitationStatus:"ACTIVE",AND:[{OR:[{habilitatedFrom:null},{habilitatedFrom:{lte:now}}]},{OR:[{habilitatedUntil:null},{habilitatedUntil:{gt:now}}]},{OR:[{healthUnitId:null},{healthUnit:{is:{active:true}}}]}],staffPermissions:{some:{userId:req.user.id,revokedAt:null,validFrom:{lte:now},...(req.user.role==="RECEPTIONIST"?{permission:{in:["COUNTER_INTAKE","DOCUMENT_VIEW"]}}:{}),OR:[{validUntil:null},{validUntil:{gt:now}}]}}},
+   select:{id:true,code:true,name:true,type:true,municipality:true,healthUnitId:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,staffPermissions:{where:{userId:req.user.id,revokedAt:null,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},select:{permission:true,validUntil:true}}},orderBy:[{municipality:"asc"},{name:"asc"}]
+  });
+  res.json({locations});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar as farmácias autorizadas."})}
+});
+app.get("/api/admin/pharmacy/locations",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const locations=await prisma.pharmacyLocation.findMany({
+   include:{healthUnit:{select:{id:true,name:true,municipality:true,active:true}},_count:{select:{staffPermissions:true,technicalResponsibilities:true}}},
+   orderBy:[{municipality:"asc"},{name:"asc"}]
+  });
+  res.json({locations});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar os estabelecimentos farmacêuticos."})}
+});
+app.post("/api/admin/pharmacy/locations",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({
+   code:z.string().trim().min(2).max(40).regex(/^[A-Za-z0-9._-]+$/),
+   name:z.string().trim().min(3).max(160),
+   type:z.enum(["CENTRAL","UNIT","SPECIALIZED"]),
+   municipality:z.string().trim().min(2).max(120),
+   address:z.string().trim().max(240).optional().default(""),
+   healthUnitId:z.string().uuid().nullable().optional()
+  }).parse(req.body);
+  if(d.type==="UNIT"&&!d.healthUnitId)return res.status(400).json({error:"Uma farmácia do tipo Unidade precisa estar vinculada a uma unidade de saúde."});
+  if(d.healthUnitId){
+   const unit=await prisma.healthUnit.findUnique({where:{id:d.healthUnitId},select:{id:true}});
+   if(!unit)return res.status(404).json({error:"Unidade de saúde vinculada não encontrada."});
+  }
+  const location=await prisma.pharmacyLocation.create({data:{
+   code:d.code.toUpperCase(),name:d.name,type:d.type,municipality:d.municipality,address:d.address||null,
+   healthUnitId:d.healthUnitId||null,active:false,habilitationStatus:"PENDING",createdById:req.user.id
+  }});
+  await log(req.user.id,"PHARMACY_LOCATION_CREATED","PharmacyLocation",location.id);
+  res.status(201).json({location,message:"Farmácia cadastrada como pendente. Ela não poderá atender nem movimentar estoque antes da habilitação."});
+ }catch(e){logError(e,req);res.status(e.code==="P2002"?409:400).json({error:e.code==="P2002"?"Já existe um estabelecimento com esse código.":validationMessage(e)||"Não foi possível cadastrar a farmácia."})}
+});
+app.patch("/api/admin/pharmacy/locations/:locationId",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({
+   code:z.string().trim().min(2).max(40).regex(/^[A-Za-z0-9._-]+$/).optional(),
+   name:z.string().trim().min(3).max(160).optional(),
+   type:z.enum(["CENTRAL","UNIT","SPECIALIZED"]).optional(),
+   municipality:z.string().trim().min(2).max(120).optional(),
+   address:z.string().trim().max(240).nullable().optional(),
+   healthUnitId:z.string().uuid().nullable().optional()
+  }).refine(v=>Object.keys(v).length>0).parse(req.body);
+  if(d.healthUnitId){
+   const unit=await prisma.healthUnit.findUnique({where:{id:d.healthUnitId},select:{id:true}});
+   if(!unit)return res.status(404).json({error:"Unidade de saúde vinculada não encontrada."});
+  }
+  const current=await prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,active:true,healthUnitId:true,type:true}});
+  if(!current)return res.status(404).json({error:"Farmácia não encontrada."});
+  const resultingType=d.type??current.type,resultingUnitId=d.healthUnitId!==undefined?d.healthUnitId:current.healthUnitId;
+  if(resultingType==="UNIT"&&!resultingUnitId)return res.status(400).json({error:"Uma farmácia do tipo Unidade precisa estar vinculada a uma unidade de saúde."});
+  if(current.active&&((d.healthUnitId!==undefined&&d.healthUnitId!==current.healthUnitId)||(d.type!==undefined&&d.type!==current.type)))return res.status(409).json({error:"Suspenda a habilitação antes de alterar o vínculo ou o tipo do estabelecimento."});
+  const data={...d};if(data.code)data.code=data.code.toUpperCase();
+  const location=await prisma.pharmacyLocation.update({where:{id:req.params.locationId},data});
+  await log(req.user.id,"PHARMACY_LOCATION_UPDATED","PharmacyLocation",location.id);
+  res.json({location,message:"Dados da farmácia atualizados. A situação de habilitação foi preservada."});
+ }catch(e){logError(e,req);res.status(e.code==="P2025"?404:e.code==="P2002"?409:400).json({error:e.code==="P2025"?"Farmácia não encontrada.":e.code==="P2002"?"Já existe um estabelecimento com esse código.":validationMessage(e)||"Não foi possível atualizar a farmácia."})}
+});
+app.patch("/api/admin/pharmacy/locations/:locationId/habilitation",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({
+   status:z.enum(["PENDING","ACTIVE","SUSPENDED","EXPIRED"]),
+   protocol:z.string().trim().max(100).optional().default(""),
+   authority:z.string().trim().max(160).optional().default(""),
+   validFrom:z.coerce.date().nullable().optional(),
+   validUntil:z.coerce.date().nullable().optional(),
+   notes:z.string().trim().max(500).optional().default("")
+  }).parse(req.body);
+  const location=await prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,healthUnitId:true}});
+  if(!location)return res.status(404).json({error:"Farmácia não encontrada."});
+  const now=new Date(),from=d.validFrom||null,until=d.validUntil||null;
+  if(d.status==="ACTIVE"){
+   if(!d.protocol||!d.authority||!from)return res.status(400).json({error:"Para habilitar, informe o protocolo/ato, a autoridade emissora e o início da vigência."});
+   if(from>now)return res.status(400).json({error:"A habilitação ainda não entrou em vigor. Mantenha o estabelecimento pendente até a data inicial."});
+   if(until&&until<=now)return res.status(400).json({error:"A habilitação informada já venceu. Atualize a vigência antes de ativar."});
+   if(until&&until<=from)return res.status(400).json({error:"A data final deve ser posterior à data inicial."});
+   if(location.healthUnitId){
+    const unit=await prisma.healthUnit.findUnique({where:{id:location.healthUnitId},select:{active:true}});
+    if(!unit?.active)return res.status(409).json({error:"Ative primeiro a unidade de saúde vinculada antes de habilitar a farmácia."});
+   }
+  }
+  if(d.status==="SUSPENDED"&&!d.notes)return res.status(400).json({error:"Informe o motivo da suspensão para manter a trilha administrativa."});
+  if(d.status==="EXPIRED"&&(!until||until>now))return res.status(400).json({error:"Para marcar como vencida, informe uma data final de vigência já encerrada."});
+  const updated=await prisma.pharmacyLocation.update({where:{id:location.id},data:{
+   habilitationStatus:d.status,active:d.status==="ACTIVE",habilitationProtocol:d.protocol||null,
+   habilitationAuthority:d.authority||null,habilitationNotes:d.notes||null,
+   habilitatedFrom:from,habilitatedUntil:until
+  }});
+  await log(req.user.id,"PHARMACY_HABILITATION_"+d.status,"PharmacyLocation",updated.id);
+  res.json({location:updated,message:d.status==="ACTIVE"?"Habilitação registrada. A farmácia está operacional, sujeita às permissões e regras específicas.":d.status==="SUSPENDED"?"Habilitação suspensa. O acesso operacional ao estabelecimento foi bloqueado.":"Situação de habilitação atualizada; o estabelecimento permanece indisponível para operação."});
+ }catch(e){logError(e,req);res.status(e.code==="P2025"?404:400).json({error:e.code==="P2025"?"Farmácia não encontrada.":validationMessage(e)||"Não foi possível atualizar a habilitação."})}
+});
+// Estoque por lote, inventário e transferências: cada operação valida permissão vigente no estabelecimento.
+// A origem só baixa no despacho; o destino só recebe saldo após conferência física.
+app.get("/api/admin/pharmacy/transfers",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(req.user.role==="PHARMACIST"&&(!req.user.twoFactorOn||!req.user.twoFactorSecret||req.authClaims?.mfa!==true))return res.status(403).json({error:"Entre novamente com o código de autenticação em duas etapas para consultar transferências."});
+  const where={};
+  if(req.user.role==="PHARMACIST")where.OR=[{sourceLocation:{staffPermissions:{some:{userId:req.user.id,permission:{in:["STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_TRANSFER_RECEIVE"]},revokedAt:null,validFrom:{lte:new Date()},OR:[{validUntil:null},{validUntil:{gt:new Date()}}]}}}},{destinationLocation:{staffPermissions:{some:{userId:req.user.id,permission:{in:["STOCK_TRANSFER_RECEIVE","STOCK_TRANSFER_APPROVE","STOCK_ADJUST_APPROVE"]},revokedAt:null,validFrom:{lte:new Date()},OR:[{validUntil:null},{validUntil:{gt:new Date()}}]}}}}];
+  if(req.query.locationId)where.AND=[{OR:[{sourceLocationId:req.query.locationId},{destinationLocationId:req.query.locationId}]}];
+  if(req.query.status)where.status=req.query.status;
+  const found=await prisma.stockTransfer.findMany({where,include:{sourceLocation:{select:{id:true,code:true,name:true}},destinationLocation:{select:{id:true,code:true,name:true}},items:{include:{sourceBatch:{include:{medication:{select:{name:true,activeIngredient:true,concentration:true,unitOfMeasure:true}}}},receivedBatch:true}},incident:{include:{reportedBy:{select:{id:true,name:true}},reviewedBy:{select:{id:true,name:true}},resolvedBy:{select:{id:true,name:true}},physicalReceipt:{include:{confirmedBy:{select:{id:true,name:true}}}}}},returnProcess:{include:{createdBy:{select:{id:true,name:true}},dispatchedBy:{select:{id:true,name:true}},receivedBy:{select:{id:true,name:true}}}}},orderBy:{requestedAt:"desc"},take:100});
+  const transfers=req.user.role==="ADMIN"?found:(await Promise.all(found.map(async t=>({transfer:t,source:await hasPharmacyPermission(req.user,t.sourceLocationId,["STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_TRANSFER_RECEIVE"],req.authClaims?.mfa===true),destination:await hasPharmacyPermission(req.user,t.destinationLocationId,["STOCK_TRANSFER_RECEIVE","STOCK_TRANSFER_APPROVE","STOCK_ADJUST_APPROVE"],req.authClaims?.mfa===true)})))).filter(x=>x.source||x.destination).map(x=>x.transfer);
+  res.json({transfers});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar as transferências."})}
+});
+app.post("/api/admin/pharmacy/transfers",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({sourceLocationId:z.string().uuid(),destinationLocationId:z.string().uuid(),requestNote:z.string().trim().max(500).optional(),items:z.array(z.object({sourceBatchId:z.string().uuid(),quantity:z.number().int().positive().max(1000000)})).min(1).max(100)}).refine(x=>x.sourceLocationId!==x.destinationLocationId,{message:"Origem e destino devem ser diferentes."}).parse(req.body);
+  if(!await requirePharmacyPermission(req,res,d.sourceLocationId,["STOCK_TRANSFER_REQUEST"]))return;
+  const ids=d.items.map(x=>x.sourceBatchId);
+  if(new Set(ids).size!==ids.length)return res.status(400).json({error:"Não repita o mesmo lote na transferência."});
+  const transfer=await prisma.$transaction(async tx=>{
+   const locations=await tx.pharmacyLocation.findMany({where:{id:{in:[d.sourceLocationId,d.destinationLocationId]}},select:{id:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}});
+   if(locations.length!==2)throw Object.assign(new Error("Farmácia de origem ou destino não encontrada."),{status:404});
+   const now=new Date();
+   for(const l of locations)if(!l.active||l.habilitationStatus!=="ACTIVE"||(l.habilitatedFrom&&l.habilitatedFrom>now)||(l.habilitatedUntil&&l.habilitatedUntil<=now)||(l.healthUnitId&&!l.healthUnit?.active))throw Object.assign(new Error("Origem e destino precisam estar habilitados e vigentes."),{status:409});
+   const batches=await tx.medicationBatch.findMany({where:{id:{in:ids},pharmacyLocationId:d.sourceLocationId},include:{medication:{select:{id:true,active:true}}}});
+   if(batches.length!==ids.length)throw Object.assign(new Error("Um ou mais lotes não pertencem à farmácia de origem."),{status:400});
+   for(const item of d.items){
+    const batch=batches.find(x=>x.id===item.sourceBatchId);
+    const reserved=await tx.medicationReservation.aggregate({where:{batchId:batch.id,status:"ACTIVE",expiresAt:{gt:now}},_sum:{quantity:true}});const available=batch.quantityOnHand-(batch.quantityQuarantined||0)-(reserved._sum.quantity||0);
+    if(batch.status!=="AVAILABLE"||batch.expiresAt<=now||!batch.medication.active||available<item.quantity)throw Object.assign(new Error("Há lote indisponível, vencido, inativo ou com saldo disponível insuficiente após as reservas."),{status:409});
+    const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:batch.medicationId,pharmacyLocationId:d.destinationLocationId,enabled:true,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},select:{id:true}});
+    if(!rule)throw Object.assign(new Error("O destino não possui regra vigente para um dos medicamentos."),{status:409});
+   }
+   return tx.stockTransfer.create({data:{sourceLocationId:d.sourceLocationId,destinationLocationId:d.destinationLocationId,requestNote:d.requestNote,requestedById:req.user.id,items:{create:d.items.map(x=>({sourceBatchId:x.sourceBatchId,quantity:x.quantity}))}},include:{items:true}});
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  await log(req.user.id,"PHARMACY_TRANSFER_REQUESTED","StockTransfer",transfer.id);
+  res.status(201).json({transfer,message:"Solicitação registrada. Nenhum saldo foi baixado ou reservado nesta fase."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível solicitar a transferência."})}
+});
+app.post("/api/admin/pharmacy/transfers/:transferId/approve",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({decision:z.enum(["APPROVE","REJECT"]),note:z.string().trim().min(5).max(500)}).parse(req.body);
+  const pre=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{sourceLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.sourceLocationId,["STOCK_TRANSFER_APPROVE"]))return;
+  const transfer=await prisma.$transaction(async tx=>{
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:true}});
+   if(!t)throw Object.assign(new Error("Transferência não encontrada."),{status:404});
+   if(t.status!=="REQUESTED")throw Object.assign(new Error("A transferência não está aguardando aprovação."),{status:409});
+   if(t.requestedById===req.user.id)throw Object.assign(new Error("Quem solicitou não pode aprovar a própria transferência."),{status:403});
+   return tx.stockTransfer.update({where:{id:t.id},data:d.decision==="APPROVE"?{status:"APPROVED",approvedById:req.user.id,approvedAt:new Date(),decisionNote:d.note}:{status:"REJECTED",approvedById:req.user.id,approvedAt:new Date(),decisionNote:d.note},include:{items:true}});
+  });
+  await log(req.user.id,"PHARMACY_TRANSFER_"+d.decision,"StockTransfer",transfer.id);
+  res.json({transfer,message:d.decision==="APPROVE"?"Transferência aprovada. O saldo será baixado somente no despacho.":"Transferência rejeitada; nenhum saldo foi alterado."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível revisar a transferência."})}
+});
+app.post("/api/admin/pharmacy/transfers/:transferId/cancel",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({reason:z.string().trim().min(5).max(500)}).parse(req.body);
+  const current=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{id:true,sourceLocationId:true,requestedById:true,status:true}});
+  if(!current)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,current.sourceLocationId,["STOCK_TRANSFER_REQUEST"]))return;
+  if(current.requestedById!==req.user.id)return res.status(403).json({error:"Somente o profissional que solicitou pode cancelar esta solicitação."});
+  if(current.status!=="REQUESTED")return res.status(409).json({error:"Somente transferências ainda não aprovadas podem ser canceladas por quem solicitou."});
+  const changed=await prisma.stockTransfer.updateMany({where:{id:current.id,requestedById:req.user.id,status:"REQUESTED"},data:{status:"CANCELLED",decisionNote:d.reason}});
+  if(changed.count!==1)return res.status(409).json({error:"A transferência foi atualizada por outro profissional. Atualize a fila."});
+  await log(req.user.id,"PHARMACY_TRANSFER_CANCELLED","StockTransfer",current.id);
+  res.json({message:"Solicitação cancelada. Nenhum saldo de estoque foi alterado."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível cancelar a transferência."})}
+});
+app.post("/api/admin/pharmacy/transfers/:transferId/dispatch",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({documentReference:z.string().trim().min(2).max(160)}).parse(req.body);
+  const pre=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{sourceLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.sourceLocationId,["STOCK_TRANSFER_APPROVE"]))return;
+  const result=await prisma.$transaction(async tx=>{
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:true}});
+   if(!t)throw Object.assign(new Error("Transferência não encontrada."),{status:404});
+   if(t.status!=="APPROVED")throw Object.assign(new Error("Somente transferência aprovada pode ser despachada."),{status:409});
+   if(t.approvedById===req.user.id)throw Object.assign(new Error("O aprovador não pode executar o despacho desta transferência."),{status:403});
+   for(const item of t.items){
+    const batch=await tx.medicationBatch.findUnique({where:{id:item.sourceBatchId}});
+    const now=new Date();
+    if(!batch||batch.pharmacyLocationId!==t.sourceLocationId||batch.status!=="AVAILABLE"||batch.expiresAt<=now)throw Object.assign(new Error("Um lote não está mais apto para despacho."),{status:409});
+    const reserved=await tx.medicationReservation.aggregate({where:{batchId:batch.id,status:"ACTIVE",expiresAt:{gt:now}},_sum:{quantity:true}});const available=batch.quantityOnHand-(batch.quantityQuarantined||0)-(reserved._sum.quantity||0);
+    if(available<item.quantity)throw Object.assign(new Error("O lote possui reservas ativas e não há saldo livre suficiente para o despacho."),{status:409});
+    const changed=await tx.medicationBatch.updateMany({where:{id:batch.id,quantityOnHand:{gte:item.quantity},status:"AVAILABLE",expiresAt:{gt:now}},data:{quantityOnHand:{decrement:item.quantity}}});
+    if(changed.count!==1)throw Object.assign(new Error("Saldo insuficiente ou alterado durante o despacho. Atualize e tente novamente."),{status:409});
+    await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:t.sourceLocationId,movementType:"TRANSFER_OUT",quantity:item.quantity,sourceLocationId:t.sourceLocationId,destinationLocationId:t.destinationLocationId,referenceType:"TRANSFER",referenceId:t.id,documentReference:d.documentReference,reason:"Despacho de transferência",actorId:req.user.id}});
+    const after=await tx.medicationBatch.findUnique({where:{id:batch.id}});
+    if(after.quantityOnHand===0)await tx.medicationBatch.update({where:{id:batch.id},data:{status:"DEPLETED"}});
+   }
+   return tx.stockTransfer.update({where:{id:t.id},data:{status:"DISPATCHED",dispatchedById:req.user.id,dispatchedAt:new Date(),documentReference:d.documentReference},include:{items:true}});
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:30000});
+  await log(req.user.id,"PHARMACY_TRANSFER_DISPATCHED","StockTransfer",result.id);
+  res.json({transfer:result,message:"Despacho registrado. O estoque do destino ainda não foi creditado; aguarda conferência física."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível despachar a transferência."})}
+});
+app.post("/api/admin/pharmacy/transfers/:transferId/incident",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({
+   documentReference:z.string().trim().min(2).max(160),
+   incidentType:z.enum(["QUANTITY_SHORTAGE","QUANTITY_EXCESS","DAMAGE","TEMPERATURE","EXPIRED","PACKAGING","OTHER"]),
+   details:z.string().trim().min(10).max(1000),
+   items:z.array(z.object({itemId:z.string().uuid(),dispatchedQuantity:z.number().int().positive(),receivedQuantity:z.number().int().min(0).max(1000000),condition:z.enum(["INTACT","DAMAGED","EXPIRED","MISSING","OTHER"])})).min(1).max(100)
+  }).parse(req.body);
+  const pre=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{destinationLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.destinationLocationId,["STOCK_TRANSFER_RECEIVE"]))return;
+  const result=await prisma.$transaction(async tx=>{
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:true,incident:true}});
+   if(!t)throw Object.assign(new Error("Transferência não encontrada."),{status:404});
+   if(t.status!=="DISPATCHED"||t.incident)throw Object.assign(new Error("Somente transferências despachadas e sem ocorrência anterior podem receber um registro de divergência."),{status:409});
+   if(t.dispatchedById===req.user.id)throw Object.assign(new Error("Quem despachou não pode registrar a conferência de recebimento da própria transferência."),{status:403});
+   if(d.items.length!==t.items.length||new Set(d.items.map(x=>x.itemId)).size!==t.items.length)throw Object.assign(new Error("Informe todos os itens despachados, sem duplicações."),{status:400});
+   for(const input of d.items){
+    const item=t.items.find(x=>x.id===input.itemId);
+    if(!item||input.dispatchedQuantity!==item.quantity)throw Object.assign(new Error("A quantidade despachada informada não corresponde ao registro original."),{status:409});
+    if(input.receivedQuantity>item.quantity&&d.incidentType!=="QUANTITY_EXCESS")throw Object.assign(new Error("Quantidade recebida acima do despacho exige ocorrência do tipo excesso."),{status:400});
+    if(input.condition==="MISSING"&&input.receivedQuantity!==0)throw Object.assign(new Error("Item marcado como não localizado não pode ter quantidade recebida."),{status:400});
+    if(input.receivedQuantity===item.quantity&&input.condition==="INTACT")throw Object.assign(new Error("Este item não apresenta divergência. Registre apenas itens com diferença ou avaria."),{status:400});
+   }
+   const incident=await tx.stockTransferIncident.create({data:{
+    transferId:t.id,reportedById:req.user.id,documentReference:d.documentReference,
+    incidentType:d.incidentType,details:d.details,reportedItems:d.items
+   }});
+   const transfer=await tx.stockTransfer.update({where:{id:t.id},data:{status:"INCIDENT"}});
+   return {incident,transfer};
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  await log(req.user.id,"PHARMACY_TRANSFER_INCIDENT_REPORTED","StockTransferIncident",result.incident.id);
+  res.status(201).json({...result,message:"Ocorrência registrada. Nenhuma quantidade foi creditada no estoque de destino; a transferência ficará bloqueada até análise e resolução autorizada."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível registrar a ocorrência."})}
+});
+app.post("/api/admin/pharmacy/transfers/:transferId/incident/review",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({note:z.string().trim().min(10).max(500)}).parse(req.body);
+  const pre=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{destinationLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.destinationLocationId,["STOCK_TRANSFER_RECEIVE"]))return;
+  const result=await prisma.$transaction(async tx=>{
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{incident:true}});
+   if(!t||t.status!=="INCIDENT"||!t.incident)throw Object.assign(new Error("Não há ocorrência aberta para análise nesta transferência."),{status:409});
+   if(t.incident.reportedById===req.user.id)throw Object.assign(new Error("Quem registrou a ocorrência não pode realizar a revisão."),{status:403});
+   if(t.incident.status!=="OPEN")throw Object.assign(new Error("Esta ocorrência já foi encaminhada para análise ou resolvida."),{status:409});
+   const incident=await tx.stockTransferIncident.update({where:{id:t.incident.id},data:{status:"UNDER_REVIEW",reviewedById:req.user.id,reviewedAt:new Date(),reviewNote:d.note}});
+   return incident;
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:15000});
+  await log(req.user.id,"PHARMACY_TRANSFER_INCIDENT_REVIEW_STARTED","StockTransferIncident",result.id);
+  res.json({incident:result,message:"Análise iniciada e registrada. O estoque permanece bloqueado e nenhuma quantidade foi creditada."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível iniciar a análise da ocorrência."})}
+});
+app.post("/api/admin/pharmacy/transfers/:transferId/incident/resolve",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({documentReference:z.string().trim().min(2).max(160),note:z.string().trim().min(20).max(1000),items:z.array(z.object({itemId:z.string().uuid(),acceptedQuantity:z.number().int().min(0).max(1000000),quarantineQuantity:z.number().int().min(0).max(1000000),returnQuantity:z.number().int().min(0).max(1000000),missingQuantity:z.number().int().min(0).max(1000000)})).min(1).max(100)}).parse(req.body);
+  const pre=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{destinationLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.destinationLocationId,["STOCK_TRANSFER_RECEIVE"]))return;
+  const result=await prisma.$transaction(async tx=>{
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:{include:{sourceBatch:true}},incident:true}});
+   if(!t||t.status!=="INCIDENT"||!t.incident)throw Object.assign(new Error("Não há ocorrência registrada para resolver."),{status:409});
+   const incident=t.incident;
+   if(incident.status!=="UNDER_REVIEW")throw Object.assign(new Error("A ocorrência precisa estar em análise antes da decisão final."),{status:409});
+   if(incident.reportedById===req.user.id||incident.reviewedById===req.user.id)throw Object.assign(new Error("A resolução deve ser feita por um terceiro profissional, diferente de quem registrou e de quem iniciou a revisão."),{status:403});
+   const reported=Array.isArray(incident.reportedItems)?incident.reportedItems:[];
+   if(d.items.length!==t.items.length||new Set(d.items.map(x=>x.itemId)).size!==t.items.length)throw Object.assign(new Error("Informe a destinação de todos os itens, sem duplicações."),{status:400});
+   const resolution=[];
+   for(const input of d.items){
+    const item=t.items.find(x=>x.id===input.itemId),report=reported.find(x=>x.itemId===input.itemId);
+    if(!item||!report||report.dispatchedQuantity!==item.quantity)throw Object.assign(new Error("Os dados da ocorrência não correspondem aos itens despachados."),{status:409});
+    const physical=input.acceptedQuantity+input.quarantineQuantity+input.returnQuantity;
+    const expectedMissing=Math.max(0,item.quantity-report.receivedQuantity);
+    const excess=Math.max(0,report.receivedQuantity-item.quantity);
+    if(physical!==report.receivedQuantity||input.missingQuantity!==expectedMissing||input.quarantineQuantity<excess)throw Object.assign(new Error("As destinações devem corresponder ao recebido; faltantes devem refletir a diferença e qualquer excesso precisa ficar em quarentena."),{status:400});
+    if(input.acceptedQuantity>0&&report.condition!=="INTACT")throw Object.assign(new Error("Somente itens registrados como íntegros podem ser classificados como aceitos. Itens avariados, vencidos ou com condição incerta devem ficar em quarentena ou devolução."),{status:409});
+    resolution.push({itemId:item.id,medicationId:item.sourceBatch.medicationId,batchNumber:item.sourceBatch.batchNumber,dispatchedQuantity:item.quantity,physicallyReceivedQuantity:physical,acceptedQuantity:input.acceptedQuantity,quarantineQuantity:input.quarantineQuantity,returnQuantity:input.returnQuantity,missingQuantity:input.missingQuantity,excessQuantity:excess,reportedCondition:report.condition});
+   }
+   return tx.stockTransferIncident.update({where:{id:incident.id},data:{status:"RESOLVED",resolvedById:req.user.id,resolvedAt:new Date(),resolutionNote:d.note,resolutionDocumentReference:d.documentReference,resolutionItems:resolution}});
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  await log(req.user.id,"PHARMACY_TRANSFER_INCIDENT_RESOLVED","StockTransferIncident",result.id);
+  res.json({incident:result,message:"Decisão da ocorrência registrada. Nenhuma quantidade foi lançada no estoque; aceite, quarentena e devolução dependem de conferência física e movimentação própria."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível registrar a resolução da ocorrência."})}
+});
+
+app.post("/api/admin/pharmacy/transfers/:transferId/incident/physical-receipt",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({documentReference:z.string().trim().min(2).max(160),items:z.array(z.object({itemId:z.string().uuid(),acceptedQuantity:z.number().int().min(0).max(1000000),quarantineQuantity:z.number().int().min(0).max(1000000),returnQuantity:z.number().int().min(0).max(1000000),missingQuantity:z.number().int().min(0).max(1000000)})).min(1).max(100)}).parse(req.body);
+  const pre=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{destinationLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.destinationLocationId,["STOCK_TRANSFER_RECEIVE"]))return;
+  const result=await prisma.$transaction(async tx=>{
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:{include:{sourceBatch:true}},incident:{include:{physicalReceipt:true}}}});
+   if(!t||t.status!=="INCIDENT"||!t.incident)throw Object.assign(new Error("Transferência com ocorrência não encontrada."),{status:404});
+   const incident=t.incident;
+   if(incident.status!=="RESOLVED"||!incident.resolutionItems)throw Object.assign(new Error("A decisão administrativa precisa estar concluída antes da conferência física."),{status:409});
+   if(incident.physicalReceipt)throw Object.assign(new Error("A conferência física desta ocorrência já foi registrada e não pode ser repetida."),{status:409});
+   if([incident.reportedById,incident.reviewedById,incident.resolvedById,t.dispatchedById].includes(req.user.id))throw Object.assign(new Error("A conferência física deve ser realizada por profissional diferente de quem despachou, registrou, revisou ou resolveu a ocorrência."),{status:403});
+   if(d.items.length!==t.items.length||new Set(d.items.map(x=>x.itemId)).size!==t.items.length)throw Object.assign(new Error("Informe todos os itens da transferência, sem duplicações."),{status:400});
+   const reported=Array.isArray(incident.reportedItems)?incident.reportedItems:[];
+   const resolved=Array.isArray(incident.resolutionItems)?incident.resolutionItems:[];
+   const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
+   const physicalResults=[];
+   const returnItems=[];
+   let returnPending=false;
+   for(const input of d.items){
+    const item=t.items.find(x=>x.id===input.itemId);
+    const report=reported.find(x=>x.itemId===input.itemId);
+    const decision=resolved.find(x=>x.itemId===input.itemId);
+    if(!item||!report||!decision)throw Object.assign(new Error("A conferência, a decisão e os itens despachados não correspondem."),{status:409});
+    if(input.acceptedQuantity!==decision.acceptedQuantity||input.quarantineQuantity!==decision.quarantineQuantity||input.returnQuantity!==decision.returnQuantity||input.missingQuantity!==decision.missingQuantity)throw Object.assign(new Error("As quantidades físicas devem coincidir exatamente com a decisão aprovada."),{status:409});
+    if(input.acceptedQuantity+input.quarantineQuantity+input.returnQuantity!==report.receivedQuantity)throw Object.assign(new Error("As quantidades recebidas devem corresponder à conferência original."),{status:409});
+    if(input.missingQuantity!==Math.max(0,item.quantity-report.receivedQuantity))throw Object.assign(new Error("A quantidade faltante não corresponde à diferença registrada no recebimento."),{status:409});
+    if(input.acceptedQuantity>0&&(report.condition!=="INTACT"||item.sourceBatch.expiresAt<=today))throw Object.assign(new Error("Lote avariado, vencido ou com condição incerta não pode entrar como disponível; mantenha-o em quarentena."),{status:409});
+    returnPending=returnPending||input.returnQuantity>0;
+    physicalResults.push({itemId:item.id,sourceBatchId:item.sourceBatchId,destinationBatchId:null,priorDestinationBatchStatus:null,acceptedQuantity:input.acceptedQuantity,quarantineQuantity:input.quarantineQuantity,returnQuantity:input.returnQuantity,missingQuantity:input.missingQuantity});
+   }
+   const receipt=await tx.stockTransferIncidentPhysicalReceipt.create({data:{incidentId:incident.id,confirmedById:req.user.id,documentReference:d.documentReference,items:physicalResults}});
+   for(const input of d.items){
+    const item=t.items.find(x=>x.id===input.itemId),src=item.sourceBatch;
+    const physical=input.acceptedQuantity+input.quarantineQuantity+input.returnQuantity;
+    let dest=null;
+    if(physical>0){
+     const unique={medicationId_pharmacyLocationId_manufacturer_batchNumber:{medicationId:src.medicationId,pharmacyLocationId:t.destinationLocationId,manufacturer:src.manufacturer,batchNumber:src.batchNumber}};
+     const existing=await tx.medicationBatch.findUnique({where:unique});
+     if(existing&&existing.expiresAt.getTime()!==src.expiresAt.getTime())throw Object.assign(new Error("O lote correspondente no destino possui validade divergente."),{status:409});
+     if(input.acceptedQuantity>0&&existing&&["QUARANTINE","BLOCKED","RECALLED","EXPIRED"].includes(existing.status))throw Object.assign(new Error("O lote correspondente no destino está bloqueado e não pode receber saldo disponível."),{status:409});
+     const quarantined=input.quarantineQuantity+input.returnQuantity;
+     if(existing){
+      dest=await tx.medicationBatch.update({where:{id:existing.id},data:{quantityReceived:{increment:physical},quantityOnHand:{increment:physical},quantityQuarantined:{increment:quarantined},status:input.acceptedQuantity>0?"AVAILABLE":existing.status}});
+     }else{
+      dest=await tx.medicationBatch.create({data:{medicationId:src.medicationId,pharmacyLocationId:t.destinationLocationId,manufacturer:src.manufacturer,batchNumber:src.batchNumber,manufacturedAt:src.manufacturedAt,expiresAt:src.expiresAt,sourceDocumentReference:d.documentReference,quantityReceived:physical,quantityOnHand:physical,quantityQuarantined:quarantined,status:input.acceptedQuantity>0?"AVAILABLE":"QUARANTINE",receivedById:req.user.id}});
+     }
+     if(input.acceptedQuantity>0)await tx.stockMovement.create({data:{batchId:dest.id,pharmacyLocationId:t.destinationLocationId,movementType:"TRANSFER_IN",quantity:input.acceptedQuantity,sourceLocationId:t.sourceLocationId,destinationLocationId:t.destinationLocationId,referenceType:"TRANSFER_INCIDENT",referenceId:incident.id,documentReference:d.documentReference,reason:"Quantidade íntegra aceita após conferência física da ocorrência.",actorId:req.user.id}});
+     if(input.quarantineQuantity>0)await tx.stockMovement.create({data:{batchId:dest.id,pharmacyLocationId:t.destinationLocationId,movementType:"QUARANTINE_IN",quantity:input.quarantineQuantity,sourceLocationId:t.sourceLocationId,destinationLocationId:t.destinationLocationId,referenceType:"TRANSFER_INCIDENT",referenceId:incident.id,documentReference:d.documentReference,reason:"Quantidade recebida segregada em quarentena após ocorrência.",actorId:req.user.id}});
+     if(input.returnQuantity>0)await tx.stockMovement.create({data:{batchId:dest.id,pharmacyLocationId:t.destinationLocationId,movementType:"TRANSFER_RETURN_PENDING",quantity:input.returnQuantity,sourceLocationId:t.destinationLocationId,destinationLocationId:t.sourceLocationId,referenceType:"TRANSFER_INCIDENT",referenceId:incident.id,documentReference:d.documentReference,reason:"Quantidade fisicamente recebida e segregada aguardando processo próprio de devolução.",actorId:req.user.id}});
+     const receiptItem=physicalResults.find(x=>x.itemId===item.id);receiptItem.destinationBatchId=dest.id;receiptItem.priorDestinationBatchStatus=existing?.status||null;
+     if(input.returnQuantity>0)returnItems.push({itemId:item.id,batchId:dest.id,sourceBatchId:src.id,quantity:input.returnQuantity});
+     await tx.stockTransferItem.update({where:{id:item.id},data:{receivedBatchId:dest.id}});
+    }
+    if(input.missingQuantity>0)await tx.stockMovement.create({data:{batchId:src.id,pharmacyLocationId:t.sourceLocationId,movementType:"TRANSFER_LOSS",quantity:input.missingQuantity,sourceLocationId:t.sourceLocationId,destinationLocationId:t.destinationLocationId,referenceType:"TRANSFER_INCIDENT",referenceId:incident.id,documentReference:d.documentReference,reason:"Perda em trânsito registrada após ocorrência; a baixa física já ocorreu no despacho e não é repetida.",actorId:req.user.id}});
+   }
+   await tx.stockTransferIncidentPhysicalReceipt.update({where:{id:receipt.id},data:{items:physicalResults}});
+   const returnProcess=returnPending?await tx.stockTransferReturn.create({data:{transferId:t.id,createdById:req.user.id,items:returnItems}}):null;
+   const transfer=await tx.stockTransfer.update({where:{id:t.id},data:{status:returnPending?"RETURN_PENDING":"RECEIVED",receivedById:req.user.id,receivedAt:now,documentReference:d.documentReference}});
+   return {receipt,transfer,returnProcess,returnPending};
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:30000});
+  await log(req.user.id,"PHARMACY_TRANSFER_INCIDENT_PHYSICAL_RECEIPT","StockTransferIncidentPhysicalReceipt",result.receipt.id);
+  res.json({...result,message:result.returnPending?"Conferência física registrada. Itens aceitos e em quarentena foram lançados; quantidades para devolução permanecem segregadas até o fluxo próprio de retorno.":"Conferência física registrada. Itens aceitos, quarentena e perdas em trânsito foram contabilizados sem duplicar a baixa do despacho."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível registrar a conferência física da ocorrência."})}
+});
+
+
+
+app.post("/api/admin/pharmacy/transfers/:transferId/incident/quarantine-release",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({itemId:z.string().uuid(),quantity:z.number().int().positive().max(1000000),documentReference:z.string().trim().min(2).max(160),reason:z.string().trim().min(10).max(500)}).parse(req.body);
+  const pre=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{destinationLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.destinationLocationId,["STOCK_ADJUST_APPROVE"]))return;
+  const result=await prisma.$transaction(async tx=>{
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:true,incident:{include:{physicalReceipt:true}}}});
+   const incident=t?.incident,receipt=incident?.physicalReceipt;
+   if(!t||!incident||incident.status!=="RESOLVED"||!receipt)throw Object.assign(new Error("A ocorrência precisa ter decisão e conferência física registradas."),{status:409});
+   if([incident.reportedById,incident.reviewedById,incident.resolvedById,receipt.confirmedById].includes(req.user.id))throw Object.assign(new Error("A liberação da quarentena exige profissional diferente de quem registrou, revisou, resolveu ou confirmou fisicamente a ocorrência."),{status:403});
+   const receiptItems=Array.isArray(receipt.items)?receipt.items:[];
+   const physical=receiptItems.find(x=>x.itemId===d.itemId);
+   const transferItem=t.items.find(x=>x.id===d.itemId);
+   if(!physical||!transferItem||!physical.destinationBatchId)throw Object.assign(new Error("Item recebido não localizado para liberação."),{status:404});
+   if(d.quantity>physical.quarantineQuantity)throw Object.assign(new Error("A quantidade solicitada supera a quarentena registrada para este item."),{status:400});
+   if(["QUARANTINE","BLOCKED","RECALLED","EXPIRED"].includes(physical.priorDestinationBatchStatus))throw Object.assign(new Error("O lote já estava bloqueado antes desta ocorrência. A liberação exige revisão específica desse bloqueio original."),{status:409});
+   const batch=await tx.medicationBatch.findFirst({where:{id:physical.destinationBatchId,pharmacyLocationId:t.destinationLocationId}});
+   const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
+   if(!batch||batch.expiresAt<=today||["BLOCKED","RECALLED","EXPIRED"].includes(batch.status))throw Object.assign(new Error("Lote inexistente, vencido, bloqueado ou recolhido não pode ser liberado."),{status:409});
+   const released=await tx.stockMovement.aggregate({where:{batchId:batch.id,movementType:"QUARANTINE_RELEASE",referenceType:"TRANSFER_INCIDENT",referenceId:incident.id},_sum:{quantity:true}});
+   const remaining=physical.quarantineQuantity-(released._sum.quantity||0);
+   if(d.quantity>remaining||d.quantity>batch.quantityQuarantined)throw Object.assign(new Error("A quantidade solicitada supera o saldo ainda segregado e liberável desta ocorrência."),{status:409});
+   const updated=await tx.medicationBatch.update({where:{id:batch.id},data:{quantityQuarantined:{decrement:d.quantity},status:["QUARANTINE","DEPLETED"].includes(batch.status)?"AVAILABLE":batch.status}});
+   const movement=await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:t.destinationLocationId,movementType:"QUARANTINE_RELEASE",quantity:d.quantity,referenceType:"TRANSFER_INCIDENT",referenceId:incident.id,documentReference:d.documentReference,reason:d.reason,actorId:req.user.id}});
+   return {batch:updated,movement,remaining:remaining-d.quantity};
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  await log(req.user.id,"PHARMACY_TRANSFER_QUARANTINE_RELEASED","StockMovement",result.movement.id);
+  res.json({...result,message:"Liberação registrada. A quantidade deixou a quarentena e passou a compor o saldo disponível, sem alterar o saldo físico."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível liberar a quantidade em quarentena."})}
+});
+
+app.post("/api/admin/pharmacy/transfers/:transferId/return/dispatch",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({documentReference:z.string().trim().min(2).max(160)}).parse(req.body);
+  const pre=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{destinationLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.destinationLocationId,["STOCK_TRANSFER_APPROVE"]))return;
+  const result=await prisma.$transaction(async tx=>{
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{returnProcess:true}});
+   const process=t?.returnProcess;
+   if(!t||t.status!=="RETURN_PENDING"||!process||process.status!=="PENDING")throw Object.assign(new Error("Não há devolução pendente para despacho nesta transferência."),{status:409});
+   if(process.createdById===req.user.id||t.dispatchedById===req.user.id)throw Object.assign(new Error("Quem confirmou o recebimento ou despachou a transferência original não pode despachar a devolução."),{status:403});
+   const items=Array.isArray(process.items)?process.items:[];
+   if(!items.length)throw Object.assign(new Error("A devolução não possui itens registrados."),{status:409});
+   for(const item of items){
+    const batch=await tx.medicationBatch.findFirst({where:{id:item.batchId,pharmacyLocationId:t.destinationLocationId}});
+    if(!batch||batch.quantityOnHand<item.quantity||batch.quantityQuarantined<item.quantity)throw Object.assign(new Error("O saldo segregado para devolução não confere com o lote de destino."),{status:409});
+    const updated=await tx.medicationBatch.update({where:{id:batch.id},data:{quantityOnHand:{decrement:item.quantity},quantityQuarantined:{decrement:item.quantity},status:batch.quantityOnHand===item.quantity?"DEPLETED":batch.status}});
+    await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:t.destinationLocationId,movementType:"TRANSFER_RETURN_OUT",quantity:item.quantity,sourceLocationId:t.destinationLocationId,destinationLocationId:t.sourceLocationId,referenceType:"TRANSFER_RETURN",referenceId:process.id,documentReference:d.documentReference,reason:"Devolução despachada; saldo retirado da quarentena no destino e ainda não creditado na origem.",actorId:req.user.id}});
+   }
+   return tx.stockTransferReturn.update({where:{id:process.id},data:{status:"DISPATCHED",dispatchedById:req.user.id,dispatchedAt:new Date(),dispatchDocumentReference:d.documentReference}});
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:30000});
+  await log(req.user.id,"PHARMACY_TRANSFER_RETURN_DISPATCHED","StockTransferReturn",result.id);
+  res.json({returnProcess:result,message:"Devolução despachada. O estoque da farmácia de origem ainda não foi creditado; aguarda recebimento físico."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível despachar a devolução."})}
+});
+app.post("/api/admin/pharmacy/transfers/:transferId/return/receive",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({documentReference:z.string().trim().min(2).max(160)}).parse(req.body);
+  const pre=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{sourceLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.sourceLocationId,["STOCK_TRANSFER_RECEIVE"]))return;
+  const result=await prisma.$transaction(async tx=>{
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{returnProcess:true}});
+   const process=t?.returnProcess;
+   if(!t||t.status!=="RETURN_PENDING"||!process||process.status!=="DISPATCHED")throw Object.assign(new Error("A devolução ainda não foi despachada ou já foi recebida."),{status:409});
+   if(process.dispatchedById===req.user.id||process.createdById===req.user.id||t.dispatchedById===req.user.id)throw Object.assign(new Error("Quem preparou ou despachou a devolução, ou despachou a transferência original, não pode confirmar seu recebimento na origem."),{status:403});
+   const items=Array.isArray(process.items)?process.items:[];
+   const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
+   for(const item of items){
+    const batch=await tx.medicationBatch.findFirst({where:{id:item.sourceBatchId,pharmacyLocationId:t.sourceLocationId}});
+    if(!batch)throw Object.assign(new Error("Lote original não encontrado no estoque de origem."),{status:409});
+    const quarantine=batch.expiresAt<=today||["QUARANTINE","BLOCKED","RECALLED","EXPIRED"].includes(batch.status);
+    await tx.medicationBatch.update({where:{id:batch.id},data:{quantityOnHand:{increment:item.quantity},...(quarantine?{quantityQuarantined:{increment:item.quantity}}:{}),status:quarantine?batch.status:(batch.status==="DEPLETED"?"AVAILABLE":batch.status)}});
+    await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:t.sourceLocationId,movementType:"TRANSFER_RETURN_IN",quantity:item.quantity,sourceLocationId:t.destinationLocationId,destinationLocationId:t.sourceLocationId,referenceType:"TRANSFER_RETURN",referenceId:process.id,documentReference:d.documentReference,reason:quarantine?"Devolução recebida na origem e mantida em quarentena por condição ou status do lote.":"Devolução recebida fisicamente e recreditada ao lote original.",actorId:req.user.id}});
+   }
+   const updated=await tx.stockTransferReturn.update({where:{id:process.id},data:{status:"RECEIVED",receivedById:req.user.id,receivedAt:now,receiptDocumentReference:d.documentReference}});
+   const transfer=await tx.stockTransfer.update({where:{id:t.id},data:{status:"RECEIVED"}});
+   return {returnProcess:updated,transfer};
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:30000});
+  await log(req.user.id,"PHARMACY_TRANSFER_RETURN_RECEIVED","StockTransferReturn",result.returnProcess.id);
+  res.json({...result,message:"Devolução recebida na origem. O saldo foi recreditado somente após a confirmação física; lotes vencidos ou bloqueados permanecem em quarentena."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível confirmar o recebimento da devolução."})}
+});
+
+app.post("/api/admin/pharmacy/transfers/:transferId/receive",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({documentReference:z.string().trim().min(2).max(160),items:z.array(z.object({itemId:z.string().uuid(),receivedQuantity:z.number().int().positive().max(1000000)})).min(1).max(100)}).parse(req.body);
+  const pre=await prisma.stockTransfer.findUnique({where:{id:req.params.transferId},select:{destinationLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.destinationLocationId,["STOCK_TRANSFER_RECEIVE"]))return;
+  const result=await prisma.$transaction(async tx=>{
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:{include:{sourceBatch:true}}}});
+   if(!t)throw Object.assign(new Error("Transferência não encontrada."),{status:404});
+   if(t.status!=="DISPATCHED"||t.incident)throw Object.assign(new Error("A transferência não está liberada para recebimento. Verifique se há ocorrência registrada."),{status:409});
+   if(t.dispatchedById===req.user.id)throw Object.assign(new Error("Quem despachou não pode confirmar o recebimento da própria transferência."),{status:403});
+   if(d.items.length!==t.items.length||new Set(d.items.map(x=>x.itemId)).size!==t.items.length)throw Object.assign(new Error("Informe a conferência de todos os itens, sem duplicações."),{status:400});
+   const received=[];
+   for(const input of d.items){
+    const item=t.items.find(x=>x.id===input.itemId);
+    if(!item||input.receivedQuantity!==item.quantity)throw Object.assign(new Error("Divergência de quantidade detectada. O recebimento deve ser integral e coincidir com o despacho; registre ocorrência e trate em procedimento separado."),{status:409});
+    const src=item.sourceBatch;
+    if(src.expiresAt<=new Date())throw Object.assign(new Error("Lote venceu durante o transporte; não credite o estoque. Registre ocorrência e coloque a carga em quarentena."),{status:409});
+    const unique={medicationId_pharmacyLocationId_manufacturer_batchNumber:{medicationId:src.medicationId,pharmacyLocationId:t.destinationLocationId,manufacturer:src.manufacturer,batchNumber:src.batchNumber}};
+    const existing=await tx.medicationBatch.findUnique({where:unique});
+    if(existing&&existing.expiresAt.getTime()!==src.expiresAt.getTime())throw Object.assign(new Error("Lote correspondente no destino possui validade divergente."),{status:409});
+    if(existing&&["QUARANTINE","BLOCKED","RECALLED","EXPIRED"].includes(existing.status))throw Object.assign(new Error("Lote correspondente no destino está bloqueado."),{status:409});
+    const dest=existing?await tx.medicationBatch.update({where:{id:existing.id},data:{quantityReceived:{increment:input.receivedQuantity},quantityOnHand:{increment:input.receivedQuantity},status:"AVAILABLE"}}):await tx.medicationBatch.create({data:{medicationId:src.medicationId,pharmacyLocationId:t.destinationLocationId,manufacturer:src.manufacturer,batchNumber:src.batchNumber,manufacturedAt:src.manufacturedAt,expiresAt:src.expiresAt,sourceDocumentReference:d.documentReference,quantityReceived:input.receivedQuantity,quantityOnHand:input.receivedQuantity,receivedById:req.user.id}});
+    await tx.stockMovement.create({data:{batchId:dest.id,pharmacyLocationId:t.destinationLocationId,movementType:"TRANSFER_IN",quantity:input.receivedQuantity,sourceLocationId:t.sourceLocationId,destinationLocationId:t.destinationLocationId,referenceType:"TRANSFER",referenceId:t.id,documentReference:d.documentReference,reason:"Recebimento conferido no destino",actorId:req.user.id}});
+    await tx.stockTransferItem.update({where:{id:item.id},data:{receivedBatchId:dest.id}});
+    received.push(dest);
+   }
+   const transfer=await tx.stockTransfer.update({where:{id:t.id},data:{status:"RECEIVED",receivedById:req.user.id,receivedAt:new Date(),documentReference:d.documentReference},include:{items:true}});
+   return {transfer,received};
+  },{maxWait:10000,timeout:30000});
+  await log(req.user.id,"PHARMACY_TRANSFER_RECEIVED","StockTransfer",result.transfer.id);
+  res.json({...result,message:"Recebimento conferido. O estoque do destino foi creditado somente após a confirmação."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível confirmar o recebimento."})}
+});
+// Bloqueios e perdas de estoque por lote, com autorização local e justificativa obrigatória.
+app.patch("/api/admin/pharmacy/locations/:locationId/stock/batches/:batchId/status",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["STOCK_ADJUST_REQUEST"]))return;
+  const d=z.object({status:z.enum(["AVAILABLE","QUARANTINE","BLOCKED","RECALLED"]),reason:z.string().trim().min(5).max(500)}).parse(req.body);
+  const result=await prisma.$transaction(async tx=>{
+   const batch=await tx.medicationBatch.findFirst({where:{id:req.params.batchId,pharmacyLocationId:req.params.locationId},select:{id:true,status:true,expiresAt:true,quantityOnHand:true,quantityQuarantined:true}});
+   if(!batch)throw Object.assign(new Error("Lote não encontrado nesta farmácia."),{status:404});
+   const today=new Date();today.setUTCHours(0,0,0,0);
+   if(d.status==="AVAILABLE"&&batch.quantityQuarantined>0)throw Object.assign(new Error("Há quantidade segregada em quarentena. Faça a liberação formal dessa quantidade antes de tornar o lote integralmente disponível."),{status:409});
+    if(d.status==="AVAILABLE"&&(batch.expiresAt<=today||batch.status==="EXPIRED"||batch.status==="RECALLED"))throw Object.assign(new Error("Lote vencido ou recolhido não pode voltar ao estoque disponível."),{status:409});
+   if(d.status!=="AVAILABLE"){const reserved=await tx.medicationReservation.aggregate({where:{batchId:batch.id,status:"ACTIVE",expiresAt:{gt:new Date()}},_sum:{quantity:true}});if((reserved._sum.quantity||0)>0)throw Object.assign(new Error("Não é possível bloquear o lote enquanto houver reservas ativas. Libere ou finalize as reservas primeiro."),{status:409});}
+   const updated=await tx.medicationBatch.update({where:{id:batch.id},data:{status:d.status}});
+   return {before:batch,after:updated};
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:15000});
+  await log(req.user.id,"PHARMACY_BATCH_STATUS_CHANGED","MedicationBatch",result.after.id);
+  res.json({batch:result.after,message:"Situação do lote atualizada. O histórico da alteração foi registrado."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível alterar a situação do lote."})}
+});
+app.post("/api/admin/pharmacy/locations/:locationId/stock/batches/:batchId/losses",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["STOCK_ADJUST_REQUEST"]))return;
+  const d=z.object({quantity:z.number().int().positive().max(1000000),reason:z.string().trim().min(5).max(500),documentReference:z.string().trim().max(160).optional()}).parse(req.body);
+  const result=await prisma.$transaction(async tx=>{
+   const batch=await tx.medicationBatch.findFirst({where:{id:req.params.batchId,pharmacyLocationId:req.params.locationId},select:{id:true,status:true,expiresAt:true,quantityOnHand:true,quantityQuarantined:true}});
+   if(!batch)throw Object.assign(new Error("Lote não encontrado nesta farmácia."),{status:404});
+   const reserved=await tx.medicationReservation.aggregate({where:{batchId:batch.id,status:"ACTIVE",expiresAt:{gt:new Date()}},_sum:{quantity:true}});const available=batch.quantityOnHand-(batch.quantityQuarantined||0)-(reserved._sum.quantity||0);
+   if(d.quantity>available)throw Object.assign(new Error("A perda supera o saldo disponível. Há quantidades comprometidas em reservas ativas."),{status:409});
+   const changed=await tx.medicationBatch.updateMany({where:{id:batch.id,quantityOnHand:{gte:d.quantity}},data:{quantityOnHand:{decrement:d.quantity}}});
+   if(changed.count!==1)throw Object.assign(new Error("O saldo mudou durante a operação. Atualize a tela e tente novamente."),{status:409});
+   const movement=await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:req.params.locationId,movementType:"LOSS",quantity:d.quantity,documentReference:d.documentReference,reason:d.reason,actorId:req.user.id}});
+   const after=await tx.medicationBatch.findUnique({where:{id:batch.id}});
+   if(after.quantityOnHand===0&&after.status==="AVAILABLE")await tx.medicationBatch.update({where:{id:batch.id},data:{status:"DEPLETED"}});
+   return {batch:after,movement};
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:15000});
+  await log(req.user.id,"PHARMACY_STOCK_LOSS_RECORDED","StockMovement",result.movement.id);
+  res.status(201).json({batch:result.batch,movement:result.movement,message:"Perda registrada e saldo atualizado com trilha de auditoria."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível registrar a perda."})}
+});
+
+// Inventário físico: captura fotografia de saldo, exige contagem e aprovação por pessoa diferente.
+app.post("/api/admin/pharmacy/locations/:locationId/inventory",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["INVENTORY_COUNT"]))return;
+  const d=z.object({note:z.string().trim().max(500).optional()}).parse(req.body);
+  const session=await prisma.$transaction(async tx=>{
+   const location=await tx.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true}});
+   if(!location)throw Object.assign(new Error("Farmácia não encontrada."),{status:404});
+   const open=await tx.inventorySession.findFirst({where:{pharmacyLocationId:location.id,status:{in:["OPEN","COUNTING","PENDING_APPROVAL"]}},select:{id:true}});
+   if(open)throw Object.assign(new Error("Já existe um inventário aberto ou aguardando aprovação nesta farmácia."),{status:409});
+   const batches=await tx.medicationBatch.findMany({where:{pharmacyLocationId:location.id,status:{notIn:["EXPIRED","DEPLETED"]}},select:{id:true,quantityOnHand:true}});
+   return tx.inventorySession.create({data:{pharmacyLocationId:location.id,note:d.note,createdById:req.user.id,counts:{create:batches.map(b=>({batchId:b.id,expectedQuantity:b.quantityOnHand}))}},include:{counts:true}});
+  });
+  await log(req.user.id,"PHARMACY_INVENTORY_STARTED","InventorySession",session.id);
+  res.status(201).json({session,message:"Inventário iniciado com fotografia do saldo de cada lote."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível iniciar o inventário."})}
+});
+app.patch("/api/admin/pharmacy/inventory/:sessionId/counts/:countId",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const accessSession=await prisma.inventorySession.findUnique({where:{id:req.params.sessionId},select:{pharmacyLocationId:true}});
+  if(!accessSession)return res.status(404).json({error:"Inventário não encontrado."});
+  if(!await requirePharmacyPermission(req,res,accessSession.pharmacyLocationId,["INVENTORY_COUNT"]))return;
+  const d=z.object({countedQuantity:z.number().int().nonnegative().max(1000000),discrepancyReason:z.string().trim().max(500).optional()}).parse(req.body);
+  const result=await prisma.$transaction(async tx=>{
+   const count=await tx.inventoryCount.findFirst({where:{id:req.params.countId,sessionId:req.params.sessionId},include:{session:true}});
+   if(!count)throw Object.assign(new Error("Contagem não encontrada."),{status:404});
+   if(!["OPEN","COUNTING"].includes(count.session.status))throw Object.assign(new Error("Este inventário não está aberto para contagem."),{status:409});
+   if(d.countedQuantity!==count.expectedQuantity&&!d.discrepancyReason)throw Object.assign(new Error("Informe o motivo da divergência encontrada."),{status:400});
+   await tx.inventorySession.update({where:{id:count.sessionId},data:{status:"COUNTING"}});
+   return tx.inventoryCount.update({where:{id:count.id},data:{countedQuantity:d.countedQuantity,discrepancyReason:d.discrepancyReason||null,countedById:req.user.id,countedAt:new Date()}});
+  });
+  res.json({count:result,message:"Contagem registrada."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível registrar a contagem."})}
+});
+app.post("/api/admin/pharmacy/inventory/:sessionId/submit",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const accessSession=await prisma.inventorySession.findUnique({where:{id:req.params.sessionId},select:{pharmacyLocationId:true}});
+  if(!accessSession)return res.status(404).json({error:"Inventário não encontrado."});
+  if(!await requirePharmacyPermission(req,res,accessSession.pharmacyLocationId,["INVENTORY_COUNT"]))return;
+  const session=await prisma.$transaction(async tx=>{
+   const current=await tx.inventorySession.findUnique({where:{id:req.params.sessionId},include:{counts:true}});
+   if(!current)throw Object.assign(new Error("Inventário não encontrado."),{status:404});
+   if(!["OPEN","COUNTING"].includes(current.status))throw Object.assign(new Error("Inventário não pode ser enviado neste estado."),{status:409});
+   if(current.counts.some(x=>x.countedQuantity===null))throw Object.assign(new Error("Conclua a contagem de todos os lotes antes de enviar."),{status:400});
+   return tx.inventorySession.update({where:{id:current.id},data:{status:"PENDING_APPROVAL",submittedAt:new Date()}});
+  });
+  await log(req.user.id,"PHARMACY_INVENTORY_SUBMITTED","InventorySession",session.id);
+  res.json({session,message:"Inventário enviado para aprovação por outra pessoa autorizada."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível enviar o inventário."})}
+});
+app.post("/api/admin/pharmacy/inventory/:sessionId/review",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const accessSession=await prisma.inventorySession.findUnique({where:{id:req.params.sessionId},select:{pharmacyLocationId:true}});
+  if(!accessSession)return res.status(404).json({error:"Inventário não encontrado."});
+  if(!await requirePharmacyPermission(req,res,accessSession.pharmacyLocationId,["STOCK_ADJUST_APPROVE"]))return;
+  const d=z.object({decision:z.enum(["APPROVE","REJECT"]),reviewNote:z.string().trim().min(5).max(500)}).parse(req.body);
+  const result=await prisma.$transaction(async tx=>{
+   const session=await tx.inventorySession.findUnique({where:{id:req.params.sessionId},include:{counts:{include:{batch:true}}}});
+   if(!session)throw Object.assign(new Error("Inventário não encontrado."),{status:404});
+   if(session.status!=="PENDING_APPROVAL")throw Object.assign(new Error("Inventário não está aguardando aprovação."),{status:409});
+   if(session.createdById===req.user.id||session.counts.some(c=>c.countedById===req.user.id))throw Object.assign(new Error("Quem iniciou ou realizou a contagem não pode aprovar o próprio inventário."),{status:403});
+   if(d.decision==="REJECT"){
+    const rejected=await tx.inventorySession.update({where:{id:session.id},data:{status:"REJECTED",reviewedById:req.user.id,reviewedAt:new Date(),reviewNote:d.reviewNote}});
+    return {session:rejected,adjustments:0};
+   }
+   let adjustments=0;
+   for(const count of session.counts){
+    if(count.countedQuantity===null)throw Object.assign(new Error("Há lotes sem contagem."),{status:409});
+    const batch=await tx.medicationBatch.findUnique({where:{id:count.batchId}});
+    if(!batch||batch.pharmacyLocationId!==session.pharmacyLocationId)throw Object.assign(new Error("Um lote não pertence mais a esta farmácia."),{status:409});
+    const reserved=await tx.medicationReservation.aggregate({where:{batchId:batch.id,status:"ACTIVE",expiresAt:{gt:new Date()}},_sum:{quantity:true}});if(count.countedQuantity<batch.quantityQuarantined+(reserved._sum.quantity||0))throw Object.assign(new Error("A contagem física do lote é menor que a quantidade comprometida em reservas ativas. Libere ou revise as reservas antes de aprovar."),{status:409});
+    if(count.countedQuantity<batch.quantityQuarantined)throw Object.assign(new Error("A contagem não pode ficar abaixo da quantidade segregada em quarentena."),{status:409});
+     const delta=count.countedQuantity-batch.quantityOnHand;
+    if(delta!==0){
+     await tx.medicationBatch.update({where:{id:batch.id},data:{quantityOnHand:count.countedQuantity,status:count.countedQuantity===0&&batch.status==="AVAILABLE"?"DEPLETED":batch.status==="DEPLETED"&&count.countedQuantity>0?"AVAILABLE":batch.status}});
+     await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:session.pharmacyLocationId,movementType:"ADJUSTMENT",quantity:Math.abs(delta),reason:"Ajuste aprovado em inventário: "+d.reviewNote,referenceType:"INVENTORY",referenceId:session.id,actorId:req.user.id,approvedById:req.user.id}});
+     adjustments++;
+    }
+   }
+   const approved=await tx.inventorySession.update({where:{id:session.id},data:{status:"APPROVED",reviewedById:req.user.id,reviewedAt:new Date(),reviewNote:d.reviewNote}});
+   return {session:approved,adjustments};
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:30000});
+  await log(req.user.id,"PHARMACY_INVENTORY_"+d.decision,"InventorySession",result.session.id);
+  res.json({...result,message:d.decision==="APPROVE"?"Inventário aprovado; divergências foram registradas como movimentos de ajuste.":"Inventário rejeitado; nenhum saldo foi alterado."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível revisar o inventário."})}
+});
+
+
+app.get("/api/pharmacy/transfer-destinations",auth(),roles("PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.query.sourceLocationId,["STOCK_TRANSFER_REQUEST"]))return;
+  const now=new Date();
+  const locations=await prisma.pharmacyLocation.findMany({where:{id:{not:req.query.sourceLocationId},active:true,habilitationStatus:"ACTIVE",AND:[{OR:[{habilitatedFrom:null},{habilitatedFrom:{lte:now}}]},{OR:[{habilitatedUntil:null},{habilitatedUntil:{gt:now}}]},{OR:[{healthUnitId:null},{healthUnit:{is:{active:true}}}]}]},select:{id:true,code:true,name:true,type:true,municipality:true},orderBy:[{municipality:"asc"},{name:"asc"}]});
+  res.json({locations});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar os destinos habilitados."})}
+});
+app.get("/api/admin/pharmacy/locations/:locationId/medications",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["STOCK_RECEIVE"]))return;
+  const rules=await prisma.pharmacyMedicationRule.findMany({where:{pharmacyLocationId:req.params.locationId,enabled:true,validFrom:{lte:new Date()},OR:[{validUntil:null},{validUntil:{gt:new Date()}}],medication:{active:true}},select:{medication:{select:{id:true,name:true,activeIngredient:true,concentration:true,unitOfMeasure:true,classification:true}}},orderBy:{medication:{name:"asc"}}});
+  res.json({medications:rules.map(x=>x.medication)});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar os medicamentos habilitados nesta farmácia."})}
+});
+app.get("/api/admin/pharmacy/locations/:locationId/movements",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["REPORT_VIEW","TECHNICAL_REVIEW","DISPENSE","STOCK_RECEIVE","INVENTORY_COUNT","STOCK_ADJUST_REQUEST","STOCK_ADJUST_APPROVE","STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_TRANSFER_RECEIVE"]))return;
+  const take=Math.min(Math.max(Number.parseInt(req.query.take,10)||50,1),100);
+  const where={pharmacyLocationId:req.params.locationId};
+  if(req.query.type)where.movementType=req.query.type;
+  if(req.query.batchId)where.batchId=req.query.batchId;
+  const movements=await prisma.stockMovement.findMany({where,include:{batch:{include:{medication:{select:{name:true,activeIngredient:true,concentration:true,unitOfMeasure:true}}}},actor:{select:{id:true,name:true}}},orderBy:[{occurredAt:"desc"},{id:"desc"}],take});
+  res.json({movements});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar o histórico de movimentações."})}
+});
+app.get("/api/admin/pharmacy/locations/:locationId/inventory",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["INVENTORY_COUNT","STOCK_ADJUST_APPROVE"]))return;
+  const sessions=await prisma.inventorySession.findMany({where:{pharmacyLocationId:req.params.locationId},include:{createdBy:{select:{id:true,name:true}},reviewedBy:{select:{id:true,name:true}},counts:{include:{batch:{include:{medication:{select:{name:true,concentration:true,unitOfMeasure:true}}}}}}},orderBy:{createdAt:"desc"},take:20});
+  res.json({sessions});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar os inventários desta farmácia."})}
+});
+app.get("/api/pharmacy/locations/:locationId/patient-lookup",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["TECHNICAL_REVIEW","DISPENSE","DOCUMENT_VIEW"]))return;
+  const location=await prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{municipality:true}});
+  if(!location)return res.status(404).json({error:"Farmácia não encontrada."});
+  const raw=String(req.query.q||"").trim();
+  const scope={OR:[{municipality:location.municipality},{referenceHealthUnit:{is:{municipality:location.municipality}}}]};
+  let patients=[];
+  if(/^[0-9./\s-]+$/.test(raw)&&raw.replace(/\D/g,"").length>0){
+   const digits=raw.replace(/\D/g,"");
+   const identity=patientIdentityInput.parse({cpf:digits.length===11?digits:undefined,susCard:digits.length===15?digits:undefined});
+   const where=identity.cpf?{cpfLookupHash:hashPatientIdentifier("CPF",identity.cpf)}:{susLookupHash:hashPatientIdentifier("SUS",identity.susCard)};
+   const patient=await prisma.patientRecord.findFirst({where:{AND:[where,scope]},select:patientRecordLookupSelect});
+   if(patient)patients=[patient];
+  }else{
+   if(raw.length<3)return res.status(400).json({error:"Digite pelo menos 3 letras do nome, CPF ou Cartão SUS."});
+   patients=await prisma.patientRecord.findMany({where:{AND:[{name:{contains:raw,mode:"insensitive"}},scope]},select:patientRecordLookupSelect,orderBy:{name:"asc"},take:20});
+  }
+  await Promise.all(patients.map(p=>log(req.user.id,"PHARMACY_PATIENT_LOOKUP","PatientRecord",p.id)));
+  res.json({patients,message:patients.length?"Cadastro localizado. Confirme a identidade presencialmente.":"Nenhum cidadão localizado neste município."});
+ }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível localizar o cidadão."})}
+});
+app.get("/api/admin/pharmacy/locations/:locationId/reservation-rules",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["TECHNICAL_REVIEW"]))return;
+  const now=new Date();
+  const rules=await prisma.pharmacyMedicationRule.findMany({where:{pharmacyLocationId:req.params.locationId,enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:now}}]},{OR:[{validUntil:null},{validUntil:{gt:now}}]}],medication:{active:true}},select:{id:true,medicationId:true,program:true,requiredDocuments:true,reservationHours:true,medication:{select:{name:true,requiresPrescription:true,classification:true}}},orderBy:[{medication:{name:"asc"}},{program:"asc"}]});
+  res.json({rules});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar os requisitos de reserva."})}
+});
+app.get("/api/admin/pharmacy/locations/:locationId/citizen-requests",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["TECHNICAL_REVIEW"]))return;
+  const requests=await prisma.pharmacyCitizenRequest.findMany({where:{pharmacyLocationId:req.params.locationId},include:{patientRecord:{select:{id:true,name:true,birthDate:true,cpfLast4:true,susLast4:true}},medication:{select:{id:true,name:true,activeIngredient:true,concentration:true,pharmaceuticalForm:true,requiresPrescription:true,classification:true}},reviewedBy:{select:{id:true,name:true}}},orderBy:[{status:"asc"},{createdAt:"asc"}],take:150});
+  res.json({requests});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar a fila de pedidos dos cidadãos."})}
+});
+app.patch("/api/admin/pharmacy/citizen-requests/:requestId/review",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({status:z.enum(["IN_REVIEW","WAITING_DOCUMENTS","REJECTED"]),reviewNotes:z.string().trim().min(5).max(500)}).parse(req.body);
+  const current=await prisma.pharmacyCitizenRequest.findUnique({where:{id:req.params.requestId},select:{id:true,pharmacyLocationId:true,status:true}});
+  if(!current)return res.status(404).json({error:"Pedido não encontrado."});
+  if(!await requirePharmacyPermission(req,res,current.pharmacyLocationId,["TECHNICAL_REVIEW"]))return;
+  if(!isCitizenRequestTransitionAllowed(current.status,d.status))return res.status(409).json({error:"Esta mudança de situação não é permitida a partir do estado atual do pedido."});
+  const updated=await prisma.pharmacyCitizenRequest.updateMany({where:{id:current.id,status:current.status},data:{status:d.status,reviewNotes:d.reviewNotes,reviewedById:req.user.id,reviewedAt:new Date()}});
+  if(updated.count!==1)return res.status(409).json({error:"O pedido foi atualizado por outro profissional. Atualize a fila."});
+  await log(req.user.id,"PHARMACY_CITIZEN_REQUEST_REVIEWED","PharmacyCitizenRequest",current.id);
+  res.json({message:"Análise do pedido registrada.",status:d.status});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível registrar a análise do pedido."})}
+});
+app.get("/api/admin/pharmacy/locations/:locationId/reservations",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["TECHNICAL_REVIEW","DISPENSE"]))return;
+  const now=new Date();
+  await prisma.$transaction(async tx=>{
+   const expired=await tx.medicationReservation.findMany({where:{pharmacyLocationId:req.params.locationId,status:"ACTIVE",expiresAt:{lte:now}},select:{id:true,batchId:true,quantity:true}});
+   if(expired.length){
+    await tx.medicationReservation.updateMany({where:{id:{in:expired.map(x=>x.id)},status:"ACTIVE"},data:{status:"EXPIRED",releasedAt:now,releaseReason:"Prazo de reserva encerrado."}});
+    await tx.stockMovement.createMany({data:expired.map(x=>({batchId:x.batchId,pharmacyLocationId:req.params.locationId,movementType:"RESERVATION_RELEASE",quantity:x.quantity,referenceType:"RESERVATION",referenceId:x.id,reason:"Reserva expirada; quantidade liberada.",actorId:req.user.id}))});
+   }
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  const reservations=await prisma.medicationReservation.findMany({where:{pharmacyLocationId:req.params.locationId},include:{patientRecord:{select:{id:true,name:true,birthDate:true,cpfLast4:true,susLast4:true}},batch:{include:{medication:{select:{id:true,name:true,activeIngredient:true,concentration:true,unitOfMeasure:true,requiresPrescription:true}}}},createdBy:{select:{id:true,name:true}},dispensation:true},orderBy:[{status:"asc"},{createdAt:"desc"}],take:100});
+  res.json({reservations});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar as reservas."})}
+});
+app.post("/api/admin/pharmacy/locations/:locationId/reservations",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["TECHNICAL_REVIEW"]))return;
+  const d=z.object({patientRecordId:z.string().uuid(),batchId:z.string().uuid(),quantity:z.number().int().positive().max(100000),program:z.enum(["MUNICIPAL_BASIC","CEAF","CONTROLLED","OTHER"]),prescriptionReference:z.string().trim().min(2).max(160).optional().nullable(),documentsConfirmed:z.literal(true),confirmedDocuments:z.array(z.string().trim().min(2).max(120)).max(30).default([]),notes:z.string().trim().max(500).optional().nullable(),citizenRequestId:z.string().uuid().optional().nullable()}).parse(req.body);
+  const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
+  const reservation=await prisma.$transaction(async tx=>{
+   const citizenRequest=d.citizenRequestId?await tx.pharmacyCitizenRequest.findUnique({where:{id:d.citizenRequestId}}):null;
+   if(d.citizenRequestId&&!citizenRequest)throw Object.assign(new Error("Pedido do cidadão não encontrado."),{status:404});
+   const [location,batch,patient]=await Promise.all([
+    tx.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,municipality:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}}),
+    tx.medicationBatch.findFirst({where:{id:d.batchId,pharmacyLocationId:req.params.locationId},include:{medication:{select:{id:true,name:true,active:true,requiresPrescription:true,classification:true,controlledCategory:true}}}}),
+    tx.patientRecord.findUnique({where:{id:d.patientRecordId},select:{id:true,municipality:true,referenceHealthUnit:{select:{municipality:true}}}})
+   ]);
+   if(!location||!location.active||location.habilitationStatus!=="ACTIVE"||(location.habilitatedFrom&&location.habilitatedFrom>now)||(location.habilitatedUntil&&location.habilitatedUntil<=now)||(location.healthUnitId&&!location.healthUnit?.active))throw Object.assign(new Error("Farmácia inativa ou fora da vigência de habilitação."),{status:409});
+   if(!batch||batch.status!=="AVAILABLE"||batch.expiresAt<=today||!batch.medication.active)throw Object.assign(new Error("Lote indisponível, vencido ou medicamento inativo."),{status:409});
+   if(citizenRequest&&batch.medicationId!==citizenRequest.medicationId)throw Object.assign(new Error("O lote selecionado não corresponde ao medicamento solicitado pelo cidadão."),{status:409});
+   if(!patient||(patient.municipality!==location.municipality&&patient.referenceHealthUnit?.municipality!==location.municipality))throw Object.assign(new Error("Cidadão não pertence ao município atendido por esta farmácia."),{status:404});
+    if(citizenRequest&&!citizenRequestMatchesReservation(citizenRequest,{pharmacyLocationId:location.id,patientRecordId:patient.id,medicationId:batch?.medicationId,program:d.program,quantity:d.quantity}))throw Object.assign(new Error("O pedido do cidadão não está em análise ou os dados da reserva não correspondem à solicitação."),{status:409});
+   if(batch.medication.requiresPrescription&&!d.prescriptionReference)throw Object.assign(new Error("Informe a referência da receita antes de reservar este medicamento."),{status:400});
+   if(batch.medication.classification==="SPECIALIZED"&&d.program!=="CEAF")throw Object.assign(new Error("Medicamento especializado exige o programa CEAF."),{status:400});
+   if(batch.medication.classification==="CONTROLLED"&&d.program!=="CONTROLLED")throw Object.assign(new Error("Medicamento controlado exige o programa CONTROLLED."),{status:400});
+   const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:batch.medicationId,pharmacyLocationId:location.id,program:d.program,enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:now}}]},{OR:[{validUntil:null},{validUntil:{gt:now}}]}]},select:{id:true,reservationHours:true,requiredDocuments:true}});
+   if(!rule)throw Object.assign(new Error("Não existe regra vigente para este medicamento e programa nesta farmácia."),{status:409});
+   const missingDocuments=missingRequiredDocuments(rule.requiredDocuments,d.confirmedDocuments);
+   if(missingDocuments.length)throw Object.assign(new Error("Confirme os documentos obrigatórios: "+missingDocuments.join(", ")),{status:400});
+   const reserved=await tx.medicationReservation.aggregate({where:{batchId:batch.id,status:"ACTIVE",expiresAt:{gt:now}},_sum:{quantity:true}});
+   const available=batch.quantityOnHand-(batch.quantityQuarantined||0)-(reserved._sum.quantity||0);
+   if(available<d.quantity)throw Object.assign(new Error("Saldo disponível insuficiente. O estoque físico inclui quantidades já reservadas."),{status:409});
+   const expiresAt=reservationExpiresAt(now,rule.reservationHours);
+   const created=await tx.medicationReservation.create({data:{pharmacyLocationId:location.id,patientRecordId:patient.id,batchId:batch.id,quantity:d.quantity,program:d.program,prescriptionReference:d.prescriptionReference||null,confirmedDocuments:d.confirmedDocuments,notes:d.notes||null,createdById:req.user.id,expiresAt},include:{patientRecord:{select:{id:true,name:true}},batch:{include:{medication:{select:{name:true,concentration:true}}}}}});
+   await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:location.id,movementType:"RESERVATION_HOLD",quantity:d.quantity,referenceType:"RESERVATION",referenceId:created.id,documentReference:d.prescriptionReference||null,reason:"Reserva criada após conferência técnica e documental.",actorId:req.user.id}});
+   if(citizenRequest)await tx.pharmacyCitizenRequest.update({where:{id:citizenRequest.id},data:{status:"APPROVED",reviewNotes:"Pedido aprovado e convertido em reserva de estoque.",reviewedById:req.user.id,reviewedAt:now}});
+   return created;
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  await log(req.user.id,"PHARMACY_RESERVATION_CREATED","MedicationReservation",reservation.id);
+  res.status(201).json({reservation,message:"Reserva criada. O saldo físico não foi reduzido; a quantidade ficou comprometida até a retirada ou o vencimento do prazo."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:e.code==="P2034"?"O estoque foi atualizado simultaneamente. Atualize a tela e tente novamente.":validationMessage(e)||"Não foi possível criar a reserva."})}
+});
+app.post("/api/admin/pharmacy/reservations/:reservationId/release",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({reason:z.string().trim().min(5).max(500)}).parse(req.body);
+  const current=await prisma.medicationReservation.findUnique({where:{id:req.params.reservationId},select:{pharmacyLocationId:true}});
+  if(!current)return res.status(404).json({error:"Reserva não encontrada."});
+  if(!await requirePharmacyPermission(req,res,current.pharmacyLocationId,["TECHNICAL_REVIEW"]))return;
+  const now=new Date();
+  const result=await prisma.$transaction(async tx=>{
+   const reservation=await tx.medicationReservation.findUnique({where:{id:req.params.reservationId}});
+   if(!reservation||reservation.status!=="ACTIVE")throw Object.assign(new Error("Esta reserva não está mais ativa."),{status:409});
+   const expired=reservation.expiresAt<=now;
+   const updated=await tx.medicationReservation.update({where:{id:reservation.id},data:{status:expired?"EXPIRED":"RELEASED",releasedAt:now,releasedById:req.user.id,releaseReason:d.reason}});
+   await tx.stockMovement.create({data:{batchId:reservation.batchId,pharmacyLocationId:reservation.pharmacyLocationId,movementType:"RESERVATION_RELEASE",quantity:reservation.quantity,referenceType:"RESERVATION",referenceId:reservation.id,reason:d.reason,actorId:req.user.id}});
+   return updated;
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  await log(req.user.id,"PHARMACY_RESERVATION_RELEASED","MedicationReservation",result.id);
+  res.json({reservation:result,message:"Reserva encerrada e quantidade liberada. O saldo físico permanece inalterado."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível liberar a reserva."})}
+});
+app.post("/api/admin/pharmacy/reservations/:reservationId/dispense",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({identityConfirmed:z.literal(true),documentsConfirmed:z.literal(true),documentReference:z.string().trim().min(2).max(160).optional().nullable(),notes:z.string().trim().max(500).optional().nullable()}).parse(req.body);
+  const current=await prisma.medicationReservation.findUnique({where:{id:req.params.reservationId},select:{pharmacyLocationId:true}});
+  if(!current)return res.status(404).json({error:"Reserva não encontrada."});
+  if(!await requirePharmacyPermission(req,res,current.pharmacyLocationId,["DISPENSE"]))return;
+  const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
+  const dispensation=await prisma.$transaction(async tx=>{
+   const reservation=await tx.medicationReservation.findUnique({where:{id:req.params.reservationId},include:{batch:{include:{medication:{select:{name:true,requiresPrescription:true,active:true}}}}}});
+   if(!reservation||reservation.status!=="ACTIVE"||reservation.expiresAt<=now)throw Object.assign(new Error("Reserva inexistente, encerrada ou expirada. Atualize a fila de reservas."),{status:409});
+   if(reservation.batch.status!=="AVAILABLE"||reservation.batch.expiresAt<=today||!reservation.batch.medication.active)throw Object.assign(new Error("O lote está bloqueado, vencido ou o medicamento foi inativado e não pode ser dispensado."),{status:409});
+   const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:reservation.batch.medicationId,pharmacyLocationId:reservation.pharmacyLocationId,program:reservation.program,enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:now}}]},{OR:[{validUntil:null},{validUntil:{gt:now}}]}]},select:{requiredDocuments:true}});
+   if(!rule)throw Object.assign(new Error("A regra de atendimento foi suspensa ou expirou; a dispensação foi bloqueada."),{status:409});
+   const missingDocuments=missingRequiredDocuments(rule.requiredDocuments,reservation.confirmedDocuments);
+   if(missingDocuments.length)throw Object.assign(new Error("A reserva não possui confirmação dos documentos obrigatórios atuais."),{status:409});
+   const doc=d.documentReference||reservation.prescriptionReference;
+   if(reservation.batch.medication.requiresPrescription&&!doc)throw Object.assign(new Error("A referência da receita é obrigatória para concluir a dispensação."),{status:400});
+   const changed=await tx.medicationBatch.updateMany({where:{id:reservation.batchId,pharmacyLocationId:reservation.pharmacyLocationId,quantityOnHand:{gte:reservation.quantity},status:"AVAILABLE",expiresAt:{gt:today}},data:{quantityOnHand:{decrement:reservation.quantity}}});
+   if(changed.count!==1)throw Object.assign(new Error("Saldo físico insuficiente ou lote indisponível. A entrega não foi registrada."),{status:409});
+   const batch=await tx.medicationBatch.findUnique({where:{id:reservation.batchId},select:{quantityOnHand:true}});
+   if(batch.quantityOnHand===0)await tx.medicationBatch.update({where:{id:reservation.batchId},data:{status:"DEPLETED"}});
+   const record=await tx.dispensation.create({data:{reservationId:reservation.id,pharmacyLocationId:reservation.pharmacyLocationId,patientRecordId:reservation.patientRecordId,batchId:reservation.batchId,quantity:reservation.quantity,documentReference:doc||null,dispensedById:req.user.id,notes:d.notes||null}});
+   await tx.medicationReservation.update({where:{id:reservation.id},data:{status:"DISPENSED",dispensedAt:now}});
+   await tx.stockMovement.create({data:{batchId:reservation.batchId,pharmacyLocationId:reservation.pharmacyLocationId,movementType:"DISPENSE",quantity:reservation.quantity,referenceType:"DISPENSATION",referenceId:record.id,documentReference:doc||null,reason:"Entrega confirmada presencialmente ao cidadão.",actorId:req.user.id}});
+   return record;
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  await log(req.user.id,"PHARMACY_MEDICATION_DISPENSED","Dispensation",dispensation.id);
+  res.status(201).json({dispensation,message:"Entrega confirmada e baixa física registrada no lote."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:e.code==="P2034"?"O estoque foi atualizado simultaneamente. Atualize a tela e tente novamente.":validationMessage(e)||"Não foi possível concluir a dispensação."})}
+});
+app.get("/api/admin/pharmacy/locations/:locationId/stock",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["REPORT_VIEW","STOCK_RECEIVE","INVENTORY_COUNT","STOCK_ADJUST_REQUEST","STOCK_ADJUST_APPROVE","STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_TRANSFER_RECEIVE"]))return;
+  const location=await prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,name:true,active:true,habilitationStatus:true}});
+  if(!location)return res.status(404).json({error:"Farmácia não encontrada."});
+  const batches=await prisma.medicationBatch.findMany({
+   where:{pharmacyLocationId:location.id},
+   include:{medication:{select:{id:true,code:true,name:true,activeIngredient:true,concentration:true,unitOfMeasure:true}}},
+   orderBy:[{expiresAt:"asc"},{medication:{name:"asc"}}]
+  });
+  const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
+  const reservedRows=await prisma.medicationReservation.groupBy({by:["batchId"],where:{pharmacyLocationId:location.id,status:"ACTIVE",expiresAt:{gt:now}},_sum:{quantity:true}});
+  const reservedByBatch=new Map(reservedRows.map(x=>[x.batchId,x._sum.quantity||0]));
+  const enriched=batches.map(b=>({...b,reservedQuantity:reservedByBatch.get(b.id)||0,availableQuantity:calculateAvailableQuantity(b.quantityOnHand,reservedByBatch.get(b.id)||0,b.status,b.expiresAt,today,b.quantityQuarantined||0)}));
+  const summary=enriched.reduce((acc,b)=>{
+   const expired=b.expiresAt<=today||b.status==="EXPIRED";
+   if(expired)acc.expiredLots++;
+   else if(b.status==="AVAILABLE"){acc.physicalUnits+=b.quantityOnHand;acc.reservedUnits+=b.reservedQuantity;acc.availableUnits+=b.availableQuantity;}
+   if(b.status==="QUARANTINE"||b.status==="BLOCKED"||b.status==="RECALLED")acc.blockedUnits+=b.quantityQuarantined||0;
+    if(b.status==="QUARANTINE"||b.status==="BLOCKED"||b.status==="RECALLED")acc.blockedUnits+=b.quantityOnHand-(b.quantityQuarantined||0);
+   if(!expired&&b.status==="AVAILABLE"&&b.quantityOnHand===0)acc.depletedLots++;
+   return acc;
+  },{physicalUnits:0,reservedUnits:0,availableUnits:0,blockedUnits:0,expiredLots:0,depletedLots:0});
+  res.json({location,batches:enriched,summary,message:"Saldo disponível = saldo físico menos reservas ativas e quantidades em quarentena. A reserva não reduz o saldo físico."});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar o estoque por lote."})}
+});
+app.post("/api/admin/pharmacy/locations/:locationId/stock/receipts",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  if(!await requirePharmacyPermission(req,res,req.params.locationId,["STOCK_RECEIVE"]))return;
+  const d=z.object({
+   medicationId:z.string().uuid(),
+   manufacturer:z.string().trim().min(2).max(160),
+   batchNumber:z.string().trim().min(1).max(100),
+   manufacturedAt:z.coerce.date().optional().nullable(),
+   expiresAt:z.coerce.date(),
+   quantity:z.number().int().positive().max(1000000),
+   documentReference:z.string().trim().min(2).max(160),
+   reason:z.string().trim().max(500).optional().default("")
+  }).parse(req.body);
+  const today=new Date();today.setUTCHours(0,0,0,0);
+  const expiry=new Date(d.expiresAt);expiry.setUTCHours(0,0,0,0);
+  const manufactured=d.manufacturedAt?new Date(d.manufacturedAt):null;
+  if(expiry<=today)return res.status(400).json({error:"Não é permitido receber lote vencido ou com validade de hoje."});
+  if(manufactured&&manufactured>expiry)return res.status(400).json({error:"A data de fabricação não pode ser posterior à validade."});
+  const result=await prisma.$transaction(async tx=>{
+   const location=await tx.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,active:true,habilitationStatus:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}});
+   if(!location)throw Object.assign(new Error("Farmácia não encontrada."),{status:404});
+   if(!location.active||location.habilitationStatus!=="ACTIVE"||(location.habilitatedUntil&&location.habilitatedUntil<=new Date())||(location.healthUnitId&&!location.healthUnit?.active))throw Object.assign(new Error("A farmácia precisa estar habilitada e vigente para receber estoque."),{status:409});
+   const medication=await tx.medication.findUnique({where:{id:d.medicationId},select:{id:true,active:true}});
+   if(!medication?.active)throw Object.assign(new Error("Medicamento não encontrado ou inativo."),{status:409});
+   const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:d.medicationId,pharmacyLocationId:location.id,enabled:true,validFrom:{lte:new Date()},OR:[{validUntil:null},{validUntil:{gt:new Date()}}]},select:{id:true}});
+   if(!rule)throw Object.assign(new Error("O medicamento não possui regra de atendimento vigente nesta farmácia."),{status:409});
+   const unique={medicationId_pharmacyLocationId_manufacturer_batchNumber:{medicationId:d.medicationId,pharmacyLocationId:location.id,manufacturer:d.manufacturer,batchNumber:d.batchNumber}};
+   const existing=await tx.medicationBatch.findUnique({where:unique});
+   if(existing&&existing.expiresAt.getTime()!==expiry.getTime())throw Object.assign(new Error("O mesmo lote já está cadastrado com outra validade. Confira a identificação antes de receber."),{status:409});
+   if(existing&&["QUARANTINE","BLOCKED","RECALLED","EXPIRED"].includes(existing.status))throw Object.assign(new Error("Este lote está bloqueado. Não é permitido acrescentar saldo."),{status:409});
+   const batch=existing
+    ? await tx.medicationBatch.update({where:{id:existing.id},data:{quantityReceived:{increment:d.quantity},quantityOnHand:{increment:d.quantity},status:"AVAILABLE"}})
+    : await tx.medicationBatch.create({data:{medicationId:d.medicationId,pharmacyLocationId:location.id,manufacturer:d.manufacturer,batchNumber:d.batchNumber,manufacturedAt:manufactured,expiresAt:expiry,sourceDocumentReference:d.documentReference,quantityReceived:d.quantity,quantityOnHand:d.quantity,receivedById:req.user.id}});
+   const movement=await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:location.id,movementType:"RECEIPT",quantity:d.quantity,documentReference:d.documentReference,reason:d.reason||"Recebimento conferido",actorId:req.user.id}});
+   return {batch,movement};
+  },{maxWait:10000,timeout:15000});
+  await log(req.user.id,"PHARMACY_STOCK_RECEIVED","MedicationBatch",result.batch.id);
+  res.status(201).json({batch:result.batch,movement:result.movement,message:"Entrada registrada. O saldo físico foi atualizado com o movimento; a quantidade disponível para dispensação considera habilitação, validade, bloqueios e reservas ativas."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:e.code==="P2002"?"Conflito ao registrar o lote. Atualize o estoque e tente novamente.":validationMessage(e)||"Não foi possível registrar a entrada do lote."})}
+});
+
+
+async function hasPharmacyPermission(user,locationId,permissions,mfaVerified=false){
+ if(user.role==="ADMIN")return isPharmacyPermissionValid({user,mfaVerified});
+ const now=new Date();
+ const location=await prisma.pharmacyLocation.findUnique({where:{id:locationId},select:{id:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}});
+ if(!location)return false;
+ let linkedToUnit=true;
+ if(location.healthUnitId){
+  const linked=await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:location.healthUnitId,userId:user.id}},select:{id:true}});
+  linkedToUnit=Boolean(linked);
+ }
+ const permission=await prisma.pharmacyStaffPermission.findFirst({where:{userId:user.id,pharmacyLocationId:location.id,permission:{in:permissions},revokedAt:null,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},select:{permission:true,revokedAt:true,validFrom:true,validUntil:true}});
+ return isPharmacyPermissionValid({user,location,linkedToUnit,permission,permissions,mfaVerified,now});
+}
+async function requirePharmacyPermission(req,res,locationId,permissions){
+ if(await hasPharmacyPermission(req.user,locationId,permissions,req.authClaims?.mfa===true))return true;
+ res.status(403).json({error:"Você não possui permissão vigente para esta operação nesta farmácia. Confirme também o vínculo à unidade e a autenticação em duas etapas."});
+ return false;
+}
+
 const receptionUnitAccess=async(user,unitId)=>{if(user.role==="ADMIN")return true;return Boolean(await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:unitId,userId:user.id}}}));};
 
 async function receptionUnitIsOpenNow(unitId,now=new Date()){
@@ -903,6 +1946,87 @@ app.post("/api/patient/service-requests",auth(),roles("PATIENT"),async(req,res)=
   res.status(201).json({request:item,message:"Solicitação recebida. A unidade analisará o pedido e responderá pelo portal."});
  }catch(e){logError(e,req);res.status(e.status||(e.code==="P2003"?404:400)).json({error:validationMessage(e)||publicErrorMessage(e,"Não foi possível enviar sua solicitação.")})}
 });
+
+app.get("/api/pharmacy/catalog",auth(),roles("PATIENT"),async(req,res)=>{
+ try{
+  const patient=await prisma.patientRecord.findUnique({where:{portalUserId:req.user.id},select:{id:true,municipality:true,referenceHealthUnit:{select:{municipality:true}}}});
+  if(!patient)return res.status(409).json({error:"Seu cadastro municipal ainda não está vinculado à sua conta. Procure a recepção da unidade de referência para concluir o vínculo."});
+  const municipality=patient.municipality||patient.referenceHealthUnit?.municipality;
+  if(!municipality)return res.status(409).json({error:"Não foi possível confirmar o município do seu cadastro. Atualize seus dados na unidade de referência."});
+  const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
+  const rules=await prisma.pharmacyMedicationRule.findMany({
+   where:{enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:now}}]},{OR:[{validUntil:null},{validUntil:{gt:now}}]}],medication:{active:true},pharmacyLocation:{municipality,active:true,habilitationStatus:"ACTIVE",AND:[{OR:[{habilitatedFrom:null},{habilitatedFrom:{lte:now}}]},{OR:[{habilitatedUntil:null},{habilitatedUntil:{gt:now}}]}],OR:[{healthUnitId:null},{healthUnit:{active:true}}]}},
+   include:{medication:{select:{id:true,name:true,activeIngredient:true,concentration:true,pharmaceuticalForm:true,presentation:true,requiresPrescription:true,classification:true,batches:{where:{status:"AVAILABLE",expiresAt:{gt:today}},select:{id:true,pharmacyLocationId:true,quantityOnHand:true,quantityQuarantined:true,expiresAt:true,reservations:{where:{status:"ACTIVE",expiresAt:{gt:now}},select:{quantity:true}}}}}},pharmacyLocation:{select:{id:true,name:true,type:true,municipality:true,address:true}}}
+  });
+  const catalog=[];
+  for(const rule of rules){
+   if(rule.medication.classification==="SPECIALIZED"&&rule.program!=="CEAF")continue;
+   if(rule.medication.classification==="CONTROLLED"&&rule.program!=="CONTROLLED")continue;
+   const available=rule.medication.batches.filter(b=>b.pharmacyLocationId===rule.pharmacyLocationId).reduce((sum,b)=>sum+calculateAvailableQuantity(b.quantityOnHand,b.reservations.reduce((n,r)=>n+r.quantity,0),"AVAILABLE",b.expiresAt,now,b.quantityQuarantined||0),0);
+   catalog.push({medication:((({batches,...m})=>m)(rule.medication)),pharmacyLocation:rule.pharmacyLocation,program:rule.program,requiresPrescription:rule.medication.requiresPrescription,availability:available>0?"AVAILABLE_FOR_REQUEST":"WAITING_STOCK"});
+  }
+  res.json({catalog});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar as farmácias e os medicamentos disponíveis para solicitação."})}
+});
+app.get("/api/patient/pharmacy-dispensations",auth(),roles("PATIENT"),async(req,res)=>{
+ try{
+  const patient=await prisma.patientRecord.findUnique({where:{portalUserId:req.user.id},select:{id:true}});
+  if(!patient)return res.status(409).json({error:"Seu cadastro municipal ainda não está vinculado à sua conta."});
+  const dispensations=await prisma.dispensation.findMany({where:{patientRecordId:patient.id},select:{id:true,quantity:true,documentReference:true,deliveredAt:true,batch:{select:{medication:{select:{name:true,activeIngredient:true,concentration:true,pharmaceuticalForm:true,unitOfMeasure:true}}}},pharmacyLocation:{select:{name:true,municipality:true,address:true}},dispensedBy:{select:{name:true}}},orderBy:{deliveredAt:"desc"},take:100});
+  res.json({dispensations});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar seu histórico de medicamentos dispensados."})}
+});
+app.get("/api/patient/pharmacy-requests",auth(),roles("PATIENT"),async(req,res)=>{
+ try{
+  const patient=await prisma.patientRecord.findUnique({where:{portalUserId:req.user.id},select:{id:true}});
+  if(!patient)return res.status(409).json({error:"Seu cadastro municipal ainda não está vinculado à sua conta."});
+  const requests=await prisma.pharmacyCitizenRequest.findMany({where:{patientRecordId:patient.id},include:{medication:{select:{name:true,activeIngredient:true,concentration:true,pharmaceuticalForm:true}},pharmacyLocation:{select:{name:true,municipality:true,address:true}}},orderBy:{createdAt:"desc"},take:100});
+  res.json({requests});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar seus pedidos de medicamentos."})}
+});
+app.post("/api/patient/pharmacy-requests",auth(),roles("PATIENT"),async(req,res)=>{
+ try{
+  const d=z.object({medicationId:z.string().uuid(),pharmacyLocationId:z.string().uuid(),program:z.enum(["MUNICIPAL_BASIC","CEAF","CONTROLLED","OTHER"]),quantity:z.number().int().positive().max(100),prescriptionReference:z.string().trim().min(2).max(160).optional().nullable(),notes:z.string().trim().max(500).optional().nullable()}).parse(req.body);
+  const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
+  const {item,available}=await prisma.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${req.user.id} FOR UPDATE`;
+   const patient=await tx.patientRecord.findUnique({where:{portalUserId:req.user.id},select:{id:true,municipality:true,referenceHealthUnit:{select:{municipality:true}}}});
+   if(!patient)throw Object.assign(new Error("Seu cadastro municipal ainda não está vinculado à sua conta. Procure a recepção da unidade de referência."),{status:409});
+   const municipality=patient.municipality||patient.referenceHealthUnit?.municipality;
+   const [location,medication,rule]=await Promise.all([
+    tx.pharmacyLocation.findUnique({where:{id:d.pharmacyLocationId},select:{id:true,name:true,municipality:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}}),
+    tx.medication.findUnique({where:{id:d.medicationId},select:{id:true,name:true,active:true,classification:true,requiresPrescription:true}}),
+    tx.pharmacyMedicationRule.findUnique({where:{medicationId_pharmacyLocationId_program:{medicationId:d.medicationId,pharmacyLocationId:d.pharmacyLocationId,program:d.program}},select:{enabled:true,validFrom:true,validUntil:true}})
+   ]);
+   if(!location||!location.active||location.habilitationStatus!=="ACTIVE"||(location.habilitatedFrom&&location.habilitatedFrom>now)||(location.habilitatedUntil&&location.habilitatedUntil<=now)||(location.healthUnitId&&!location.healthUnit?.active)||location.municipality!==municipality)throw Object.assign(new Error("A farmácia selecionada não está habilitada para atender seu município neste momento."),{status:409});
+   if(!medication?.active)throw Object.assign(new Error("Medicamento indisponível para solicitação."),{status:404});
+   if((medication.classification==="SPECIALIZED"&&d.program!=="CEAF")||(medication.classification==="CONTROLLED"&&d.program!=="CONTROLLED"))throw Object.assign(new Error("O programa selecionado não corresponde à classificação deste medicamento."),{status:400});
+   if(!rule?.enabled||(rule.validFrom&&rule.validFrom>now)||(rule.validUntil&&rule.validUntil<=now))throw Object.assign(new Error("Este medicamento não está habilitado nesta farmácia para o programa selecionado."),{status:409});
+   const batches=await tx.medicationBatch.findMany({where:{medicationId:d.medicationId,pharmacyLocationId:location.id,status:"AVAILABLE",expiresAt:{gt:today}},select:{id:true,quantityOnHand:true,quantityQuarantined:true,status:true,expiresAt:true,reservations:{where:{status:"ACTIVE",expiresAt:{gt:now}},select:{quantity:true}}}});
+   const available=batches.reduce((sum,b)=>sum+calculateAvailableQuantity(b.quantityOnHand,b.reservations.reduce((n,r)=>n+r.quantity,0),b.status,b.expiresAt,now,b.quantityQuarantined||0),0);
+   
+   const active=await tx.pharmacyCitizenRequest.findFirst({where:{patientRecordId:patient.id,medicationId:d.medicationId,status:{in:["REQUESTED","IN_REVIEW","WAITING_DOCUMENTS","APPROVED"]}},select:{id:true}});
+   if(active)throw Object.assign(new Error("Você já possui um pedido deste medicamento em andamento."),{status:409});
+   const request=await tx.pharmacyCitizenRequest.create({data:{patientRecordId:patient.id,medicationId:d.medicationId,pharmacyLocationId:location.id,program:d.program,requestedQuantity:d.quantity,prescriptionReference:d.prescriptionReference||null,notes:d.notes||null}});
+   return {item:request,available};
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  await log(req.user.id,"PHARMACY_CITIZEN_REQUEST_CREATED","PharmacyCitizenRequest",item.id);
+  res.status(201).json({request:item,availability:available>=d.quantity?"AVAILABLE_FOR_REQUEST":"WAITING_STOCK",message:available>=d.quantity?"Pedido enviado. A equipe farmacêutica ainda precisa conferir a documentação e confirmar a reserva; nenhum medicamento foi reservado.":"Pedido registrado como pendente por falta de estoque disponível. A farmácia poderá analisá-lo quando houver reposição; nenhuma reserva ou entrega foi registrada."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||e.message||"Não foi possível enviar o pedido."})}
+});
+app.patch("/api/patient/pharmacy-requests/:requestId/cancel",auth(),roles("PATIENT"),async(req,res)=>{
+ try{
+  const patient=await prisma.patientRecord.findUnique({where:{portalUserId:req.user.id},select:{id:true}});
+  if(!patient)return res.status(409).json({error:"Seu cadastro municipal ainda não está vinculado à sua conta."});
+  const item=await prisma.pharmacyCitizenRequest.findFirst({where:{id:req.params.requestId,patientRecordId:patient.id},select:{id:true,status:true}});
+  if(!item)return res.status(404).json({error:"Pedido não encontrado."});
+  if(!isCitizenRequestCancellable(item.status))return res.status(409).json({error:"Este pedido já está em análise ou foi processado e não pode ser cancelado pelo portal."});
+  const changed=await prisma.pharmacyCitizenRequest.updateMany({where:{id:item.id,patientRecordId:patient.id,status:item.status},data:{status:"CANCELLED"}});
+  if(changed.count!==1)return res.status(409).json({error:"O pedido foi atualizado por outro atendimento. Atualize a página."});
+  await log(req.user.id,"PHARMACY_CITIZEN_REQUEST_CANCELLED","PharmacyCitizenRequest",item.id);
+  res.json({message:"Pedido cancelado. Nenhuma quantidade de estoque foi reservada."});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível cancelar o pedido."})}
+});
 app.get("/api/patient/service-requests",auth(),roles("PATIENT"),async(req,res)=>{
  try{
   await expireServiceRequestProposals(prisma,{patientId:req.user.id});
@@ -1140,7 +2264,167 @@ app.get("/api/staff/patients",auth(),roles("DOCTOR","ADMIN"),async(req,res)=>{
  const p=await prisma.user.findMany({where:{role:"PATIENT",active:true,...(patientIds?{id:{in:patientIds}}:{})},select:{id:true,name:true,cpf:true,susCard:true,phone:true}});
  res.json({patients:p.map(x=>({...x,cpf:cpfMask(x.cpf),susCard:susMask(x.susCard)}))});
 });
-app.use((e,q,s,n)=>{logError(e,q);if(s.headersSent)return n(e);s.status(500).json({error:"Não foi possível concluir a solicitação. Tente novamente mais tarde.",requestId:requestId(q)})});
+
+const privatePdfExists=async key=>{
+ const {get}=await import("@vercel/blob");
+ const stored=await get(key,{access:"private"});
+ if(!stored?.stream||stored.blob?.contentType!=="application/pdf")return false;
+ await stored.stream.cancel().catch(()=>{});
+ return true;
+};
+/* Documentos de designação RT: upload e leitura somente por administrador autenticado com 2FA. */
+app.post("/api/admin/pharmacy/locations/:locationId/technical-responsibility/document",auth(),roles("ADMIN"),express.raw({type:"application/pdf",limit:"4mb"}),async(req,res)=>{
+ let pathname;
+ try{
+  if(!Buffer.isBuffer(req.body)||req.body.length<12||req.body.length>4*1024*1024)return res.status(400).json({error:"Envie um PDF válido de até 4 MB."});
+  const pdfStart=req.body.subarray(0,5).toString("ascii"),tail=req.body.subarray(Math.max(0,req.body.length-2048)).toString("latin1");
+  if(pdfStart!=="%PDF-"||!/%%EOF\s*$/.test(tail))return res.status(400).json({error:"O arquivo não corresponde a um PDF válido."});
+  const location=await prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,active:true,habilitationStatus:true}});
+  if(!location||!location.active||location.habilitationStatus!=="ACTIVE")return res.status(409).json({error:"A farmácia precisa estar ativa e habilitada para anexar o documento."});
+  pathname="pharmacy/technical-responsibility/"+location.id+"/"+crypto.randomUUID()+".pdf";
+  const {put}=await import("@vercel/blob");
+  const blob=await put(pathname,req.body,{access:"private",contentType:"application/pdf",addRandomSuffix:false});
+  await log(req.user.id,"PHARMACY_RT_DOCUMENT_UPLOADED","PharmacyLocation",location.id);
+  res.status(201).json({key:blob.pathname,message:"Documento PDF enviado ao armazenamento institucional privado."});
+ }catch(e){logError(e,req);res.status(e.status||500).json({error:e.status===413?"O PDF excede o limite de 4 MB.": "Não foi possível armazenar o documento privado."})}
+});
+app.delete("/api/admin/pharmacy/locations/:locationId/technical-responsibility/document",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({key:z.string().min(20).max(500)}).parse(req.body);
+  const prefix="pharmacy/technical-responsibility/"+req.params.locationId+"/";
+  if(!d.key.startsWith(prefix)||!d.key.endsWith(".pdf"))return res.status(400).json({error:"Referência de documento inválida."});
+  const linked=await prisma.pharmacyTechnicalResponsibility.findFirst({where:{appointmentDocumentKey:d.key},select:{id:true}});
+  if(linked)return res.status(409).json({error:"O documento já está vinculado a uma designação e não pode ser removido por esta operação."});
+  const {del}=await import("@vercel/blob");
+  await del(d.key);
+  await log(req.user.id,"PHARMACY_RT_DOCUMENT_UPLOAD_CANCELLED","PharmacyLocation",req.params.locationId);
+  res.json({message:"Documento não vinculado removido do armazenamento privado."});
+ }catch(e){logError(e,req);res.status(400).json({error:"Não foi possível remover o documento não vinculado."})}
+});
+app.get("/api/admin/pharmacy/technical-responsibilities/:id/document",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const appointment=await prisma.pharmacyTechnicalResponsibility.findUnique({where:{id:req.params.id},select:{id:true,pharmacyLocationId:true,appointmentDocumentKey:true}});
+  if(!appointment||!appointment.appointmentDocumentKey)return res.status(404).json({error:"Documento da designação não encontrado."});
+  const expectedPrefix="pharmacy/technical-responsibility/"+appointment.pharmacyLocationId+"/";
+  if(!appointment.appointmentDocumentKey.startsWith(expectedPrefix))return res.status(404).json({error:"Referência do documento inválida."});
+  const {get}=await import("@vercel/blob");
+  const file=await get(appointment.appointmentDocumentKey,{access:"private"});
+  if(!file?.stream||file.blob?.contentType!=="application/pdf")return res.status(404).json({error:"Arquivo PDF não encontrado no armazenamento privado."});
+  await log(req.user.id,"PHARMACY_RT_DOCUMENT_ACCESSED","PharmacyTechnicalResponsibility",appointment.id);
+  res.setHeader("Content-Type","application/pdf");
+  res.setHeader("Content-Disposition",'attachment; filename="documento-responsabilidade-tecnica.pdf"');
+  res.setHeader("Cache-Control","private, no-store, max-age=0");
+  res.setHeader("X-Content-Type-Options","nosniff");
+  if(file.blob?.size)res.setHeader("Content-Length",String(file.blob.size));
+  Readable.fromWeb(file.stream).on("error",error=>{logError(error,req);if(!res.headersSent)res.status(502).end();else res.destroy(error)}).pipe(res);
+ }catch(e){logError(e,req);if(!res.headersSent)res.status(500).json({error:"Não foi possível consultar o documento privado."})}
+});
+
+/* Designação formal de responsável técnico farmacêutico.
+ * O documento PDF deve ter sido enviado ao armazenamento privado por rota autenticada.
+ */
+app.get("/api/admin/pharmacy/locations/:locationId/technical-responsibility",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const location=await prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,name:true}});
+  if(!location)return res.status(404).json({error:"Farmácia não encontrada."});
+  const appointments=await prisma.pharmacyTechnicalResponsibility.findMany({
+   where:{pharmacyLocationId:location.id},
+   include:{professional:{select:{id:true,name:true,email:true,active:true,twoFactorOn:true}},appointedBy:{select:{id:true,name:true}},endedBy:{select:{id:true,name:true}}},
+   orderBy:[{createdAt:"desc"}],take:100
+  });
+  res.json({location,appointments});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar as designações de responsabilidade técnica."})}
+});
+app.post("/api/admin/pharmacy/locations/:locationId/technical-responsibility",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({
+   professionalUserId:z.string().uuid(),
+   registrationCouncil:z.string().trim().min(2).max(40),
+   registrationNumber:z.string().trim().min(2).max(80),
+   appointmentDocumentKey:z.string().trim().min(20).max(500),
+   validFrom:z.string().datetime(),
+   validUntil:z.string().datetime().optional().nullable()
+  }).parse(req.body);
+  const from=new Date(d.validFrom),until=d.validUntil?new Date(d.validUntil):null,now=new Date();
+  if(!d.appointmentDocumentKey.startsWith("pharmacy/technical-responsibility/"+req.params.locationId+"/")||!d.appointmentDocumentKey.endsWith(".pdf"))return res.status(400).json({error:"Envie o documento comprobatório pelo formulário antes de registrar a designação."});
+  if(!await privatePdfExists(d.appointmentDocumentKey))return res.status(409).json({error:"O PDF não foi localizado no armazenamento privado. Envie o documento novamente."});
+  if(until&&until<=from)return res.status(400).json({error:"O fim da vigência deve ser posterior ao início."});
+  if(until&&until<=now)return res.status(400).json({error:"A vigência informada já terminou."});
+  const [location,professional]=await Promise.all([
+   prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}}),
+   prisma.user.findUnique({where:{id:d.professionalUserId},select:{id:true,name:true,role:true,active:true,twoFactorOn:true,twoFactorSecret:true}})
+  ]);
+  if(!location||!location.active||location.habilitationStatus!=="ACTIVE"||(location.habilitatedFrom&&location.habilitatedFrom>now)||(location.habilitatedUntil&&location.habilitatedUntil<=now)||(location.healthUnitId&&!location.healthUnit?.active))return res.status(409).json({error:"A farmácia precisa estar ativa e com habilitação vigente."});
+  if(!professional||professional.role!=="PHARMACIST"||!professional.active||!professional.twoFactorOn||!professional.twoFactorSecret)return res.status(409).json({error:"O responsável técnico deve ser um farmacêutico ativo com autenticação em duas etapas configurada."});
+  if(location.healthUnitId){
+   const linked=await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:location.healthUnitId,userId:professional.id}},select:{id:true}});
+   if(!linked)return res.status(409).json({error:"O farmacêutico precisa estar vinculado à unidade da farmácia."});
+  }
+  const appointment=await prisma.$transaction(async tx=>{
+   const current=await tx.pharmacyTechnicalResponsibility.findFirst({where:{pharmacyLocationId:location.id,status:"ACTIVE"},select:{id:true}});
+   if(current)throw Object.assign(new Error("Já existe um responsável técnico ativo. Use a operação de substituição formal."),{status:409});
+   return tx.pharmacyTechnicalResponsibility.create({data:{
+    pharmacyLocationId:location.id,professionalUserId:professional.id,
+    registrationCouncil:d.registrationCouncil,registrationNumber:d.registrationNumber,
+    appointmentDocumentKey:d.appointmentDocumentKey,validFrom:from,validUntil:until,
+    appointedById:req.user.id,status:"ACTIVE"
+   },include:{professional:{select:{id:true,name:true}},appointedBy:{select:{id:true,name:true}}}});
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:15000});
+  await log(req.user.id,"PHARMACY_RT_APPOINTED","PharmacyTechnicalResponsibility",appointment.id);
+  res.status(201).json({appointment,message:"Designação registrada. O documento deve permanecer disponível no armazenamento institucional privado indicado pela chave informada."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:e.code==="P2002"?"Já existe uma designação ativa para esta farmácia.":validationMessage(e)||"Não foi possível registrar a designação."})}
+});
+app.post("/api/admin/pharmacy/technical-responsibilities/:id/end",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({reason:z.string().trim().min(10).max(500)}).parse(req.body);
+  const ended=await prisma.$transaction(async tx=>{
+   const current=await tx.pharmacyTechnicalResponsibility.findUnique({where:{id:req.params.id},select:{id:true,status:true,pharmacyLocationId:true}});
+   if(!current)throw Object.assign(new Error("Designação não encontrada."),{status:404});
+   if(current.status!=="ACTIVE")throw Object.assign(new Error("A designação não está ativa."),{status:409});
+   return tx.pharmacyTechnicalResponsibility.update({where:{id:current.id},data:{status:"ENDED",endedById:req.user.id,endedAt:new Date(),endReason:d.reason}});
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:15000});
+  await log(req.user.id,"PHARMACY_RT_ENDED","PharmacyTechnicalResponsibility",ended.id);
+  res.json({appointment:ended,message:"Designação encerrada. O histórico foi preservado; permissões operacionais devem ser revisadas separadamente."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível encerrar a designação."})}
+});
+app.post("/api/admin/pharmacy/technical-responsibilities/:id/replace",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({
+   professionalUserId:z.string().uuid(),registrationCouncil:z.string().trim().min(2).max(40),
+   registrationNumber:z.string().trim().min(2).max(80),appointmentDocumentKey:z.string().trim().min(20).max(500),
+   validFrom:z.string().datetime(),validUntil:z.string().datetime().optional().nullable(),
+   reason:z.string().trim().min(10).max(500)
+  }).parse(req.body);
+  const from=new Date(d.validFrom),until=d.validUntil?new Date(d.validUntil):null,now=new Date();
+  if(until&&until<=from)return res.status(400).json({error:"O fim da vigência deve ser posterior ao início."});
+  if(until&&until<=now)return res.status(400).json({error:"A vigência informada já terminou."});
+  const prior=await prisma.pharmacyTechnicalResponsibility.findUnique({where:{id:req.params.id},select:{id:true,pharmacyLocationId:true,status:true}});
+  if(!prior)return res.status(404).json({error:"Designação atual não encontrada."});
+  if(!d.appointmentDocumentKey.startsWith("pharmacy/technical-responsibility/"+prior.pharmacyLocationId+"/")||!d.appointmentDocumentKey.endsWith(".pdf"))return res.status(400).json({error:"Envie o documento comprobatório pelo formulário antes de substituir a designação."});
+  if(!await privatePdfExists(d.appointmentDocumentKey))return res.status(409).json({error:"O PDF da nova designação não foi localizado no armazenamento privado. Envie o documento novamente."});
+  const professional=await prisma.user.findUnique({where:{id:d.professionalUserId},select:{id:true,name:true,role:true,active:true,twoFactorOn:true,twoFactorSecret:true}});
+  if(!professional||professional.role!=="PHARMACIST"||!professional.active||!professional.twoFactorOn||!professional.twoFactorSecret)return res.status(409).json({error:"O novo responsável deve ser um farmacêutico ativo com autenticação em duas etapas configurada."});
+  const location=await prisma.pharmacyLocation.findUnique({where:{id:prior.pharmacyLocationId},select:{id:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}});
+  if(!location||!location.active||location.habilitationStatus!=="ACTIVE"||(location.habilitatedFrom&&location.habilitatedFrom>now)||(location.habilitatedUntil&&location.habilitatedUntil<=now)||(location.healthUnitId&&!location.healthUnit?.active))return res.status(409).json({error:"A farmácia precisa estar ativa e com habilitação vigente."});
+  if(location.healthUnitId&&!await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:location.healthUnitId,userId:professional.id}},select:{id:true}}))return res.status(409).json({error:"O novo responsável precisa estar vinculado à unidade da farmácia."});
+  const result=await prisma.$transaction(async tx=>{
+   const current=await tx.pharmacyTechnicalResponsibility.findUnique({where:{id:prior.id}});
+   if(!current||current.status!=="ACTIVE")throw Object.assign(new Error("A designação atual não está ativa; atualize a tela."),{status:409});
+   if(current.professionalUserId===professional.id)throw Object.assign(new Error("Selecione um profissional diferente do responsável atual para registrar uma substituição."),{status:409});
+   await tx.pharmacyTechnicalResponsibility.update({where:{id:current.id},data:{status:"ENDED",endedById:req.user.id,endedAt:now,endReason:d.reason}});
+   const replacement=await tx.pharmacyTechnicalResponsibility.create({data:{
+    pharmacyLocationId:location.id,professionalUserId:professional.id,registrationCouncil:d.registrationCouncil,
+    registrationNumber:d.registrationNumber,appointmentDocumentKey:d.appointmentDocumentKey,
+    validFrom:from,validUntil:until,appointedById:req.user.id,status:"ACTIVE"
+   },include:{professional:{select:{id:true,name:true}}}});
+   return replacement;
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:15000});
+  await log(req.user.id,"PHARMACY_RT_REPLACED","PharmacyTechnicalResponsibility",prior.id+"->"+result.id);
+  res.status(201).json({appointment:result,message:"Substituição registrada em uma única transação. A designação anterior foi encerrada e a nova foi registrada; o histórico foi preservado."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:e.code==="P2002"?"Conflito de designação ativa. Atualize os dados e tente novamente.":validationMessage(e)||"Não foi possível substituir o responsável técnico."})}
+});
+
+app.use((e,q,s,n)=>{logError(e,q);if(s.headersSent)return n(e);if(e.status===413||e.type==="entity.too.large")return s.status(413).json({error:"O arquivo excede o limite permitido de 4 MB.",requestId:requestId(q)});s.status(500).json({error:"Não foi possível concluir a solicitação. Tente novamente mais tarde.",requestId:requestId(q)})});
 if (require.main === module) {
   app.listen(PORT, () => {
     console.log("Plataforma de Saúde na porta " + PORT);

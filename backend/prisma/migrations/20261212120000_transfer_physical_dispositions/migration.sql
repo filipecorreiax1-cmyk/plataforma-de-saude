@@ -1,0 +1,13 @@
+ALTER TYPE "StockMovementType" ADD VALUE IF NOT EXISTS 'QUARANTINE_IN';
+ALTER TYPE "StockMovementType" ADD VALUE IF NOT EXISTS 'QUARANTINE_RELEASE';
+ALTER TYPE "StockMovementType" ADD VALUE IF NOT EXISTS 'TRANSFER_RETURN_PENDING';
+ALTER TYPE "StockMovementType" ADD VALUE IF NOT EXISTS 'TRANSFER_RETURN_OUT';
+ALTER TYPE "StockMovementType" ADD VALUE IF NOT EXISTS 'TRANSFER_RETURN_IN';
+ALTER TYPE "StockMovementType" ADD VALUE IF NOT EXISTS 'TRANSFER_LOSS';
+
+ALTER TABLE "MedicationBatch"
+  ADD COLUMN "quantityQuarantined" INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE "MedicationBatch"
+  ADD CONSTRAINT "MedicationBatch_quantityQuarantined_check"
+  CHECK ("quantityQuarantined" >= 0 AND "quantityQuarantined" <= "quantityOnHand");

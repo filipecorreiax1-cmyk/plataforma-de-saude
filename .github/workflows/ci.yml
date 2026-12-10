@@ -6,6 +6,7 @@ on:
       - main
       - feature/calendario-fins-de-semana
       - feat/patient-reference-unit-search
+      - feature/modulo-farmaceutico-arquitetura
   pull_request:
     branches:
       - main

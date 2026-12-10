@@ -1,0 +1,20 @@
+function calculateAvailableQuantity(quantityOnHand,reservedQuantity,status,expiresAt,now=new Date(),quarantinedQuantity=0){
+ const physical=Number.isInteger(quantityOnHand)?quantityOnHand:0;
+ const reserved=Number.isInteger(reservedQuantity)?reservedQuantity:0;
+ const quarantined=Number.isInteger(quarantinedQuantity)?quarantinedQuantity:0;
+ const expiry=expiresAt instanceof Date?expiresAt:new Date(expiresAt);
+ if(status!=="AVAILABLE"||!Number.isFinite(expiry.getTime())||expiry<=now)return 0;
+ return Math.max(0,physical-Math.max(0,reserved)-Math.max(0,quarantined));
+}
+function reservationExpiresAt(now,hours){
+ if(!Number.isInteger(hours)||hours<1||hours>168)throw new RangeError("Prazo de reserva deve estar entre 1 e 168 horas.");
+ return new Date(now.getTime()+hours*60*60*1000);
+}
+function missingRequiredDocuments(required=[],confirmed=[]){
+ const accepted=new Set(confirmed);
+ return required.filter(item=>!accepted.has(item));
+}
+function isCitizenRequestCancellable(status){return status==="REQUESTED"||status==="WAITING_DOCUMENTS";}
+function isCitizenRequestTransitionAllowed(current,next){const allowed={REQUESTED:["IN_REVIEW","WAITING_DOCUMENTS","REJECTED"],IN_REVIEW:["WAITING_DOCUMENTS","REJECTED"],WAITING_DOCUMENTS:["IN_REVIEW","REJECTED"]};return Boolean(allowed[current]?.includes(next));}
+function citizenRequestMatchesReservation(request,data){return Boolean(request&&request.status==="IN_REVIEW"&&request.pharmacyLocationId===data.pharmacyLocationId&&request.patientRecordId===data.patientRecordId&&request.medicationId===data.medicationId&&request.program===data.program&&Number.isInteger(data.quantity)&&data.quantity>0&&data.quantity<=request.requestedQuantity);}
+module.exports={calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation};
