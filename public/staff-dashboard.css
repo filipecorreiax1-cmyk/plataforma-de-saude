@@ -806,3 +806,76 @@
 }
 
 .staff-portal .reception-dashboard[hidden] { display: none !important; }
+
+
+/* Nursing workspace: triage and immunization remain separate existing workflows. */
+.staff-portal #nurse-area:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+.staff-portal #nurse-area > .nurse-triage-panel {
+  min-width: 0;
+  margin: 0;
+  padding: clamp(18px, 2.2vw, 28px);
+}
+.staff-portal #nurse-area > #admin-view-vaccines {
+  display: block;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.staff-portal #nurse-area #vaccine-area:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+  margin: 0;
+}
+.staff-portal #nurse-area #vaccine-area > h2 {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 4px 2px;
+}
+.staff-portal #nurse-area #vaccine-form,
+.staff-portal #nurse-area #event-form {
+  min-width: 0;
+  margin: 0;
+}
+.staff-portal #nurse-area #vaccine-list-admin {
+  min-width: 0;
+  margin: 0;
+}
+.staff-portal #nurse-area #vaccine-list-admin > h3,
+.staff-portal #nurse-area #event-form-title,
+.staff-portal #nurse-area #event-list-admin {
+  min-width: 0;
+}
+.staff-portal #nurse-area #vaccine-area > h3 {
+  grid-column: 2;
+  margin: 0;
+  align-self: end;
+}
+.staff-portal #nurse-area #event-list-admin {
+  grid-column: 2;
+  margin: 0;
+}
+.staff-portal #nurse-area .nurse-triage-toolbar {
+  align-items: end;
+}
+.staff-portal #nurse-area #nurse-queue {
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  .staff-portal #nurse-area #vaccine-area:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .staff-portal #nurse-area #vaccine-area > h2,
+  .staff-portal #nurse-area #vaccine-area > h3,
+  .staff-portal #nurse-area #event-list-admin {
+    grid-column: 1;
+  }
+}
