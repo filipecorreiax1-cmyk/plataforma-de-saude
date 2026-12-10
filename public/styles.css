@@ -2276,3 +2276,7 @@ body.staff-portal{background:#f3f7f7;color:#183b4e}
  .staff-portal .staff-welcome{padding:18px}
  .staff-portal .staff-welcome h1{font-size:23px}
 }
+
+/* O administrador já possui navegação própria; preservar seu layout de duas colunas. */
+.staff-portal.is-admin-layout .staff-main{display:block}
+.staff-portal.is-admin-layout .staff-main>.staff-welcome{margin-bottom:20px}
