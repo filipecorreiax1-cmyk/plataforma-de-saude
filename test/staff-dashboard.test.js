@@ -72,3 +72,19 @@ test("admin navigation uses line icons and a single profile logout", () => {
   assert.match(js, /topActions\.hidden=true/);
   assert.match(js, /<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">/);
 });
+
+test("reception redesign preserves all existing workflow controls", () => {
+  for (const id of [
+    "walkin-identifier", "walkin-lookup", "walkin-search-results", "walkin-patient-found",
+    "walkin-new-patient-form", "walkin-encounter-form", "walkin-service-type", "walkin-reason",
+    "walkin-encounter-queue", "reception-unit", "reception-refresh", "reception-appointments",
+    "reception-service-requests", "reception-summary", "reception-queue", "reception-message"
+  ]) {
+    assert.ok(ids.includes(id), "missing reception control #" + id);
+  }
+  assert.match(html, /class="reception-control-bar"/);
+  assert.match(html, /class="reception-workspace-grid"/);
+  assert.match(css, /\.reception-dashboard\[hidden\]/);
+  assert.match(js, /api\("\/api\/reception\/patient-records\/lookup\?/);
+  assert.match(js, /api\("\/api\/reception\/service-requests\?/);
+});
