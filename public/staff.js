@@ -727,7 +727,23 @@ async function loadPharmacyLocations(){
  try{
   const d=await api("/api/admin/pharmacy/locations"),locations=d.locations||[];
   const permissionSelect=$("#pharmacy-permission-location");if(permissionSelect){const selected=permissionSelect.value;permissionSelect.innerHTML='<option value="">Selecione uma farmácia</option>'+locations.map(p=>'<option value="'+p.id+'">'+esc(p.name)+' · '+esc(p.code)+'</option>').join("");if(locations.some(p=>p.id===selected))permissionSelect.value=selected;else if(locations.length)permissionSelect.value=locations[0].id;}
-  const rtSelect=$("#pharmacy-rt-location"),historySelect=$("#pharmacy-rt-history-location");if(rtSelect){const selected=rtSelect.value||historySelect?.value||"";const options='<option value="">Selecione uma farmácia</option>'+locations.map(p=>'<option value="'+p.id+'">'+esc(p.name)+' · '+esc(p.code)+'</option>').join("");rtSelect.innerHTML=options;if(locations.some(p=>p.id===selected))rtSelect.value=selected;else if(locations.length)rtSelect.value=locations[0].id;if(historySelect){historySelect.innerHTML=options;historySelect.value=rtSelect.value;}}
+  const rtSelect=$("#pharmacy-rt-location");
+  let historySelect=$("#pharmacy-rt-history-location");
+  // Keep the history filter available even if an older/stale page markup omitted it.
+  if(!historySelect){
+   const listNode=$("#pharmacy-rt-list");
+   if(listNode){
+    const grid=document.createElement("div");grid.className="form-grid";
+    const label=document.createElement("label");label.textContent="Farmácia para consultar o histórico";
+    historySelect=document.createElement("select");historySelect.id="pharmacy-rt-history-location";historySelect.required=true;
+    label.appendChild(historySelect);grid.appendChild(label);listNode.parentNode.insertBefore(grid,listNode);
+   }
+  }
+  const selected=rtSelect?.value||historySelect?.value||"";
+  const options='<option value="">Selecione uma farmácia</option>'+locations.map(p=>'<option value="'+p.id+'">'+esc(p.name)+' · '+esc(p.code)+'</option>').join("");
+  if(rtSelect){rtSelect.innerHTML=options;if(locations.some(p=>p.id===selected))rtSelect.value=selected;else if(locations.length)rtSelect.value=locations[0].id;}
+  if(historySelect){historySelect.innerHTML=options;if(locations.some(p=>p.id===selected))historySelect.value=selected;else if(locations.length)historySelect.value=locations[0].id;}
+  if(rtSelect&&historySelect&&rtSelect.value!==historySelect.value)historySelect.value=rtSelect.value;
 
   if(!adminStaff?.length)await loadStaff();updatePharmacyPermissionUsers();updatePharmacyRTProfessionals();await loadPharmacyPermissions();await loadPharmacyTechnicalResponsibility();
   list.innerHTML=locations.length?locations.map(p=>{
