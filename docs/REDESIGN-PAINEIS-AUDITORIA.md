@@ -225,3 +225,60 @@ Foi iniciada a implementação visual, sem alterar backend ou banco:
 3. Validar visualmente e com contas QA por perfil antes de qualquer integração à versão oficial.
 
 Nenhuma alteração foi feita no portal público, banco de dados, contas, permissões, APIs, contratos, schema, migrações ou produção.
+
+
+## Atualização — painel da recepção reorganizado em QA
+
+### Organização visual
+- Barra superior do espaço de recepção reúne contexto/unidade de atendimento e atualização.
+- Área principal reúne pesquisa municipal de cidadãos, cadastro administrativo, registro de chegada e filas presenciais.
+- Coluna complementar separa agendamentos do dia, solicitações recebidas e quadro geral da fila.
+- Em telas estreitas, o layout usa uma coluna; o painel permanece dentro do escopo de estilos do portal interno.
+
+### Preservação verificada
+- Os 16 IDs essenciais da recepção continuam presentes.
+- O HTML tem 235 IDs e todos são únicos.
+- As seis chamadas de API de recepção continuam presentes em `staff.js`.
+- A regra `[hidden]` da dashboard foi preservada no CSS para que o layout em grid não revele painel oculto.
+- Os arquivos `staff.html`, `staff-dashboard.css` e `staff.js` responderam HTTP 200 no preview.
+- Nenhuma rota, contrato, schema, migração, permissão, conta ou dado foi alterado.
+
+### CI
+- Execução original `48584778246` (commit `a08f215a021cba9edbc46f103f6655776f22d2c8`) terminou inicialmente com falha.
+- Após reexecução do job com falha, a mesma execução concluiu com sucesso. Instalação, validação/generação Prisma, sintaxe backend/frontend e etapa de testes automatizados foram concluídas sem falha.
+- A etapa de testes automatizados terminou com sucesso. O job não forneceu log detalhado acessível nesta consulta; por isso, o número exato de testes desta execução não foi confirmado.
+
+### Pendências de validação
+- Ainda falta testar a recepção com login autenticado em navegador, incluindo busca, cadastro, chegada, fila, agendamentos e solicitações.
+- A confirmação HTTP dos arquivos não substitui teste de interface real em desktop e celular.
+- Nenhuma publicação em produção foi feita.
+
+## Auditoria da enfermagem — antes da modernização visual
+
+### Fluxos existentes identificados
+- Seleção de unidade vinculada e atualização da fila.
+- Lista de atendimentos nos estados `TRIAGE_PENDING` e `TRIAGE_IN_PROGRESS`, limitada a 100 registros e ordenada pela chegada.
+- Exibição de nome, data de nascimento e identificadores mascarados (últimos quatro dígitos de CPF/CNS), motivo e dados da triagem anterior.
+- Ação para iniciar triagem.
+- Formulário de triagem com sintomas, observações, pressão arterial, temperatura, peso e altura.
+- Conclusão da triagem cria registro versionado e devolve o episódio à recepção.
+- Área de vacinação e campanhas já existente, com cadastro/edição de vacinas, cadastro/edição/reutilização de campanhas e listagem. Não criar um fluxo clínico de vacinação/registro de dose sem endpoint e requisito implementados.
+
+### APIs e autorização observadas
+- `GET /api/nurse/units`: NURSE recebe unidades ativas às quais está vinculado; ADMIN recebe unidades ativas.
+- `GET /api/nurse/encounters`, `POST /api/nurse/encounters/:id/start` e `POST /api/nurse/encounters/:id/triage`: exigem papel NURSE ou ADMIN e verificam acesso à unidade do episódio.
+- A gravação de triagem valida faixas de sinais vitais, exige ao menos um relato/observação/sinal, valida pressão sistólica/diastólica em conjunto e cria versão sequencial dentro de transação.
+- Vacinas e campanhas usam endpoints existentes que permitem NURSE e ADMIN. Nenhuma permissão nova será criada no redesign.
+- O painel de enfermagem reaproveita o contêiner de vacinação originalmente situado na área administrativa, movendo-o para a área de enfermagem em runtime; essa dependência precisa continuar coberta pelos testes.
+
+### Cuidados de implementação
+- Manter triagem e vacinação/campanhas como áreas distintas e identificáveis, sem esconder controles existentes.
+- Não adicionar indicadores sem fonte real, diagnóstico automático, prontuário ou registro de aplicação de dose inexistentes.
+- Não ampliar o acesso a unidades nem alterar validações/transações do backend.
+- Manter os IDs e os handlers de triagem, vacina e campanha.
+- Testar especificamente que o perfil NURSE só carrega unidades vinculadas e que os endpoints recusam unidade não autorizada.
+
+### Estado da auditoria
+- Inspeção estática de HTML, JavaScript e rotas backend concluída.
+- Não houve teste autenticado de navegador da enfermagem nesta etapa.
+- A modernização visual da enfermagem ainda não foi aplicada; o próximo passo é implementar apenas a organização visual escopada e depois rodar a regressão.
