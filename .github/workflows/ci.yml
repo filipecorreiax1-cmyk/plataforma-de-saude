@@ -7,6 +7,7 @@ on:
       - feature/calendario-fins-de-semana
       - feat/patient-reference-unit-search
       - feature/modulo-farmaceutico-arquitetura
+      - feature/redesign-paineis-internos-qa
   pull_request:
     branches:
       - main
