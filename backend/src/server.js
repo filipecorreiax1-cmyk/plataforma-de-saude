@@ -2386,11 +2386,11 @@ app.post("/api/admin/pharmacy/technical-responsibilities/:id/replace",auth(),rol
    reason:z.string().trim().min(10).max(500)
   }).parse(req.body);
   const from=new Date(d.validFrom),until=d.validUntil?new Date(d.validUntil):null,now=new Date();
-  if(!d.appointmentDocumentKey.startsWith("pharmacy/technical-responsibility/"+prior.pharmacyLocationId+"/")||!d.appointmentDocumentKey.endsWith(".pdf"))return res.status(400).json({error:"Envie o documento comprobatório pelo formulário antes de substituir a designação."});
   if(until&&until<=from)return res.status(400).json({error:"O fim da vigência deve ser posterior ao início."});
   if(until&&until<=now)return res.status(400).json({error:"A vigência informada já terminou."});
   const prior=await prisma.pharmacyTechnicalResponsibility.findUnique({where:{id:req.params.id},select:{id:true,pharmacyLocationId:true,status:true}});
   if(!prior)return res.status(404).json({error:"Designação atual não encontrada."});
+  if(!d.appointmentDocumentKey.startsWith("pharmacy/technical-responsibility/"+prior.pharmacyLocationId+"/")||!d.appointmentDocumentKey.endsWith(".pdf"))return res.status(400).json({error:"Envie o documento comprobatório pelo formulário antes de substituir a designação."});
   const professional=await prisma.user.findUnique({where:{id:d.professionalUserId},select:{id:true,name:true,role:true,active:true,twoFactorOn:true,twoFactorSecret:true}});
   if(!professional||professional.role!=="PHARMACIST"||!professional.active||!professional.twoFactorOn||!professional.twoFactorSecret)return res.status(409).json({error:"O novo responsável deve ser um farmacêutico ativo com autenticação em duas etapas configurada."});
   const location=await prisma.pharmacyLocation.findUnique({where:{id:prior.pharmacyLocationId},select:{id:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}});
