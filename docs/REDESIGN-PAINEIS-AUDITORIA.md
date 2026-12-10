@@ -140,3 +140,22 @@ A auditoria de código não substitui testes autenticados por perfil. As permiss
 - Nenhum teste de navegador foi executado nesta auditoria.
 - Não houve alteração de dados, permissões, banco ou deploy.
 - Próximo passo: inventário técnico automatizável dos IDs, formulários, botões, listeners, chamadas API e rotas protegidas, seguido da definição da estrutura visual sem alterar a lógica.
+
+
+## Atualização após auditoria técnica — correções de preservação em QA
+
+Na branch exclusiva de QA foram corrigidos dois defeitos preexistentes identificados durante a auditoria:
+
+1. **IDs duplicados no vínculo de unidade:** os selects dos formulários de vínculo de funcionário e de médico compartilhavam `assignment-unit`. Foram separados em `assignment-staff-unit` e `assignment-doctor-unit`, e os cinco consumidores correspondentes no JavaScript foram atualizados para apontar para o campo correto. O restante dos IDs foi preservado.
+2. **Vacinação da enfermagem dentro de contêiner oculto:** a tela de vacinação estava aninhada em `admin-area`, mas a inicialização de NURSE só liberava a área de triagem e a seção filha, sem liberar o contêiner ancestral. Agora, no contexto NURSE, a área administrativa é exibida com todas as views administrativas ocultas, exceto a view de vacinação; menu administrativo fica oculto e o título passa a indicar vacinação. As rotas de vacina/campanha já possuem autorização backend para NURSE e ADMIN; nenhuma autorização foi ampliada.
+
+### Verificações realizadas após as correções
+
+- HTML: 218 ocorrências de IDs e 218 IDs únicos; nenhuma colisão na inspeção estática.
+- JavaScript: nenhuma referência restante a `#assignment-unit`; três consumidores apontam ao select de vínculo de funcionário e dois ao select de vínculo médico.
+- A inicialização de NURSE libera somente a view de vacinação dentro da área administrativa e mantém as demais views ocultas.
+- GitHub Actions CI no commit `75a1734fca28dfea15946fa46d0cbe6ec68362a7`: instalação, validação Prisma, geração do Prisma Client, verificações de sintaxe backend/frontend e testes automatizados concluídos com sucesso.
+- O deploy de preview associado ao mesmo commit estava em BUILDING na última consulta. Não declarar preview pronto até confirmar estado READY.
+- Não foram realizados testes autenticados no navegador; a interação real dos formulários, navegação, 2FA e permissões por perfil ainda precisa ser validada manualmente em QA.
+
+Essas correções não alteraram schema, migrações, banco de dados, contas, dados, permissões ou ambiente oficial.
