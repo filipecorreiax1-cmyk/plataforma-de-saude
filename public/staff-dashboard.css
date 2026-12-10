@@ -804,3 +804,5 @@
 @media(prefers-reduced-motion:reduce) {
  .staff-portal .reception-dashboard * { scroll-behavior: auto; }
 }
+
+.staff-portal .reception-dashboard[hidden] { display: none !important; }
