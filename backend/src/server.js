@@ -15,6 +15,7 @@ app.get("/", (req, res) => {
   res.sendFile(path.join(__dirname, "../../index.html"));
 });
 const {cpfOk,cpfMask,susMask}=require("./validation");
+const {createQaAdminBootstrapRouter}=require("./qa-admin-bootstrap");
 const {hashPatientIdentifier,identifierLast4}=require("./patient-identity");
 const {saoPauloDate,isOperatingDate,isAllowedPeriod,isAllowedOperatingSchedule,isWithinPeriodTimes,isWithinAllowedHours,nextOperatingDates,localTime}=require("./operating-calendar");
 const {isUnitOpenForDate,isUnitOpenForSchedule}=require("./unit-operating-calendar");
@@ -29,6 +30,7 @@ const roles=(...r)=>(req,res,next)=>{
 const log=(actorId,action,entity,entityId)=>prisma.auditEvent.create({data:{actorId,action,entity,entityId}}).catch(()=>{});
 const cpfSchema=z.string().transform(v=>v.replace(/\D/g,"")).refine(cpfOk,"CPF inválido");
 app.get("/api/health",(q,s)=>s.json({status:"ok"}));
+app.use("/api/qa/bootstrap-admin",createQaAdminBootstrapRouter({prisma,cpfOk}));
 app.get("/api/internal/expire-service-requests",async(req,res)=>{
  const secret=process.env.CRON_SECRET;
  if(!secret||req.get("authorization")!=="Bearer "+secret)return res.status(401).json({error:"Acesso não autorizado."});
