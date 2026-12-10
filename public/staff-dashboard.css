@@ -265,7 +265,7 @@
     display: block;
     background: rgba(13, 35, 45, .48);
   }
-  body.staff-menu-open { overflow: hidden; }
+  body.staff-portal.staff-menu-open { overflow: hidden; }
 }
 @media (max-width: 650px) {
   .staff-portal .topbar { min-height: 64px; padding: 9px 14px; }
