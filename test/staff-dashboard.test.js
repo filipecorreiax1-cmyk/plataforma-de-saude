@@ -18,7 +18,7 @@ test("role-specific sidebar links point to existing staff sections", () => {
   const targets = [...js.matchAll(/href:"(#[^"]+)"/g)].map((match) => match[1].slice(1));
   assert.ok(targets.length >= 8, "expected navigation destinations for staff roles");
   for (const target of targets) {
-    assert.ok(ids.includes(target), \`missing staff navigation target #\${target}\`);
+    assert.ok(ids.includes(target), "missing staff navigation target #" + target);
   }
 });
 
