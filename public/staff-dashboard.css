@@ -934,3 +934,72 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+/* Pharmacist workspace: style the existing permission-aware operations without changing handlers. */
+.staff-portal #pharmacist-operations {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding: clamp(18px, 2.2vw, 26px);
+}
+.staff-portal #professional-pharmacy-ops {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.staff-portal #professional-pharmacy-ops > .form-grid:first-child {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  padding: 16px;
+  background: #f5faf9;
+  border: 1px solid #dce8e8;
+  border-radius: 12px;
+}
+.staff-portal #professional-pharmacy-ops > .form-grid:nth-of-type(2) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 11px;
+}
+.staff-portal #professional-pharmacy-ops > .form-grid .appointment-row,
+.staff-portal #professional-pharmacy-ops .appointment-row {
+  min-width: 0;
+  padding: 15px;
+  background: #fff;
+  border: 1px solid #dce8e8;
+  border-radius: 12px;
+  box-shadow: 0 4px 14px rgba(24,59,78,.025);
+}
+.staff-portal #professional-pharmacy-ops > section.staff-form,
+.staff-portal #professional-pharmacy-ops section.staff-form {
+  min-width: 0;
+  margin: 0;
+  padding: clamp(16px, 2vw, 22px);
+  background: #fff;
+  border: 1px solid #dce8e8;
+  border-radius: 14px;
+  box-shadow: 0 5px 18px rgba(24,59,78,.03);
+}
+.staff-portal #professional-pharmacy-ops h3 {
+  color: #183b4e;
+  font-size: 16px;
+  line-height: 1.35;
+}
+.staff-portal #professional-pharmacy-ops .muted {
+  color: #607782;
+  line-height: 1.55;
+}
+.staff-portal #professional-pharmacy-ops .staff-list {
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  .staff-portal #professional-pharmacy-ops > .form-grid:nth-of-type(2) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .staff-portal #professional-pharmacy-ops > .form-grid:first-child,
+  .staff-portal #professional-pharmacy-ops > .form-grid:nth-of-type(2) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
