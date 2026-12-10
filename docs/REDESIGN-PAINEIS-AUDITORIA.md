@@ -136,10 +136,9 @@ A auditoria de código não substitui testes autenticados por perfil. As permiss
 
 - Auditoria estática dos arquivos centrais e do schema realizada.
 - Inventário funcional inicial registrado.
-- Nenhum arquivo de aplicação foi alterado nesta etapa.
-- Nenhum teste de navegador foi executado nesta auditoria.
-- Não houve alteração de dados, permissões, banco ou deploy.
-- Próximo passo: inventário técnico automatizável dos IDs, formulários, botões, listeners, chamadas API e rotas protegidas, seguido da definição da estrutura visual sem alterar a lógica.
+- Na auditoria inicial, nenhum arquivo de aplicação foi alterado.
+- A auditoria inicial foi estática; não houve teste de navegador naquela etapa.
+- O inventário técnico e o plano visual foram registrados em documentos separados nesta branch.
 
 
 ## Atualização após auditoria técnica — correções de preservação em QA
@@ -147,7 +146,7 @@ A auditoria de código não substitui testes autenticados por perfil. As permiss
 Na branch exclusiva de QA foram corrigidos dois defeitos preexistentes identificados durante a auditoria:
 
 1. **IDs duplicados no vínculo de unidade:** os selects dos formulários de vínculo de funcionário e de médico compartilhavam `assignment-unit`. Foram separados em `assignment-staff-unit` e `assignment-doctor-unit`, e os cinco consumidores correspondentes no JavaScript foram atualizados para apontar para o campo correto. O restante dos IDs foi preservado.
-2. **Vacinação da enfermagem dentro de contêiner oculto:** a tela de vacinação estava aninhada em `admin-area`, mas a inicialização de NURSE só liberava a área de triagem e a seção filha, sem liberar o contêiner ancestral. Agora, no contexto NURSE, a área administrativa é exibida com todas as views administrativas ocultas, exceto a view de vacinação; menu administrativo fica oculto e o título passa a indicar vacinação. As rotas de vacina/campanha já possuem autorização backend para NURSE e ADMIN; nenhuma autorização foi ampliada.
+2. **Vacinação da enfermagem dentro de contêiner oculto:** a tela de vacinação estava aninhada em `admin-area`, mas a inicialização de NURSE só liberava a área de triagem e a seção filha, sem liberar o contêiner ancestral. Agora, no contexto NURSE, a view de vacinação é movida para dentro de `nurse-area` em tempo de execução. A área administrativa permanece oculta; somente a seção de vacinação fica disponível junto ao painel de enfermagem. As rotas de vacina/campanha já possuem autorização backend para NURSE e ADMIN; nenhuma autorização foi ampliada.
 
 ### Verificações realizadas após as correções
 
@@ -159,3 +158,34 @@ Na branch exclusiva de QA foram corrigidos dois defeitos preexistentes identific
 - Não foram realizados testes autenticados no navegador; a interação real dos formulários, navegação, 2FA e permissões por perfil ainda precisa ser validada manualmente em QA.
 
 Essas correções não alteraram schema, migrações, banco de dados, contas, dados, permissões ou ambiente oficial.
+
+
+## Atualização — primeiro shell visual implementado em QA
+
+Foi iniciada a implementação visual, sem alterar backend ou banco:
+
+- Criado `public/staff-dashboard.css`, carregado somente por `staff.html` e com seletores escopados ao portal interno.
+- Adicionado `staff-workspace` e menu lateral dinâmico para médico, enfermeiro, recepcionista, farmacêutico e coordenador.
+- Menu de cada perfil aponta para IDs/seções já existentes; nenhum endpoint novo ou permissão nova foi criado.
+- Menu móvel com botão, gaveta, backdrop, fechamento por Escape e atualização de `aria-expanded`.
+- Identificação e logout existentes foram reaproveitados no menu lateral dos perfis não administrativos; a função de logout não foi substituída.
+- Navegação administrativa existente foi mantida e seus símbolos Unicode foram substituídos por SVGs de traço consistente.
+- Botões primários do painel interno usam cor sólida, sem degradê; o CSS novo não é carregado pelo portal público.
+- Pesquisa global e central de notificações não foram simuladas: a auditoria não identificou endpoints/dados unificados para esses recursos. A busca municipal já existente da recepção permanece no fluxo atual.
+
+### Verificações automatizadas do shell
+
+- HTML atual: 227 ocorrências de IDs, 227 IDs únicos.
+- Os nove destinos de navegação por função encontrados no JavaScript correspondem a IDs existentes no HTML.
+- Teste de isolamento confirma que `staff-dashboard.css` é carregado em `staff.html` e não no `index.html` público.
+- Testes verificam os IDs separados dos formulários de vínculo e a movimentação da view de vacinação para o painel de enfermagem.
+- GitHub Actions no commit `70dbb29dd890035fb292f16c9daaec27b570d6bc`, execução `48581583576`: sucesso. Validação do Prisma, geração do client, sintaxe backend/frontend e testes automatizados concluídos; os logs reportaram 49 testes aprovados e nenhum falho.
+- Ainda não foram executados testes visuais/autenticados em navegador nem auditoria automatizada WCAG. Não declarar esses itens concluídos.
+
+### Estado atual e limites
+
+- Branch: `feature/redesign-paineis-internos-qa`.
+- O preview do commit `70dbb29dd890035fb292f16c9daaec27b570d6bc` estava em BUILDING na última consulta; aguardar READY antes de compartilhar como versão pronta para teste.
+- Não foram alterados `index.html`, `app.js`, endpoints, contratos, schema Prisma, migrações, dados, contas, permissões ou banco.
+- Nenhum deploy oficial ou merge foi realizado.
+- Próxima etapa: revisar a renderização do shell no preview, ajustar o layout do painel administrativo para a mesma linguagem visual e depois modernizar os blocos específicos por função, sempre com comparação de regressão.
