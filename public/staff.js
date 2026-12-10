@@ -652,7 +652,7 @@ async function mountPharmacyOperations(prefix,adminMode){
 }
 
 function renderAdminOverview(){
- const firstName=String(currentUser?.name||"").trim().split(/\\s+/)[0]||"Administrador";
+ const firstName=String(currentUser?.name||"").trim().split(/\s+/)[0]||"Administrador";
  const description=$("#admin-overview-description");
  if(description)description.textContent="Olá, "+firstName+". Aqui está um resumo dos cadastros administrativos carregados nesta sessão.";
  const values={
