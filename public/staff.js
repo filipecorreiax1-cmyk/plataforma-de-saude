@@ -340,8 +340,63 @@ $("#nurse-queue")?.addEventListener("submit",async event=>{
  try{const result=await api("/api/nurse/encounters/"+form.dataset.nurseTriage+"/triage",{method:"POST",body:JSON.stringify(body)});toast(result.message,"success");await loadNurseQueue()}
  catch(error){toast(error.message,"error");button.disabled=false;button.textContent="Concluir triagem e devolver à recepção"}
 });
+
+function mountStaffWorkSidebar(user){
+ const main=$("#staff-main");
+ if(!main||main.querySelector(".staff-work-sidebar"))return;
+ const role=user?.role||"";
+ const menus={
+  DOCTOR:{label:"Área médica",items:[["Agenda de atendimentos","doctor-area","calendar"],["Lista de consultas","doctor-appointments","clipboard"]]},
+  NURSE:{label:"Enfermagem",items:[["Triagem de enfermagem","nurse-area","users"],["Fila de atendimento","nurse-queue","list"],["Vacinação e campanhas","vaccine-area","shield"]]},
+  RECEPTIONIST:{label:"Recepção",items:[["Área da recepção","professional-area","layout"],["Chegada presencial","walkin-identifier","user-plus"],["Agendamentos","reception-appointments","calendar"],["Solicitações recebidas","reception-service-requests","inbox"],["Fila de atendimento","reception-queue","list"]]},
+  PHARMACIST:{label:"Farmácia",items:[["Área da farmácia","professional-area","layout"],["Operações farmacêuticas","pharmacist-operations","package"],["Estoque e dispensação","professional-pharmacy-ops","box"]]},
+  COORDINATOR:{label:"Coordenação",items:[["Visão geral","professional-area","layout"]]}
+ };
+ const menu=menus[role];if(!menu)return;
+ const paths={
+  calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+  clipboard:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4.5h6M9 11h6M9 15h6"/>',
+  users:'<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M20 8v6M23 11h-6"/>',
+  shield:'<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/>',
+  "user-plus":'<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M19 8v6M22 11h-6"/>',
+  list:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  inbox:'<path d="M4 4h16l2 12H2L4 4Z"/><path d="M2 16h6l2 3h4l2-3h6"/>',
+  package:'<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="M3 8v9l9 5 9-5V8M12 13v9"/>',
+  box:'<path d="M3 7h18v14H3zM3 7l2-4h14l2 4M8 11h8"/>',
+  layout:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M9 9h12"/>'
+ };
+ const aside=document.createElement("aside");
+ aside.className="staff-work-sidebar";
+ aside.setAttribute("aria-label","Navegação da área profissional");
+ const brand=document.createElement("div");brand.className="work-sidebar-brand";
+ const brandLink=document.querySelector(".topbar .brand-mark");
+ const mark=document.createElement("span");mark.className="brand-mark";
+ if(brandLink){const img=brandLink.querySelector("img");if(img)mark.appendChild(img.cloneNode(true));}
+ const brandText=document.createElement("div");
+ const brandName=document.createElement("strong");brandName.textContent="Saúde Perto";
+ const brandRole=document.createElement("small");brandRole.textContent=menu.label;
+ brandText.append(brandName,brandRole);brand.append(mark,brandText);
+ const userBox=document.createElement("div");userBox.className="work-sidebar-user";
+ const userName=document.createElement("span");userName.textContent=String(user.name||"Profissional");
+ const userRole=document.createElement("small");userRole.textContent=menu.label;
+ userBox.append(userName,userRole);
+ const toggle=document.createElement("button");toggle.type="button";toggle.className="work-sidebar-toggle";
+ toggle.setAttribute("aria-expanded","true");toggle.setAttribute("aria-controls","staff-work-nav");toggle.textContent="Recolher navegação";
+ const nav=document.createElement("nav");nav.id="staff-work-nav";nav.setAttribute("aria-label","Seções do painel");
+ menu.items.forEach(([label,target,icon],index)=>{
+  const link=document.createElement("a");link.href="#"+target;link.dataset.workTarget=target;
+  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");svg.innerHTML=paths[icon]||"";
+  const text=document.createElement("span");text.textContent=label;link.append(svg,text);
+  if(index===0)link.setAttribute("aria-current","page");
+  nav.append(link);
+ });
+ const footer=document.createElement("div");footer.className="work-sidebar-footer";footer.textContent="Acesso conforme seu perfil e suas permissões.";
+ toggle.addEventListener("click",()=>{const collapsed=aside.classList.toggle("is-collapsed");toggle.setAttribute("aria-expanded",String(!collapsed));toggle.textContent=collapsed?"Expandir navegação":"Recolher navegação";});
+ nav.addEventListener("click",event=>{const link=event.target.closest("a[data-work-target]");if(!link)return;const target=document.getElementById(link.dataset.workTarget);if(!target)return;nav.querySelectorAll("a").forEach(item=>item.removeAttribute("aria-current"));link.setAttribute("aria-current","page");});
+ aside.append(brand,userBox,toggle,nav,footer);main.insertBefore(aside,main.firstChild);
+}
 async function init(){try{const d=await api("/api/auth/me");currentUser=d.user;setAppLoadingRole(currentUser.role);if(currentUser.role==="PATIENT"){location.replace("/");return}$("#staff-identity").textContent=currentUser.name+" · "+currentUser.role;$("#staff-title").textContent="Olá, "+currentUser.name.split(" ")[0];$("#staff-description").textContent="Gerencie as tarefas autorizadas para seu perfil.";
-if(currentUser.role==="DOCTOR"){$("#doctor-area").hidden=false;await loadDoctorAppointments()}
+if(currentUser.role==="DOCTOR"){mountStaffWorkSidebar(currentUser);$("#doctor-area").hidden=false;await loadDoctorAppointments()}
 if(currentUser.role==="ADMIN"){
  $("#admin-area").hidden=false;
  if(!currentUser.twoFactorOn){
@@ -352,8 +407,8 @@ if(currentUser.role==="ADMIN"){
   await Promise.all([loadStaff(),loadDoctors(),loadAdminAppointments(),loadUnits(),loadPeriods(),loadCampaigns()]);loadPeriodDoctors();showAdminView("overview");document.body.classList.add("is-admin-layout");setupAdminUserCard();$("#vaccine-area").hidden=false;
  }
 }
-if(currentUser.role==="NURSE"){$("#nurse-area").hidden=false;$("#vaccine-area").hidden=false;$("#admin-view-vaccines").hidden=false;await Promise.all([loadNurseUnits(),loadCampaigns()])}
-if(["RECEPTIONIST","PHARMACIST","COORDINATOR"].includes(currentUser.role)){const area=$("#professional-area");if(area){area.hidden=false;$("#professional-area-title").textContent=({RECEPTIONIST:"Área da recepção",PHARMACIST:"Área da farmácia",COORDINATOR:"Coordenação da unidade"})[currentUser.role];$("#professional-area-description").textContent="Acesso limitado às unidades vinculadas ao seu perfil."}if(currentUser.role==="RECEPTIONIST"){await loadReceptionUnits();$("#reception-tools").hidden=false}if(currentUser.role==="PHARMACIST"){$("#pharmacist-operations").hidden=false;if(!currentUser.twoFactorOn||!currentUser.twoFactorSecret)$("#professional-pharmacy-ops").innerHTML='<p class="form-error" role="alert">A autenticação em duas etapas é obrigatória para acessar as operações farmacêuticas. Solicite ao administrador a ativação do 2FA e entre novamente.</p>';else await mountPharmacyOperations("professional-pharmacy",false)}}
+if(currentUser.role==="NURSE"){mountStaffWorkSidebar(currentUser);$("#nurse-area").hidden=false;$("#vaccine-area").hidden=false;$("#admin-view-vaccines").hidden=false;await Promise.all([loadNurseUnits(),loadCampaigns()])}
+if(["RECEPTIONIST","PHARMACIST","COORDINATOR"].includes(currentUser.role)){mountStaffWorkSidebar(currentUser);const area=$("#professional-area");if(area){area.hidden=false;$("#professional-area-title").textContent=({RECEPTIONIST:"Área da recepção",PHARMACIST:"Área da farmácia",COORDINATOR:"Coordenação da unidade"})[currentUser.role];$("#professional-area-description").textContent="Acesso limitado às unidades vinculadas ao seu perfil."}if(currentUser.role==="RECEPTIONIST"){await loadReceptionUnits();$("#reception-tools").hidden=false}if(currentUser.role==="PHARMACIST"){$("#pharmacist-operations").hidden=false;if(!currentUser.twoFactorOn||!currentUser.twoFactorSecret)$("#professional-pharmacy-ops").innerHTML='<p class="form-error" role="alert">A autenticação em duas etapas é obrigatória para acessar as operações farmacêuticas. Solicite ao administrador a ativação do 2FA e entre novamente.</p>';else await mountPharmacyOperations("professional-pharmacy",false)}}
 if(currentUser.role==="ADMIN"&&currentUser.twoFactorOn)$("#vaccine-area").hidden=false;
 }catch{location.replace("/?login=required")}finally{finishAppLoading()}}
 
