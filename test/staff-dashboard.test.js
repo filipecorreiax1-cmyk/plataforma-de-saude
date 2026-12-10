@@ -113,3 +113,13 @@ test("doctor dashboard styles only the existing authorized appointment list", ()
   assert.match(css, /@media \(max-width: 760px\)/);
   assert.doesNotMatch(html, /id="doctor-medical-record|id="doctor-prescription/);
 });
+
+
+test("pharmacist workspace styles the existing operations without replacing its container", () => {
+  assert.match(html, /id="pharmacist-operations"/);
+  assert.match(html, /id="professional-pharmacy-ops"/);
+  assert.match(js, /async function mountPharmacyOperations\(prefix,adminMode\)/);
+  assert.match(js, /const can=permission=>adminMode\|\|Boolean\(state\.locations/);
+  assert.match(css, /\.staff-portal #professional-pharmacy-ops/);
+  assert.match(css, /@media \(max-width: 600px\)/);
+});
