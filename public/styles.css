@@ -2190,3 +2190,30 @@ body.staff-portal .admin-view[hidden]{display:none!important}
   body.staff-portal *::before,
   body.staff-portal *::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}
 }
+
+
+/* Ajustes de compatibilidade após a primeira revisão estática */
+body.staff-portal .staff-form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]){
+  min-height:44px;
+}
+body.staff-portal .staff-form input[type="checkbox"],
+body.staff-portal .staff-form input[type="radio"],
+body.staff-portal .staff-form input[type="file"]{
+  min-height:0;
+}
+@media(min-width:901px){
+  body.staff-portal.is-admin-layout .staff-main{
+    width:calc(100% - 280px);
+    max-width:none;
+    margin:0 0 0 280px;
+    padding:28px 30px 48px;
+  }
+}
+@media(max-width:900px){
+  body.staff-portal.is-admin-layout .staff-main{
+    width:100%;
+    max-width:100%;
+    margin:0;
+    padding:18px 12px 40px;
+  }
+}
