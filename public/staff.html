@@ -169,48 +169,64 @@
   <div id="nurse-queue" class="staff-list" aria-live="polite"><p class="muted">Selecione uma unidade para consultar a fila de triagem.</p></div>
  </div>
 </section>
-<section id="professional-area" class="staff-section" hidden><div class="staff-form"><h2 id="professional-area-title">Área profissional</h2><p id="professional-area-description" class="muted"></p><div id="reception-tools" hidden>
-<div class="reception-walkin-panel staff-form">
-<h3>Registrar chegada presencial</h3>
-<p class="muted">Pesquise cidadãos de qualquer unidade do município pelo nome, CPF ou Cartão SUS. A ficha informa a unidade de referência. Confira a identidade presencialmente antes de registrar a chegada.</p>
-<div class="form-grid">
-<label>Nome, CPF ou Cartão SUS<input id="walkin-identifier" inputmode="search" autocomplete="off" maxlength="120" placeholder="Digite o nome ou documento"></label>
-<div class="walkin-search-action"><button id="walkin-lookup" class="button button-outline" type="button">Localizar cidadão</button></div>
+<section id="professional-area" class="staff-section" hidden><div class="staff-form"><h2 id="professional-area-title">Área profissional</h2><p id="professional-area-description" class="muted"></p><div id="reception-tools" class="reception-dashboard" hidden>
+<div class="reception-control-bar">
+ <div><span class="eyebrow">UNIDADE EM ATENDIMENTO</span><p class="muted">Painel compartilhado da unidade. Cada funcionário utiliza seu próprio login; os registros permanecem disponíveis na troca de turno.</p></div>
+ <label>Unidade de atendimento<select id="reception-unit" required><option value="">Selecione sua unidade</option></select></label>
+ <button id="reception-refresh" class="button button-primary" type="button">Atualizar atendimento</button>
 </div>
-<p id="walkin-lookup-message" class="muted" role="status"></p>
-<div id="walkin-search-results" class="staff-list" aria-live="polite"></div>
-<div id="walkin-patient-found" class="location-note" hidden></div>
-<form id="walkin-new-patient-form" hidden>
-<h4>Novo cadastro administrativo</h4>
-<p class="muted">Nenhum cadastro foi localizado. Confirme os dados no documento apresentado.</p>
-<div class="form-grid">
-<label>Nome completo<input id="walkin-name" maxlength="120" minlength="3" required></label>
-<label>Telefone (opcional)<input id="walkin-phone" maxlength="20"></label>
-<label>Data de nascimento (opcional)<input id="walkin-birth" type="date"></label>
-<label>Endereço (opcional)<input id="walkin-address" maxlength="160"></label>
-<label>Número<input id="walkin-address-number" maxlength="30"></label>
-<label>Bairro<input id="walkin-neighborhood" maxlength="100"></label>
-<label>Município<input id="walkin-municipality" maxlength="100"></label>
-<label>CEP<input id="walkin-postal" inputmode="numeric" maxlength="9"></label>
+<div class="reception-workspace-grid">
+ <div class="reception-primary-column">
+  <section class="reception-walkin-panel staff-form">
+   <h3>Registrar chegada presencial</h3>
+   <p class="muted">Pesquise cidadãos de qualquer unidade do município pelo nome, CPF ou Cartão SUS. A ficha informa a unidade de referência. Confira a identidade presencialmente antes de registrar a chegada.</p>
+   <div class="form-grid">
+    <label>Nome, CPF ou Cartão SUS<input id="walkin-identifier" inputmode="search" autocomplete="off" maxlength="120" placeholder="Digite o nome ou documento"></label>
+    <div class="walkin-search-action"><button id="walkin-lookup" class="button button-outline" type="button">Localizar cidadão</button></div>
+   </div>
+   <p id="walkin-lookup-message" class="muted" role="status"></p>
+   <div id="walkin-search-results" class="staff-list" aria-live="polite"></div>
+   <div id="walkin-patient-found" class="location-note" hidden></div>
+   <form id="walkin-new-patient-form" hidden>
+    <h4>Novo cadastro administrativo</h4>
+    <p class="muted">Nenhum cadastro foi localizado. Confirme os dados no documento apresentado.</p>
+    <div class="form-grid">
+     <label>Nome completo<input id="walkin-name" maxlength="120" minlength="3" required></label>
+     <label>Telefone (opcional)<input id="walkin-phone" maxlength="20"></label>
+     <label>Data de nascimento (opcional)<input id="walkin-birth" type="date"></label>
+     <label>Endereço (opcional)<input id="walkin-address" maxlength="160"></label>
+     <label>Número<input id="walkin-address-number" maxlength="30"></label>
+     <label>Bairro<input id="walkin-neighborhood" maxlength="100"></label>
+     <label>Município<input id="walkin-municipality" maxlength="100"></label>
+     <label>CEP<input id="walkin-postal" inputmode="numeric" maxlength="9"></label>
+    </div>
+    <button class="button button-outline" type="submit">Salvar cadastro e selecionar</button>
+   </form>
+   <form id="walkin-encounter-form" hidden>
+    <h4>Dados da chegada</h4>
+    <div class="form-grid">
+     <label>Tipo de atendimento<select id="walkin-service-type" required><option value="CONSULTATION">Consulta / avaliação</option><option value="VACCINATION">Vacinação</option><option value="OTHER">Outro serviço</option></select></label>
+     <label class="walkin-reason-field">Motivo informado pelo cidadão<textarea id="walkin-reason" rows="3" maxlength="1000" minlength="3" required placeholder="Registre o motivo sem incluir diagnóstico."></textarea></label>
+    </div>
+    <button class="button button-primary" type="submit">Registrar chegada na fila</button>
+   </form>
+  </section>
+  <section class="reception-walkin-queues">
+   <h3>Fila presencial</h3>
+   <p class="muted">As filas de consulta, vacinação e outros serviços são exibidas separadamente.</p>
+   <div class="reception-queue-tabs">
+    <button type="button" class="button button-outline active" data-walkin-filter="CONSULTATION">Consultas</button>
+    <button type="button" class="button button-outline" data-walkin-filter="VACCINATION">Vacinação</button>
+    <button type="button" class="button button-outline" data-walkin-filter="OTHER">Outros</button>
+   </div>
+   <div id="walkin-encounter-queue" class="staff-list" aria-live="polite"><p class="muted">Selecione uma unidade para consultar.</p></div>
+  </section>
+ </div>
+ <div class="reception-secondary-column">
+  <section class="reception-data-card"><h3>Agendamentos de hoje</h3><div id="reception-appointments" class="staff-list" aria-live="polite"></div></section>
+  <section class="reception-requests-section reception-data-card"><h3>Solicitações recebidas</h3><p class="muted">Pedidos enviados pelo portal. Eles ficam separados dos agendamentos e da fila presencial.</p><div id="reception-service-requests" class="staff-list" aria-live="polite"><p class="muted">Selecione uma unidade para consultar.</p></div></section>
+  <section class="reception-general-queue reception-data-card"><h3>Fila de atendimento</h3><div id="reception-summary" class="reception-summary" aria-live="polite"></div><div id="reception-queue" class="reception-queue-board" aria-live="polite"></div></section>
+  <p id="reception-message" class="muted" role="status"></p>
+ </div>
 </div>
-<button class="button button-outline" type="submit">Salvar cadastro e selecionar</button>
-</form>
-<form id="walkin-encounter-form" hidden>
-<h4>Dados da chegada</h4>
-<div class="form-grid">
-<label>Tipo de atendimento<select id="walkin-service-type" required><option value="CONSULTATION">Consulta / avaliação</option><option value="VACCINATION">Vacinação</option><option value="OTHER">Outro serviço</option></select></label>
-<label class="walkin-reason-field">Motivo informado pelo cidadão<textarea id="walkin-reason" rows="3" maxlength="1000" minlength="3" required placeholder="Registre o motivo sem incluir diagnóstico."></textarea></label>
-</div>
-<button class="button button-primary" type="submit">Registrar chegada na fila</button>
-</form>
-</div>
-<section class="reception-walkin-queues">
-<h3>Fila presencial</h3>
-<p class="muted">As filas de consulta, vacinação e outros serviços são exibidas separadamente.</p>
-<div class="reception-queue-tabs">
-<button type="button" class="button button-outline active" data-walkin-filter="CONSULTATION">Consultas</button>
-<button type="button" class="button button-outline" data-walkin-filter="VACCINATION">Vacinação</button>
-<button type="button" class="button button-outline" data-walkin-filter="OTHER">Outros</button>
-</div>
-<div id="walkin-encounter-queue" class="staff-list" aria-live="polite"><p class="muted">Selecione uma unidade para consultar.</p></div>
-</section><p class="muted">Painel compartilhado da unidade: cada funcionário usa seu próprio login. A fila e os registros permanecem disponíveis na troca de turno.</p><label>Unidade de atendimento<select id="reception-unit" required><option value="">Selecione sua unidade</option></select></label><button id="reception-refresh" class="button button-primary" type="button">Atualizar atendimento</button><h3>Agendamentos de hoje</h3><div id="reception-appointments" class="staff-list" aria-live="polite"></div><section class="reception-requests-section"><h3>Solicitações recebidas</h3><p class="muted">Pedidos enviados pelo portal. Eles ficam separados dos agendamentos e da fila presencial.</p><div id="reception-service-requests" class="staff-list" aria-live="polite"><p class="muted">Selecione uma unidade para consultar.</p></div></section><h3>Fila de atendimento</h3><div id="reception-summary" class="reception-summary" aria-live="polite"></div><div id="reception-queue" class="reception-queue-board" aria-live="polite"></div><p id="reception-message" class="muted" role="status"></p></div><section id="pharmacist-operations" class="staff-form" hidden><h2>Estoque e operações farmacêuticas</h2><p class="muted">Acesse somente farmácias para as quais você recebeu permissões válidas. As operações ficam separadas por estabelecimento.</p><div id="professional-pharmacy-ops"></div></section></div></section></main></div><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script><script src="staff.js" defer></script></body></html>
+</div><section id="pharmacist-operations" class="staff-form" hidden><h2>Estoque e operações farmacêuticas</h2><p class="muted">Acesse somente farmácias para as quais você recebeu permissões válidas. As operações ficam separadas por estabelecimento.</p><div id="professional-pharmacy-ops"></div></section></div></section></main></div><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script><script src="staff.js" defer></script></body></html>
