@@ -1627,7 +1627,7 @@ async function hasPharmacyPermission(user,locationId,permissions,mfaVerified=fal
   const linked=await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:location.healthUnitId,userId:user.id}},select:{id:true}});
   linkedToUnit=Boolean(linked);
  }
- const permission=await prisma.pharmacyStaffPermission.findFirst({where:{userId:user.id,pharmacyLocationId:location.id,permission:{in:permissions}},select:{permission:true,revokedAt:true,validFrom:true,validUntil:true}});
+ const permission=await prisma.pharmacyStaffPermission.findFirst({where:{userId:user.id,pharmacyLocationId:location.id,permission:{in:permissions},revokedAt:null,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},select:{permission:true,revokedAt:true,validFrom:true,validUntil:true}});
  return isPharmacyPermissionValid({user,location,linkedToUnit,permission,permissions,mfaVerified,now});
 }
 async function requirePharmacyPermission(req,res,locationId,permissions){
