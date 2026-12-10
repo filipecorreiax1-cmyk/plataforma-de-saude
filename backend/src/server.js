@@ -1,6 +1,7 @@
 require("dotenv").config();
 const path=require("node:path"),crypto=require("node:crypto"),{Readable}=require("node:stream"),express=require("express"),helmet=require("helmet"),cookieParser=require("cookie-parser"),rateLimit=require("express-rate-limit"),bcrypt=require("bcryptjs"),jwt=require("jsonwebtoken"),speakeasy=require("speakeasy"),{PrismaClient}=require("@prisma/client"),{z}=require("zod");
 const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation}=require("./pharmacy-domain");
+const {isPharmacyPermissionValid}=require("./pharmacy-permissions");
 const app=express(),prisma=new PrismaClient(),PORT=process.env.PORT||3000,SECRET=process.env.JWT_SECRET;
 if (!SECRET || SECRET.length < 32) {
   throw new Error("Configure JWT_SECRET com ao menos 32 caracteres.");
@@ -1617,17 +1618,17 @@ app.post("/api/admin/pharmacy/locations/:locationId/stock/receipts",auth(),roles
 
 
 async function hasPharmacyPermission(user,locationId,permissions,mfaVerified=false){
- if(user.role==="ADMIN")return mfaVerified===true;
- if(user.role!=="PHARMACIST"||!user.twoFactorOn||!user.twoFactorSecret||mfaVerified!==true)return false;
+ if(user.role==="ADMIN")return isPharmacyPermissionValid({user,mfaVerified});
  const now=new Date();
  const location=await prisma.pharmacyLocation.findUnique({where:{id:locationId},select:{id:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}});
- if(!location||!location.active||location.habilitationStatus!=="ACTIVE"||(location.habilitatedFrom&&location.habilitatedFrom>now)||(location.habilitatedUntil&&location.habilitatedUntil<=now)||(location.healthUnitId&&!location.healthUnit?.active))return false;
+ if(!location)return false;
+ let linkedToUnit=true;
  if(location.healthUnitId){
   const linked=await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:location.healthUnitId,userId:user.id}},select:{id:true}});
-  if(!linked)return false;
+  linkedToUnit=Boolean(linked);
  }
- const permission=await prisma.pharmacyStaffPermission.findFirst({where:{userId:user.id,pharmacyLocationId:location.id,permission:{in:permissions},revokedAt:null,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},select:{id:true}});
- return Boolean(permission);
+ const permission=await prisma.pharmacyStaffPermission.findFirst({where:{userId:user.id,pharmacyLocationId:location.id,permission:{in:permissions}},select:{permission:true,revokedAt:true,validFrom:true,validUntil:true}});
+ return isPharmacyPermissionValid({user,location,linkedToUnit,permission,permissions,mfaVerified,now});
 }
 async function requirePharmacyPermission(req,res,locationId,permissions){
  if(await hasPharmacyPermission(req.user,locationId,permissions,req.authClaims?.mfa===true))return true;
