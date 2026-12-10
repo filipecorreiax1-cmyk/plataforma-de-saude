@@ -1966,3 +1966,254 @@ body.is-admin-layout .admin-user-logout:hover {
 
 /* Comprovante individual de dispensação: ao imprimir, oculta os demais dados da conta. */
 @media print{body[data-printing-dispensation]>*{visibility:hidden!important}body[data-printing-dispensation] [data-dispensation-receipt]{visibility:visible!important;position:absolute!important;left:0!important;top:0!important;width:100%!important;box-shadow:none!important;border:1px solid #999!important}body[data-printing-dispensation] [data-dispensation-receipt] *{visibility:visible!important}body[data-printing-dispensation] [data-dispensation-receipt] button{display:none!important}}
+
+
+/* =========================================================
+   Saúde Perto — reformulação visual dos painéis internos
+   Camada exclusivamente visual: preserva IDs, formulários,
+   atributos hidden, eventos, permissões e integrações.
+   ========================================================= */
+body.staff-portal{
+  --staff-ink:#173b46;
+  --staff-muted:#647b83;
+  --staff-line:#dce8e8;
+  --staff-surface:#ffffff;
+  --staff-canvas:#f3f7f8;
+  --staff-accent:#087f8c;
+  --staff-accent-soft:#e8f4f3;
+  --staff-success:#24734f;
+  background:var(--staff-canvas);
+  color:var(--staff-ink);
+  min-height:100vh;
+}
+body.staff-portal .topbar{
+  position:sticky;
+  top:0;
+  z-index:1000;
+  min-height:72px;
+  padding:10px clamp(18px,4vw,48px);
+  background:#fff;
+  border-bottom:1px solid var(--staff-line);
+  box-shadow:0 3px 14px rgba(23,59,70,.045);
+}
+body.staff-portal .brand{font-size:18px;font-weight:700;color:var(--staff-ink)}
+body.staff-portal .brand-mark{width:40px;height:40px;border-radius:12px;background:var(--staff-accent-soft)}
+body.staff-portal #staff-identity{font-size:13px;font-weight:650;color:#49636c}
+body.staff-portal #logout{min-height:40px;border-radius:10px;padding:8px 14px}
+body.staff-portal .staff-main{
+  width:min(1440px,100%);
+  max-width:1440px;
+  margin:0 auto;
+  padding:34px clamp(16px,3vw,42px) 64px;
+}
+body.staff-portal .staff-welcome{
+  padding:27px 30px;
+  margin:0 0 26px;
+  background:#fff;
+  border:1px solid var(--staff-line);
+  border-left:4px solid var(--staff-accent);
+  border-radius:15px;
+  box-shadow:0 5px 18px rgba(23,59,70,.035);
+}
+body.staff-portal .staff-welcome .eyebrow{color:var(--staff-accent);font-size:11px;letter-spacing:.09em}
+body.staff-portal .staff-welcome h1{
+  margin:5px 0 4px;
+  color:var(--staff-ink);
+  font-size:clamp(25px,3vw,32px);
+  line-height:1.2;
+  letter-spacing:-.035em;
+}
+body.staff-portal .staff-welcome p{margin:7px 0 0;color:var(--staff-muted);font-size:14px}
+body.staff-portal .staff-section{margin:24px 0}
+body.staff-portal .staff-section>h2,
+body.staff-portal .staff-section .staff-form>h2{
+  color:var(--staff-ink);
+  font-size:21px;
+  letter-spacing:-.025em;
+}
+body.staff-portal .staff-section>p,
+body.staff-portal .staff-form>.muted{color:var(--staff-muted)}
+body.staff-portal .staff-form{
+  margin:16px 0;
+  padding:23px;
+  background:var(--staff-surface);
+  border:1px solid var(--staff-line);
+  border-radius:15px;
+  box-shadow:0 5px 18px rgba(23,59,70,.035);
+}
+body.staff-portal .staff-form h3{color:var(--staff-ink);font-size:17px;letter-spacing:-.015em}
+body.staff-portal .staff-form h4{color:#31545e;font-size:15px}
+body.staff-portal .staff-form label{color:#405d66;font-size:13px;font-weight:650}
+body.staff-portal .staff-form input,
+body.staff-portal .staff-form select,
+body.staff-portal .staff-form textarea{
+  min-height:44px;
+  border:1px solid #cbdada;
+  border-radius:10px;
+  background:#fff;
+  color:#183b4e;
+  box-shadow:none;
+}
+body.staff-portal .staff-form textarea{min-height:96px}
+body.staff-portal .staff-form input:focus,
+body.staff-portal .staff-form select:focus,
+body.staff-portal .staff-form textarea:focus{
+  border-color:var(--staff-accent);
+  box-shadow:0 0 0 3px rgba(8,127,140,.12);
+  outline:0;
+}
+body.staff-portal .button{min-height:42px;border-radius:10px;font-weight:700;transition:background-color .16s ease,border-color .16s ease,box-shadow .16s ease}
+body.staff-portal .button-primary{background:var(--staff-accent);border:1px solid var(--staff-accent);color:#fff}
+body.staff-portal .button-primary:hover{background:#066b75;border-color:#066b75}
+body.staff-portal .button-outline{background:#fff;border:1px solid #b9d2d2;color:#176b72}
+body.staff-portal .button-outline:hover{background:#f0f8f7;border-color:#79b4b2}
+body.staff-portal :focus-visible{outline:3px solid rgba(8,127,140,.35);outline-offset:2px}
+body.staff-portal .form-grid{gap:15px}
+body.staff-portal .staff-list{gap:12px}
+body.staff-portal .appointment-row,
+body.staff-portal .staff-person-card,
+body.staff-portal .unit-admin-card{
+  padding:17px 19px;
+  background:#fff;
+  border:1px solid var(--staff-line);
+  border-radius:13px;
+  box-shadow:0 3px 12px rgba(23,59,70,.035);
+}
+body.staff-portal .appointment-row b{color:var(--staff-ink)}
+body.staff-portal .appointment-row p{margin:6px 0;color:#526b73;font-size:13px}
+body.staff-portal .location-note{border:1px solid #d4e8e4;border-radius:12px;background:#f2f8f6;padding:14px 16px}
+body.staff-portal .form-error{color:#a33c32}
+body.staff-portal .muted{color:var(--staff-muted)}
+/* Médico */
+body.staff-portal #doctor-area{max-width:1120px;margin:0 auto}
+body.staff-portal #doctor-area>h2{margin:0 0 5px}
+body.staff-portal #doctor-appointments{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));margin-top:18px}
+body.staff-portal #doctor-appointments:empty{display:none}
+/* Enfermagem */
+body.staff-portal #nurse-area{max-width:1180px;margin:0 auto}
+body.staff-portal .nurse-triage-panel{padding:25px}
+body.staff-portal .nurse-triage-toolbar{grid-template-columns:minmax(220px,1fr) auto;align-items:end}
+body.staff-portal #nurse-queue{margin-top:18px}
+body.staff-portal #nurse-queue .appointment-row{border-left:3px solid #5a9b83}
+/* Recepção, farmácia e coordenação */
+body.staff-portal #professional-area{max-width:1320px;margin:0 auto}
+body.staff-portal #professional-area-title{margin:0 0 4px;font-size:22px;color:var(--staff-ink)}
+body.staff-portal #professional-area-description{margin:0 0 18px}
+body.staff-portal #reception-tools{display:grid;gap:18px}
+body.staff-portal .reception-walkin-panel{margin:0;padding:22px}
+body.staff-portal .reception-walkin-panel h3,
+body.staff-portal .reception-queue-tabs+h3{margin-top:0}
+body.staff-portal .reception-walkin-queues,
+body.staff-portal .reception-requests-section{
+  padding:22px;
+  background:#fff;
+  border:1px solid var(--staff-line);
+  border-radius:15px;
+  box-shadow:0 5px 18px rgba(23,59,70,.035);
+}
+body.staff-portal .reception-walkin-queues>h3,
+body.staff-portal .reception-requests-section>h3{margin-top:0}
+body.staff-portal .reception-queue-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 16px}
+body.staff-portal .reception-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+body.staff-portal #pharmacist-operations{margin-top:0}
+body.staff-portal #professional-pharmacy-ops>.form-grid{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+body.staff-portal #professional-pharmacy-ops>.form-grid>.appointment-row{margin:0}
+body.staff-portal #professional-pharmacy-ops>.form-grid>.appointment-row p{font-size:22px;font-weight:750;color:var(--staff-accent)}
+/* Administração */
+body.staff-portal.is-admin-layout{background:var(--staff-canvas);color:var(--staff-ink)}
+body.staff-portal.is-admin-layout .topbar{
+  background:#fff;
+  border-bottom:1px solid var(--staff-line);
+  box-shadow:0 3px 14px rgba(23,59,70,.04);
+}
+body.staff-portal.is-admin-layout .admin-sidebar{
+  background:#fff;
+  border:0;
+  border-right:1px solid var(--staff-line);
+  border-radius:0;
+  box-shadow:4px 0 18px rgba(23,59,70,.035);
+}
+body.staff-portal.is-admin-layout .admin-sidebar-heading{border-bottom:1px solid #eaf0f0}
+body.staff-portal.is-admin-layout .admin-sidebar-heading .brand-mark{background:var(--staff-accent-soft);color:var(--staff-accent)}
+body.staff-portal.is-admin-layout .admin-sidebar-nav a{border-radius:9px;color:#526a72;transform:none}
+body.staff-portal.is-admin-layout .admin-sidebar-nav a:hover{background:#f2f8f7;color:#176b72}
+body.staff-portal.is-admin-layout .admin-sidebar-nav a.active{background:#e8f4f3;color:#086f77;box-shadow:inset 3px 0 var(--staff-accent)}
+body.staff-portal.is-admin-layout .admin-nav-group{color:#82959a}
+body.staff-portal.is-admin-layout .admin-page-title{color:var(--staff-ink);border-bottom:1px solid var(--staff-line)}
+body.staff-portal.is-admin-layout .admin-view>.staff-form,
+body.staff-portal.is-admin-layout .admin-view>section.staff-form{
+  background:#fff;
+  border:1px solid var(--staff-line);
+  border-radius:15px;
+  box-shadow:0 5px 18px rgba(23,59,70,.035);
+}
+body.staff-portal.is-admin-layout .admin-user-card{background:#f8fbfb;border-color:var(--staff-line);box-shadow:none}
+body.staff-portal.is-admin-layout .admin-user-avatar{background:#e4f2f0;color:var(--staff-accent)}
+body.staff-portal.is-admin-layout .admin-user-logout{color:#315d67}
+body.staff-portal.is-admin-layout .admin-menu-toggle{background:#fff;color:var(--staff-accent);border-color:#cbdada}
+/* Evita que estilos de layout sobreponham o estado de autorização/visibilidade. */
+body.staff-portal #admin-area[hidden],
+body.staff-portal #doctor-area[hidden],
+body.staff-portal #nurse-area[hidden],
+body.staff-portal #professional-area[hidden],
+body.staff-portal #reception-tools[hidden],
+body.staff-portal #pharmacist-operations[hidden],
+body.staff-portal .admin-view[hidden]{display:none!important}
+@media(max-width:900px){
+  body.staff-portal .staff-main{padding:24px 16px 48px}
+  body.staff-portal .staff-welcome{padding:22px 20px}
+  body.staff-portal .admin-view>.staff-form,
+  body.staff-portal .admin-view>section.staff-form{padding:19px}
+}
+@media(max-width:650px){
+  body.staff-portal .topbar{min-height:64px;padding:9px 12px;gap:8px}
+  body.staff-portal .brand{font-size:16px;gap:7px}
+  body.staff-portal .brand-mark{width:36px;height:36px}
+  body.staff-portal #staff-identity{max-width:105px;font-size:10px}
+  body.staff-portal #logout{min-height:36px;padding:7px 9px;font-size:12px}
+  body.staff-portal .staff-main{padding:18px 12px 40px}
+  body.staff-portal .staff-welcome{padding:19px 17px;margin-bottom:18px;border-radius:13px}
+  body.staff-portal .staff-welcome h1{font-size:24px}
+  body.staff-portal .staff-form{padding:16px;border-radius:13px}
+  body.staff-portal .nurse-triage-toolbar{grid-template-columns:1fr}
+  body.staff-portal .reception-walkin-queues,
+  body.staff-portal .reception-requests-section{padding:16px}
+  body.staff-portal .reception-queue-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  body.staff-portal .reception-queue-tabs .button{padding:8px 6px;font-size:12px}
+  body.staff-portal .staff-person-actions,
+  body.staff-portal .unit-admin-actions{display:grid;grid-template-columns:1fr}
+  body.staff-portal .staff-person-actions .button,
+  body.staff-portal .unit-admin-actions .button{width:100%}
+}
+@media(prefers-reduced-motion:reduce){
+  body.staff-portal *,
+  body.staff-portal *::before,
+  body.staff-portal *::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}
+}
+
+
+/* Ajustes de compatibilidade após a primeira revisão estática */
+body.staff-portal .staff-form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]){
+  min-height:44px;
+}
+body.staff-portal .staff-form input[type="checkbox"],
+body.staff-portal .staff-form input[type="radio"],
+body.staff-portal .staff-form input[type="file"]{
+  min-height:0;
+}
+@media(min-width:901px){
+  body.staff-portal.is-admin-layout .staff-main{
+    width:calc(100% - 280px);
+    max-width:none;
+    margin:0 0 0 280px;
+    padding:28px 30px 48px;
+  }
+}
+@media(max-width:900px){
+  body.staff-portal.is-admin-layout .staff-main{
+    width:100%;
+    max-width:100%;
+    margin:0;
+    padding:18px 12px 40px;
+  }
+}
