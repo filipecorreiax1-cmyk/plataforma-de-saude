@@ -694,7 +694,8 @@ async function loadPharmacyTechnicalResponsibility(){
   }).join(""):'<p class="muted">Nenhuma designação registrada para esta farmácia.</p>';
  }catch(e){list.innerHTML='<p class="form-error">'+esc(e.message)+'</p>'}
 }
-$("#pharmacy-rt-location")?.addEventListener("change",loadPharmacyTechnicalResponsibility);
+$("#pharmacy-rt-location")?.addEventListener("change",()=>{const history=$("#pharmacy-rt-history-location");if(history)history.value=$("#pharmacy-rt-location").value;loadPharmacyTechnicalResponsibility()});
+$("#pharmacy-rt-history-location")?.addEventListener("change",()=>{const formLocation=$("#pharmacy-rt-location");if(formLocation)formLocation.value=$("#pharmacy-rt-history-location").value;loadPharmacyTechnicalResponsibility()});
 $("#pharmacy-rt-form")?.addEventListener("submit",async e=>{
  e.preventDefault();const message=$("#pharmacy-rt-message");message.textContent="";
  const locationId=$("#pharmacy-rt-location").value,from=$("#pharmacy-rt-from").value,until=$("#pharmacy-rt-until").value;
@@ -726,9 +727,9 @@ async function loadPharmacyLocations(){
  try{
   const d=await api("/api/admin/pharmacy/locations"),locations=d.locations||[];
   const permissionSelect=$("#pharmacy-permission-location");if(permissionSelect){const selected=permissionSelect.value;permissionSelect.innerHTML='<option value="">Selecione uma farmácia</option>'+locations.map(p=>'<option value="'+p.id+'">'+esc(p.name)+' · '+esc(p.code)+'</option>').join("");if(locations.some(p=>p.id===selected))permissionSelect.value=selected;else if(locations.length)permissionSelect.value=locations[0].id;}
-  const rtSelect=$("#pharmacy-rt-location");if(rtSelect){const selected=rtSelect.value;rtSelect.innerHTML='<option value="">Selecione uma farmácia</option>'+locations.map(p=>'<option value="'+p.id+'">'+esc(p.name)+' · '+esc(p.code)+'</option>').join("");if(locations.some(p=>p.id===selected))rtSelect.value=selected;else if(locations.length)rtSelect.value=locations[0].id;}
+  const rtSelect=$("#pharmacy-rt-location"),historySelect=$("#pharmacy-rt-history-location");if(rtSelect){const selected=rtSelect.value||historySelect?.value||"";const options='<option value="">Selecione uma farmácia</option>'+locations.map(p=>'<option value="'+p.id+'">'+esc(p.name)+' · '+esc(p.code)+'</option>').join("");rtSelect.innerHTML=options;if(locations.some(p=>p.id===selected))rtSelect.value=selected;else if(locations.length)rtSelect.value=locations[0].id;if(historySelect){historySelect.innerHTML=options;historySelect.value=rtSelect.value;}}
 
-  if(!adminStaff?.length)await loadStaff();updatePharmacyPermissionUsers();updatePharmacyRTProfessionals();await loadPharmacyPermissions();
+  if(!adminStaff?.length)await loadStaff();updatePharmacyPermissionUsers();updatePharmacyRTProfessionals();await loadPharmacyPermissions();await loadPharmacyTechnicalResponsibility();
   list.innerHTML=locations.length?locations.map(p=>{
    const statusLabel=({PENDING:"Pendente",ACTIVE:"Habilitada",SUSPENDED:"Suspensa",EXPIRED:"Vencida"})[p.habilitationStatus]||p.habilitationStatus;
    const statusClass=p.habilitationStatus==="ACTIVE"?"is-active":"is-inactive";
