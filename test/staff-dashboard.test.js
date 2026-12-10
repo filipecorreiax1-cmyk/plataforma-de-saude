@@ -102,3 +102,14 @@ test("nursing dashboard visually separates triage and existing immunization work
   assert.match(js, /api\("\/api\/nurse\/encounters\?/);
   assert.match(js, /api\("\/api\/nurse\/encounters\/"\+form\.dataset\.nurseTriage\+"\/triage"/);
 });
+
+
+test("doctor dashboard styles only the existing authorized appointment list", () => {
+  assert.match(html, /id="doctor-area" class="staff-section doctor-dashboard"/);
+  assert.match(html, /id="doctor-appointments"/);
+  assert.match(js, /api\("\/api\/appointments"\)/);
+  assert.match(js, /async function loadDoctorAppointments\(\)/);
+  assert.match(css, /\.staff-portal \.doctor-dashboard #doctor-appointments/);
+  assert.match(css, /@media \(max-width: 760px\)/);
+  assert.doesNotMatch(html, /id="doctor-medical-record|id="doctor-prescription/);
+});
