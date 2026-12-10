@@ -323,3 +323,20 @@ Nenhuma alteração foi feita no portal público, banco de dados, contas, permis
 - `staff.html`, `staff-dashboard.css` e `staff.js` responderam HTTP 200 e serviram os elementos/estilos/handlers médicos esperados.
 - Ainda faltam testes autenticados com conta DOCTOR, confirmação da filtragem de agenda em execução, teste visual desktop/celular e avaliação de acessibilidade.
 - Nenhum endpoint, contrato, modelo, banco, permissão, conta ou ambiente oficial foi alterado.
+
+
+## Auditoria e organização visual — farmácia e coordenação
+
+### Farmácia
+- O perfil PHARMACIST monta dinamicamente a área `professional-pharmacy-ops` por meio de `mountPharmacyOperations`.
+- O seletor de estabelecimentos usa `GET /api/pharmacy/locations`, que exige papel PHARMACIST ou RECEPTIONIST, MFA ativo e permissões válidas por farmácia; para o perfil farmacêutico, a consulta retorna somente estabelecimentos ativos/habilitados com permissões vigentes do usuário.
+- O módulo existente contempla saldo, lotes, movimentações, recebimento, regras locais, pedidos de cidadãos, busca de paciente, reservas/dispensação, inventário e transferências, conforme permissões atribuídas.
+- O frontend calcula visibilidade/ativação das ações com as permissões retornadas por estabelecimento; as rotas backend também verificam autorização e MFA. O redesign não substitui essas verificações.
+- A organização visual foi aplicada somente por CSS escopado em `.staff-portal #professional-pharmacy-ops`, com melhor separação dos controles da farmácia, indicadores de saldo e seções de operações; em celular, os blocos passam a uma coluna.
+- Nenhum ID dinâmico, handler, endpoint, permissão, regra de estoque, fluxo de reserva, dispensação, inventário ou transferência foi intencionalmente alterado.
+- Ainda falta executar testes autenticados com perfis que tenham permissões diferentes, verificando que as ações permitidas e negadas correspondem às regras do backend.
+
+### Coordenação
+- O perfil COORDINATOR existe no domínio e recebe apenas uma área genérica com título “Coordenação da unidade” e descrição de acesso limitado.
+- A navegação atual aponta para essa área genérica, mas a inspeção do backend não localizou rotas específicas autorizadas para COORDINATOR nem operações dedicadas para esse perfil.
+- Não serão inventados indicadores, aprovações, relatórios ou poderes administrativos. Para implementar um painel funcional de coordenação, é necessário definir quais tarefas o coordenador municipal/unidade deve executar e quais dados pode consultar; depois disso, a autorização deverá ser projetada no backend antes da interface.
