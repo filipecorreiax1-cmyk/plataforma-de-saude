@@ -618,3 +618,189 @@
   stroke-linejoin: round;
 }
 .staff-portal .admin-menu-toggle .admin-menu-label { width: auto; }
+
+/* Terceira etapa: organização visual da recepção, sem mudar seus fluxos. */
+.staff-portal .reception-dashboard {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.staff-portal .reception-control-bar {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(220px,290px) auto;
+  align-items: end;
+  gap: 14px;
+  padding: 17px 20px;
+  background: #fff;
+  border: 1px solid #dce8e8;
+  border-radius: 14px;
+  box-shadow: 0 5px 18px rgba(24,59,78,.035);
+}
+.staff-portal .reception-control-bar .eyebrow {
+  color: #087f8c;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .11em;
+}
+.staff-portal .reception-control-bar p {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.staff-portal .reception-control-bar label {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  color: #183b4e;
+  font-size: 12px;
+  font-weight: 700;
+}
+.staff-portal .reception-control-bar select { margin: 0; }
+.staff-portal .reception-control-bar button {
+  min-height: 43px;
+  white-space: nowrap;
+}
+.staff-portal .reception-workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(0,1.15fr) minmax(290px,.85fr);
+  align-items: start;
+  gap: 16px;
+}
+.staff-portal .reception-primary-column,
+.staff-portal .reception-secondary-column {
+  display: grid;
+  align-content: start;
+  gap: 15px;
+  min-width: 0;
+}
+.staff-portal .reception-walkin-panel,
+.staff-portal .reception-walkin-queues,
+.staff-portal .reception-data-card {
+  min-width: 0;
+  padding: clamp(17px,2vw,23px);
+  background: #fff;
+  border: 1px solid #dce8e8;
+  border-radius: 15px;
+  box-shadow: 0 6px 20px rgba(24,59,78,.035);
+}
+.staff-portal .reception-walkin-panel { margin: 0; }
+.staff-portal .reception-walkin-panel h3,
+.staff-portal .reception-walkin-queues h3,
+.staff-portal .reception-data-card h3 {
+  margin: 0 0 9px;
+  color: #183b4e;
+  font-size: 16px;
+  font-weight: 740;
+}
+.staff-portal .reception-walkin-panel > .muted,
+.staff-portal .reception-walkin-queues > .muted,
+.staff-portal .reception-data-card > .muted {
+  margin: 0 0 14px;
+  color: #607782;
+  font-size: 11px;
+  line-height: 1.55;
+}
+.staff-portal .reception-walkin-panel .form-grid {
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: end;
+  gap: 10px 12px;
+}
+.staff-portal .reception-walkin-panel label {
+  color: #183b4e;
+  font-size: 12px;
+}
+.staff-portal .reception-walkin-panel input,
+.staff-portal .reception-walkin-panel select,
+.staff-portal .reception-walkin-panel textarea {
+  border-color: #cbdcdd;
+  border-radius: 9px;
+}
+.staff-portal .reception-walkin-panel input:focus,
+.staff-portal .reception-walkin-panel select:focus,
+.staff-portal .reception-walkin-panel textarea:focus {
+  border-color: #087f8c;
+}
+.staff-portal .walkin-search-action { display: flex; align-items: end; }
+.staff-portal .walkin-search-action button { min-height: 43px; white-space: nowrap; }
+.staff-portal .reception-walkin-panel #walkin-lookup-message:empty { display: none; }
+.staff-portal .reception-walkin-panel #walkin-search-results,
+.staff-portal .reception-walkin-panel #walkin-patient-found { margin-top: 12px; }
+.staff-portal .reception-walkin-panel form[hidden] { display: none !important; }
+.staff-portal .reception-walkin-panel form:not([hidden]) {
+  margin-top: 16px;
+  padding: 16px;
+  background: #f5faf9;
+  border: 1px solid #dce8e8;
+  border-radius: 12px;
+}
+.staff-portal .reception-walkin-panel form h4 {
+  margin: 0 0 8px;
+  color: #183b4e;
+  font-size: 14px;
+}
+.staff-portal .reception-walkin-queues { display: grid; gap: 10px; }
+.staff-portal .reception-walkin-queues h3,
+.staff-portal .reception-walkin-queues > .muted { margin-bottom: 0; }
+.staff-portal .reception-queue-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.staff-portal .reception-queue-tabs .button {
+  min-height: 36px;
+  padding: 7px 12px;
+  color: #49636e;
+  background: #fff;
+  border-color: #d4e2e2;
+  font-size: 11px;
+}
+.staff-portal .reception-queue-tabs .button.active {
+  color: #075f68;
+  background: #eaf6f4;
+  border-color: #a9d4d0;
+}
+.staff-portal .reception-data-card { display: grid; gap: 10px; }
+.staff-portal .reception-data-card h3 { margin-bottom: 0; }
+.staff-portal .reception-data-card .staff-list { gap: 9px; }
+.staff-portal .reception-data-card .appointment-row,
+.staff-portal .reception-walkin-queues .appointment-row,
+.staff-portal .reception-walkin-panel .appointment-row {
+  min-width: 0;
+  padding: 13px;
+  background: #fbfdfd;
+  border: 1px solid #e1ebeb;
+  border-radius: 11px;
+  box-shadow: none;
+}
+.staff-portal .reception-data-card .appointment-row p,
+.staff-portal .reception-walkin-queues .appointment-row p,
+.staff-portal .reception-walkin-panel .appointment-row p {
+  color: #607782;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.staff-portal .reception-requests-section { margin: 0; }
+.staff-portal .reception-summary {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 8px;
+}
+.staff-portal .reception-queue-board { display: grid; gap: 8px; }
+.staff-portal #reception-message { margin: 0; font-size: 11px; }
+@media(max-width:1050px) {
+ .staff-portal .reception-workspace-grid { grid-template-columns: minmax(0,1fr); }
+ .staff-portal .reception-secondary-column { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; }
+ .staff-portal .reception-secondary-column > #reception-message { grid-column: 1/-1; }
+}
+@media(max-width:720px) {
+ .staff-portal .reception-control-bar { grid-template-columns: minmax(0,1fr); align-items: stretch; }
+ .staff-portal .reception-control-bar label { width: 100%; }
+ .staff-portal .reception-control-bar button { width: 100%; }
+ .staff-portal .reception-secondary-column { grid-template-columns: minmax(0,1fr); }
+ .staff-portal .reception-walkin-panel .form-grid { grid-template-columns: minmax(0,1fr); }
+ .staff-portal .reception-walkin-panel .walkin-search-action { justify-content: stretch; }
+ .staff-portal .reception-walkin-panel .walkin-search-action button { width: 100%; }
+}
+@media(prefers-reduced-motion:reduce) {
+ .staff-portal .reception-dashboard * { scroll-behavior: auto; }
+}
