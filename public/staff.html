@@ -59,7 +59,7 @@
 <div id="pharmacy-location-list" class="staff-list" aria-live="polite"><p class="muted">Carregue esta seção para consultar os estabelecimentos.</p></div>
 <section class="staff-form" id="pharmacy-rt-management">
 <h3>Responsável técnico da farmácia</h3>
-<p class="muted">Registre a designação formal do farmacêutico, número de inscrição no conselho, vigência e referência do documento comprobatório no armazenamento institucional privado. Esta tela não faz upload de documentos.</p>
+<p class="muted">Registre a designação formal do farmacêutico, número de inscrição no conselho, vigência e referência do documento comprobatório no armazenamento institucional privado. Anexe o ato de designação em PDF; o arquivo será armazenado de forma privada e o acesso será auditado.</p>
 <div class="form-grid">
 <label>Farmácia<select id="pharmacy-rt-location" required><option value="">Selecione uma farmácia</option></select></label>
 </div>
@@ -68,7 +68,7 @@
 <label>Farmacêutico responsável<select id="pharmacy-rt-professional" required><option value="">Selecione um farmacêutico ativo</option></select></label>
 <label>Conselho profissional<input id="pharmacy-rt-council" required maxlength="40" placeholder="Ex.: CRF-MG"></label>
 <label>Número de inscrição<input id="pharmacy-rt-registration" required maxlength="80"></label>
-<label>Referência do documento privado<input id="pharmacy-rt-document" required minlength="8" maxlength="500" placeholder="Chave já existente no armazenamento privado"></label>
+<label>Documento de designação (PDF, até 4 MB)<input id="pharmacy-rt-document" type="file" accept="application/pdf,.pdf" required><small class="muted">O arquivo será enviado ao armazenamento institucional privado. O acesso ficará restrito à administração autenticada.</small></label>
 <label>Início da vigência<input id="pharmacy-rt-from" type="date" required></label>
 <label>Fim da vigência (opcional)<input id="pharmacy-rt-until" type="date"></label>
 </div>
