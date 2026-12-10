@@ -39,7 +39,7 @@ test("unit assignment forms use separate select IDs and matching handlers", () =
 
 test("nurse vaccination view is moved out of the hidden admin container", () => {
   const nurseStart = js.indexOf('if(currentUser.role==="NURSE"){');
-  const nurseEnd = js.indexOf('\\nif(["RECEPTIONIST"', nurseStart);
+  const nurseEnd = js.indexOf(String.fromCharCode(10) + 'if(["RECEPTIONIST"', nurseStart);
   assert.ok(nurseStart >= 0 && nurseEnd > nurseStart, "nurse initialization block must be present");
   const nurseBranch = js.slice(nurseStart, nurseEnd);
   assert.ok(nurseBranch.includes('$("#nurse-area").append(vaccineView)'));
