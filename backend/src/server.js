@@ -1,5 +1,5 @@
 require("dotenv").config();
-const path=require("node:path"),express=require("express"),helmet=require("helmet"),cookieParser=require("cookie-parser"),rateLimit=require("express-rate-limit"),bcrypt=require("bcryptjs"),jwt=require("jsonwebtoken"),speakeasy=require("speakeasy"),{PrismaClient}=require("@prisma/client"),{z}=require("zod");
+const path=require("node:path"),crypto=require("node:crypto"),{Readable}=require("node:stream"),express=require("express"),helmet=require("helmet"),cookieParser=require("cookie-parser"),rateLimit=require("express-rate-limit"),bcrypt=require("bcryptjs"),jwt=require("jsonwebtoken"),speakeasy=require("speakeasy"),{PrismaClient}=require("@prisma/client"),{z}=require("zod");
 const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation}=require("./pharmacy-domain");
 const app=express(),prisma=new PrismaClient(),PORT=process.env.PORT||3000,SECRET=process.env.JWT_SECRET;
 if (!SECRET || SECRET.length < 32) {
@@ -2262,6 +2262,54 @@ app.get("/api/staff/patients",auth(),roles("DOCTOR","ADMIN"),async(req,res)=>{
  res.json({patients:p.map(x=>({...x,cpf:cpfMask(x.cpf),susCard:susMask(x.susCard)}))});
 });
 
+/* Documentos de designação RT: upload e leitura somente por administrador autenticado com 2FA. */
+app.post("/api/admin/pharmacy/locations/:locationId/technical-responsibility/document",auth(),roles("ADMIN"),express.raw({type:"application/pdf",limit:"4mb"}),async(req,res)=>{
+ let pathname;
+ try{
+  if(!Buffer.isBuffer(req.body)||req.body.length<12||req.body.length>4*1024*1024)return res.status(400).json({error:"Envie um PDF válido de até 4 MB."});
+  const pdfStart=req.body.subarray(0,5).toString("ascii"),tail=req.body.subarray(Math.max(0,req.body.length-2048)).toString("latin1");
+  if(pdfStart!=="%PDF-"||!/%%EOF\s*$/.test(tail))return res.status(400).json({error:"O arquivo não corresponde a um PDF válido."});
+  const location=await prisma.pharmacyLocation.findUnique({where:{id:req.params.locationId},select:{id:true,active:true,habilitationStatus:true}});
+  if(!location||!location.active||location.habilitationStatus!=="ACTIVE")return res.status(409).json({error:"A farmácia precisa estar ativa e habilitada para anexar o documento."});
+  pathname="pharmacy/technical-responsibility/"+location.id+"/"+crypto.randomUUID()+".pdf";
+  const {put}=await import("@vercel/blob");
+  const blob=await put(pathname,req.body,{access:"private",contentType:"application/pdf",addRandomSuffix:false});
+  await log(req.user.id,"PHARMACY_RT_DOCUMENT_UPLOADED","PharmacyLocation",location.id);
+  res.status(201).json({key:blob.pathname,message:"Documento PDF enviado ao armazenamento institucional privado."});
+ }catch(e){logError(e,req);res.status(e.status||500).json({error:e.status===413?"O PDF excede o limite de 4 MB.": "Não foi possível armazenar o documento privado."})}
+});
+app.delete("/api/admin/pharmacy/locations/:locationId/technical-responsibility/document",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const d=z.object({key:z.string().min(20).max(500)}).parse(req.body);
+  const prefix="pharmacy/technical-responsibility/"+req.params.locationId+"/";
+  if(!d.key.startsWith(prefix)||!d.key.endsWith(".pdf"))return res.status(400).json({error:"Referência de documento inválida."});
+  const linked=await prisma.pharmacyTechnicalResponsibility.findFirst({where:{appointmentDocumentKey:d.key},select:{id:true}});
+  if(linked)return res.status(409).json({error:"O documento já está vinculado a uma designação e não pode ser removido por esta operação."});
+  const {del}=await import("@vercel/blob");
+  await del(d.key,{access:"private"});
+  await log(req.user.id,"PHARMACY_RT_DOCUMENT_UPLOAD_CANCELLED","PharmacyLocation",req.params.locationId);
+  res.json({message:"Documento não vinculado removido do armazenamento privado."});
+ }catch(e){logError(e,req);res.status(400).json({error:"Não foi possível remover o documento não vinculado."})}
+});
+app.get("/api/admin/pharmacy/technical-responsibilities/:id/document",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const appointment=await prisma.pharmacyTechnicalResponsibility.findUnique({where:{id:req.params.id},select:{id:true,pharmacyLocationId:true,appointmentDocumentKey:true}});
+  if(!appointment||!appointment.appointmentDocumentKey)return res.status(404).json({error:"Documento da designação não encontrado."});
+  const expectedPrefix="pharmacy/technical-responsibility/"+appointment.pharmacyLocationId+"/";
+  if(!appointment.appointmentDocumentKey.startsWith(expectedPrefix))return res.status(404).json({error:"Referência do documento inválida."});
+  const {get}=await import("@vercel/blob");
+  const file=await get(appointment.appointmentDocumentKey,{access:"private"});
+  if(!file||file.statusCode!==200||!file.stream)return res.status(404).json({error:"Arquivo não encontrado no armazenamento privado."});
+  await log(req.user.id,"PHARMACY_RT_DOCUMENT_ACCESSED","PharmacyTechnicalResponsibility",appointment.id);
+  res.setHeader("Content-Type","application/pdf");
+  res.setHeader("Content-Disposition",'attachment; filename="documento-responsabilidade-tecnica.pdf"');
+  res.setHeader("Cache-Control","private, no-store, max-age=0");
+  res.setHeader("X-Content-Type-Options","nosniff");
+  if(file.blob?.size)res.setHeader("Content-Length",String(file.blob.size));
+  Readable.fromWeb(file.stream).on("error",error=>{logError(error,req);if(!res.headersSent)res.status(502).end();else res.destroy(error)}).pipe(res);
+ }catch(e){logError(e,req);if(!res.headersSent)res.status(500).json({error:"Não foi possível consultar o documento privado."})}
+});
+
 /* Designação formal de responsável técnico farmacêutico.
  * A chave do documento deve apontar para um arquivo previamente armazenado
  * em serviço privado; este endpoint não recebe nem armazena o arquivo em si.
@@ -2284,11 +2332,12 @@ app.post("/api/admin/pharmacy/locations/:locationId/technical-responsibility",au
    professionalUserId:z.string().uuid(),
    registrationCouncil:z.string().trim().min(2).max(40),
    registrationNumber:z.string().trim().min(2).max(80),
-   appointmentDocumentKey:z.string().trim().min(8).max(500),
+   appointmentDocumentKey:z.string().trim().min(20).max(500),
    validFrom:z.string().datetime(),
    validUntil:z.string().datetime().optional().nullable()
   }).parse(req.body);
   const from=new Date(d.validFrom),until=d.validUntil?new Date(d.validUntil):null,now=new Date();
+  if(!d.appointmentDocumentKey.startsWith("pharmacy/technical-responsibility/"+req.params.locationId+"/")||!d.appointmentDocumentKey.endsWith(".pdf"))return res.status(400).json({error:"Envie o documento comprobatório pelo formulário antes de registrar a designação."});
   if(until&&until<=from)return res.status(400).json({error:"O fim da vigência deve ser posterior ao início."});
   if(until&&until<=now)return res.status(400).json({error:"A vigência informada já terminou."});
   const [location,professional]=await Promise.all([
@@ -2332,11 +2381,12 @@ app.post("/api/admin/pharmacy/technical-responsibilities/:id/replace",auth(),rol
  try{
   const d=z.object({
    professionalUserId:z.string().uuid(),registrationCouncil:z.string().trim().min(2).max(40),
-   registrationNumber:z.string().trim().min(2).max(80),appointmentDocumentKey:z.string().trim().min(8).max(500),
+   registrationNumber:z.string().trim().min(2).max(80),appointmentDocumentKey:z.string().trim().min(20).max(500),
    validFrom:z.string().datetime(),validUntil:z.string().datetime().optional().nullable(),
    reason:z.string().trim().min(10).max(500)
   }).parse(req.body);
   const from=new Date(d.validFrom),until=d.validUntil?new Date(d.validUntil):null,now=new Date();
+  if(!d.appointmentDocumentKey.startsWith("pharmacy/technical-responsibility/"+prior.pharmacyLocationId+"/")||!d.appointmentDocumentKey.endsWith(".pdf"))return res.status(400).json({error:"Envie o documento comprobatório pelo formulário antes de substituir a designação."});
   if(until&&until<=from)return res.status(400).json({error:"O fim da vigência deve ser posterior ao início."});
   if(until&&until<=now)return res.status(400).json({error:"A vigência informada já terminou."});
   const prior=await prisma.pharmacyTechnicalResponsibility.findUnique({where:{id:req.params.id},select:{id:true,pharmacyLocationId:true,status:true}});
