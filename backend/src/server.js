@@ -2286,7 +2286,7 @@ app.delete("/api/admin/pharmacy/locations/:locationId/technical-responsibility/d
   const linked=await prisma.pharmacyTechnicalResponsibility.findFirst({where:{appointmentDocumentKey:d.key},select:{id:true}});
   if(linked)return res.status(409).json({error:"O documento já está vinculado a uma designação e não pode ser removido por esta operação."});
   const {del}=await import("@vercel/blob");
-  await del(d.key,{access:"private"});
+  await del(d.key);
   await log(req.user.id,"PHARMACY_RT_DOCUMENT_UPLOAD_CANCELLED","PharmacyLocation",req.params.locationId);
   res.json({message:"Documento não vinculado removido do armazenamento privado."});
  }catch(e){logError(e,req);res.status(400).json({error:"Não foi possível remover o documento não vinculado."})}
@@ -2311,8 +2311,7 @@ app.get("/api/admin/pharmacy/technical-responsibilities/:id/document",auth(),rol
 });
 
 /* Designação formal de responsável técnico farmacêutico.
- * A chave do documento deve apontar para um arquivo previamente armazenado
- * em serviço privado; este endpoint não recebe nem armazena o arquivo em si.
+ * O documento PDF deve ter sido enviado ao armazenamento privado por rota autenticada.
  */
 app.get("/api/admin/pharmacy/locations/:locationId/technical-responsibility",auth(),roles("ADMIN"),async(req,res)=>{
  try{
@@ -2413,7 +2412,7 @@ app.post("/api/admin/pharmacy/technical-responsibilities/:id/replace",auth(),rol
  }catch(e){logError(e,req);res.status(e.status||400).json({error:e.code==="P2002"?"Conflito de designação ativa. Atualize os dados e tente novamente.":validationMessage(e)||"Não foi possível substituir o responsável técnico."})}
 });
 
-app.use((e,q,s,n)=>{logError(e,q);if(s.headersSent)return n(e);s.status(500).json({error:"Não foi possível concluir a solicitação. Tente novamente mais tarde.",requestId:requestId(q)})});
+app.use((e,q,s,n)=>{logError(e,q);if(s.headersSent)return n(e);if(e.status===413||e.type==="entity.too.large")return s.status(413).json({error:"O arquivo excede o limite permitido de 4 MB.",requestId:requestId(q)});s.status(500).json({error:"Não foi possível concluir a solicitação. Tente novamente mais tarde.",requestId:requestId(q)})});
 if (require.main === module) {
   app.listen(PORT, () => {
     console.log("Plataforma de Saúde na porta " + PORT);
