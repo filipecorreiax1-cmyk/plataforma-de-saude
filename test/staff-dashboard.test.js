@@ -65,3 +65,10 @@ test("admin visual styles remain scoped to internal staff area", () => {
   assert.match(css, /\.staff-portal \.admin-shortcut-card/);
   assert.doesNotMatch(publicHtml, /admin-overview-metrics/);
 });
+
+test("admin navigation uses line icons and a single profile logout", () => {
+  assert.match(html, /id="admin-menu-toggle"[^>]*>[\\s\\S]*?<svg/);
+  assert.doesNotMatch(html, /id="admin-menu-toggle"[^>]*>[\\s\\S]*?☰/);
+  assert.match(js, /topActions\.hidden=true/);
+  assert.match(js, /<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">/);
+});
