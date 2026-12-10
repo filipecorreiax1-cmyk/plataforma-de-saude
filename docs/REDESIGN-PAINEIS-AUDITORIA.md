@@ -340,3 +340,15 @@ Nenhuma alteração foi feita no portal público, banco de dados, contas, permis
 - O perfil COORDINATOR existe no domínio e recebe apenas uma área genérica com título “Coordenação da unidade” e descrição de acesso limitado.
 - A navegação atual aponta para essa área genérica, mas a inspeção do backend não localizou rotas específicas autorizadas para COORDINATOR nem operações dedicadas para esse perfil.
 - Não serão inventados indicadores, aprovações, relatórios ou poderes administrativos. Para implementar um painel funcional de coordenação, é necessário definir quais tarefas o coordenador municipal/unidade deve executar e quais dados pode consultar; depois disso, a autorização deverá ser projetada no backend antes da interface.
+
+
+### Atualização — organização visual da farmácia em QA
+
+- Aplicada camada visual escopada à área dinâmica `professional-pharmacy-ops`, sem substituir a montagem ou os handlers existentes.
+- O seletor do estabelecimento, indicadores de saldo, lotes, histórico e formulários existentes receberam hierarquia visual e espaçamento responsivo.
+- Em telas menores, os indicadores e controles passam a uma coluna.
+- O teste estático adicional verifica a preservação do contêiner, da função `mountPharmacyOperations` e da avaliação de permissões no frontend.
+- GitHub Actions execução `48586617145`, commit `e99e888297ff976be349c39fc2a598e7058c5644`: sucesso. Instalação, validação/generação Prisma, sintaxe backend/frontend e testes automatizados concluídos sem falha.
+- O preview associado especificamente ao commit da camada visual da farmácia ainda não foi confirmado como READY; não considerar essa etapa visual validada no navegador.
+- Permanecem pendentes testes autenticados por perfil/permissão e verificação visual da farmácia após um preview com os arquivos mais recentes.
+- Nenhuma regra, permissão, rota, banco, conta, estoque, lote ou operação de farmácia foi alterada.
