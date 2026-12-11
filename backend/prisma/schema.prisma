@@ -24,6 +24,11 @@ enum MedicationClassification {
   OTHER
 }
 
+enum MedicationCatalogOrigin {
+  MUNICIPAL
+  RENAME
+}
+
 enum ControlledMedicationCategory {
   ANTIMICROBIAL
   CONTROLLED_A
@@ -726,6 +731,11 @@ model Medication {
   presentation          String
   unitOfMeasure         String
   classification        MedicationClassification  @default(BASIC)
+  catalogOrigin         MedicationCatalogOrigin    @default(MUNICIPAL)
+  sourceKey             String?                    @unique @db.VarChar(240)
+  sourceEdition         String?                    @db.VarChar(80)
+  fundingComponent      String?                    @db.VarChar(120)
+  sourceReference       String?                    @db.VarChar(500)
   requiresPrescription  Boolean                   @default(true)
   controlledCategory    ControlledMedicationCategory?
   storageInstructions   String?                   @db.VarChar(1000)
@@ -743,6 +753,7 @@ model Medication {
   @@index([name, active])
   @@index([activeIngredient, concentration])
   @@index([classification, active])
+  @@index([catalogOrigin, active])
 }
 
 /// Metadados de imagem; o arquivo permanece em storage privado, nunca em base64 no banco.
