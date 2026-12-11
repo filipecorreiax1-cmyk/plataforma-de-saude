@@ -2384,3 +2384,127 @@ body.staff-portal.is-admin-layout .admin-user-logout:hover{
 body.staff-portal.is-admin-layout .admin-menu-toggle{
   color:#075d66;
 }
+
+
+/* Contraste consistente e saída visível em todos os painéis internos. */
+body.staff-portal .top-actions #logout,
+body.staff-portal #logout{
+ display:inline-flex!important;align-items:center;justify-content:center;visibility:visible!important;opacity:1!important;
+ min-width:76px;min-height:40px;padding:9px 16px;color:#fff!important;background:#087f8c!important;
+ border:1px solid #087f8c!important;border-radius:10px;font-weight:800;line-height:1.2;box-shadow:0 2px 7px rgba(8,127,140,.16)
+}
+body.staff-portal .top-actions #logout:hover,body.staff-portal #logout:hover{color:#fff!important;background:#066b75!important;border-color:#066b75!important}
+body.staff-portal .admin-sidebar{background:#fff!important;color:#183b4e!important;border:1px solid #d5e1e5!important;box-shadow:3px 0 14px rgba(24,59,78,.055)}
+body.staff-portal .admin-sidebar-heading{border-bottom:1px solid #dce6e9!important}
+body.staff-portal .admin-sidebar-heading b{color:#183b4e!important;font-weight:800}
+body.staff-portal .admin-sidebar-heading small{color:#526b75!important;font-weight:650}
+body.staff-portal .admin-sidebar-nav .admin-nav-group{color:#526873!important;font-weight:800;letter-spacing:.08em}
+body.staff-portal .admin-sidebar-nav a,body.staff-portal .admin-sidebar-nav a span{color:#304b56!important;font-weight:650}
+body.staff-portal .admin-sidebar-nav a span:first-child{color:#087f8c!important}
+body.staff-portal .admin-sidebar-nav a:hover{background:#edf6f5!important;color:#075d66!important}
+body.staff-portal .admin-sidebar-nav a.active{background:#e1f1ef!important;color:#075d66!important;box-shadow:inset 3px 0 #087f8c!important;font-weight:800}
+body.staff-portal .admin-sidebar-nav a:hover span,body.staff-portal .admin-sidebar-nav a.active span{color:#075d66!important}
+body.staff-portal .admin-sidebar-footer{color:#526873!important;border-top:1px solid #dce6e9!important}
+body.staff-portal .admin-user-card{display:flex;align-items:center;gap:9px;width:100%;min-width:0;padding:10px;background:#f5f9fa!important;border:1px solid #d5e1e5!important;border-radius:12px}
+body.staff-portal .admin-user-card,body.staff-portal .admin-user-card *{color:#304b56}
+body.staff-portal .admin-user-copy{display:grid;gap:3px;min-width:0;flex:1}
+body.staff-portal .admin-user-copy strong{color:#183b4e!important;font-size:12px;overflow-wrap:anywhere}
+body.staff-portal .admin-user-copy>span{color:#526b75!important;font-size:11px}
+body.staff-portal .admin-user-avatar{flex:none;background:#dcefed!important;color:#075d66!important;font-weight:800}
+body.staff-portal .admin-user-logout{display:inline-flex!important;align-items:center;justify-content:center;flex:none;min-width:54px;min-height:36px;padding:7px 10px;color:#fff!important;background:#087f8c!important;border:1px solid #087f8c!important;border-radius:9px;font-size:12px;font-weight:800;opacity:1!important;visibility:visible!important}
+body.staff-portal .admin-user-logout:hover{background:#066b75!important;border-color:#066b75!important}
+body.staff-portal .staff-work-sidebar{background:#fff!important;color:#183b4e!important;border:1px solid #d5e1e5!important;box-shadow:3px 0 14px rgba(24,59,78,.055)}
+body.staff-portal .work-sidebar-brand{border-bottom:1px solid #dce6e9!important}
+body.staff-portal .work-sidebar-brand strong{color:#183b4e!important;font-weight:800}
+body.staff-portal .work-sidebar-brand small{color:#526b75!important;font-weight:650}
+body.staff-portal .work-sidebar-user{color:#304b56!important;font-weight:700}
+body.staff-portal .work-sidebar-user small{color:#526b75!important}
+body.staff-portal #staff-work-nav a{color:#304b56!important;font-weight:700}
+body.staff-portal #staff-work-nav a svg{color:#087f8c!important}
+body.staff-portal #staff-work-nav a:hover,body.staff-portal #staff-work-nav a[aria-current="page"]{background:#e1f1ef!important;color:#075d66!important}
+body.staff-portal #staff-work-nav a:hover svg,body.staff-portal #staff-work-nav a[aria-current="page"] svg{color:#075d66!important}
+body.staff-portal .work-sidebar-footer{color:#526873!important;border-top:1px solid #dce6e9!important}
+body.staff-portal .work-sidebar-toggle{color:#075d66!important;background:#fff!important;border:1px solid #b8d1d5!important}
+body.staff-portal .work-sidebar-toggle:hover{background:#edf6f5!important}
+@media(max-width:650px){
+ body.staff-portal .top-actions #logout,body.staff-portal #logout{min-width:64px;min-height:38px;padding:8px 11px}
+ body.staff-portal .admin-user-card{gap:7px;padding:8px}
+ body.staff-portal .admin-user-logout{min-width:50px;padding:7px 8px}
+}
+
+
+/* Correção definitiva: texto Sair visível e cartão sem regras conflitantes. */
+/* Administrador: manter uma única ação Sair no cartão fixo da lateral. */
+body.is-admin-layout #admin-sidebar .admin-sidebar-footer{
+ display:block!important;
+ visibility:visible!important;
+ opacity:1!important;
+ flex:0 0 auto!important;
+ margin-top:auto!important;
+}
+body.is-admin-layout #admin-sidebar .admin-user-card{
+ display:grid!important;
+ grid-template-columns:42px minmax(0,1fr) auto!important;
+ align-items:center!important;
+ gap:9px!important;
+ width:100%!important;
+ min-width:0!important;
+ padding:10px!important;
+ visibility:visible!important;
+ opacity:1!important;
+}
+body.is-admin-layout #admin-sidebar .admin-user-logout{
+ display:inline-flex!important;
+ visibility:visible!important;
+ opacity:1!important;
+ position:static!important;
+ width:auto!important;
+ min-width:58px!important;
+ max-width:none!important;
+ height:36px!important;
+ min-height:36px!important;
+ padding:0 11px!important;
+ overflow:visible!important;
+ color:#ffffff!important;
+ background:#087f8c!important;
+ border:1px solid #087f8c!important;
+ border-radius:9px!important;
+ font-size:12px!important;
+ font-weight:800!important;
+ line-height:1!important;
+ text-indent:0!important;
+ white-space:nowrap!important;
+}
+body.is-admin-layout #admin-sidebar .admin-user-logout::before,
+body.is-admin-layout #admin-sidebar .admin-user-logout::after{
+ content:none!important;
+ display:none!important;
+}
+/* Demais perfis: ação Sair visível no cabeçalho, com contraste suficiente. */
+body.staff-portal:not(.is-admin-layout) .topbar #logout,
+body:not(.is-admin-layout) .topbar #logout{
+ display:inline-flex!important;
+ align-items:center!important;
+ justify-content:center!important;
+ visibility:visible!important;
+ opacity:1!important;
+ min-width:72px!important;
+ min-height:40px!important;
+ padding:8px 15px!important;
+ color:#ffffff!important;
+ background:#087f8c!important;
+ border:1px solid #087f8c!important;
+ border-radius:10px!important;
+ font-size:13px!important;
+ font-weight:800!important;
+ line-height:1.2!important;
+}
+body.staff-portal:not(.is-admin-layout) .topbar #logout:hover,
+body:not(.is-admin-layout) .topbar #logout:hover{
+ color:#ffffff!important;background:#066b75!important;border-color:#066b75!important;
+}
+@media(max-width:900px){
+ body.is-admin-layout #admin-sidebar .admin-sidebar-footer{display:block!important}
+ body.is-admin-layout #admin-sidebar .admin-user-card{display:grid!important}
+ body.is-admin-layout #admin-sidebar .admin-user-logout{display:inline-flex!important;font-size:12px!important}
+}
