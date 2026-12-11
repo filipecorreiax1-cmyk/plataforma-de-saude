@@ -2307,3 +2307,80 @@ body.staff-portal{background:#f3f7f7;color:#183b4e}
  .staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-toggle{width:auto;font-size:11px;padding:8px 11px}
  .staff-sidebar-collapsed .staff-work-sidebar .work-sidebar-toggle::before{content:none}
 }
+
+
+/* Correção de contraste do menu administrativo — Saúde Perto. */
+body.staff-portal.is-admin-layout .admin-sidebar{
+  background:#ffffff;
+  color:#183b4e;
+  border-right:1px solid #d5e1e5;
+  box-shadow:3px 0 14px rgba(24,59,78,.055);
+}
+body.staff-portal.is-admin-layout .admin-sidebar-heading{
+  border-bottom:1px solid #dce6e9;
+}
+body.staff-portal.is-admin-layout .admin-sidebar-heading b{
+  color:#183b4e;
+  font-weight:800;
+}
+body.staff-portal.is-admin-layout .admin-sidebar-heading small{
+  color:#526b75;
+  font-weight:600;
+}
+body.staff-portal.is-admin-layout .admin-sidebar-nav .admin-nav-group{
+  color:#526873;
+  font-weight:800;
+  letter-spacing:.09em;
+}
+body.staff-portal.is-admin-layout .admin-sidebar-nav a,
+body.staff-portal.is-admin-layout .admin-sidebar-nav a span{
+  color:#304b56;
+}
+body.staff-portal.is-admin-layout .admin-sidebar-nav a span:first-child{
+  color:#087f8c;
+}
+body.staff-portal.is-admin-layout .admin-sidebar-nav a:hover{
+  background:#edf6f5;
+  color:#075d66;
+}
+body.staff-portal.is-admin-layout .admin-sidebar-nav a:hover span{
+  color:#075d66;
+}
+body.staff-portal.is-admin-layout .admin-sidebar-nav a.active{
+  background:#e1f1ef;
+  color:#075d66;
+  box-shadow:inset 3px 0 #087f8c;
+  font-weight:800;
+}
+body.staff-portal.is-admin-layout .admin-sidebar-nav a.active span{
+  color:#075d66;
+}
+body.staff-portal.is-admin-layout .admin-sidebar-footer{
+  color:#526873;
+  border-top:1px solid #dce6e9;
+}
+body.staff-portal.is-admin-layout .admin-user-card{
+  background:#f5f9fa;
+  border:1px solid #d5e1e5;
+}
+body.staff-portal.is-admin-layout .admin-user-card,
+body.staff-portal.is-admin-layout .admin-user-card *{
+  color:#304b56;
+}
+body.staff-portal.is-admin-layout .admin-user-avatar{
+  background:#dcefed;
+  color:#075d66;
+  font-weight:800;
+}
+body.staff-portal.is-admin-layout .admin-user-logout{
+  color:#075d66;
+  border-color:#b8d1d5;
+  background:#ffffff;
+}
+body.staff-portal.is-admin-layout .admin-user-logout:hover{
+  background:#edf6f5;
+  border-color:#087f8c;
+}
+body.staff-portal.is-admin-layout .admin-menu-toggle{
+  color:#075d66;
+}
