@@ -673,23 +673,38 @@ $("#unit-list").querySelectorAll("[data-unit-toggle]").forEach(b=>b.onclick=asyn
 
 const medicationClassLabels={BASIC:"Básico",SPECIALIZED:"Especializado",CONTROLLED:"Controlado",OTHER:"Outro"};
 const medicationOriginLabels={MUNICIPAL:"Cadastro municipal",RENAME:"Referência RENAME"};
+let medicationCatalogItems=[];
+function renderMedicationCatalog(){
+ const list=$("#medication-catalog-list");if(!list)return;
+ const query=($("#medication-catalog-search")?.value||"").trim().toLocaleLowerCase("pt-BR");
+ const origin=$("#medication-catalog-origin-filter")?.value||"ALL";
+ const filtered=medicationCatalogItems.filter(m=>{
+  const originMatches=origin==="ALL"||m.catalogOrigin===origin;
+  const searchable=[m.name,m.activeIngredient,m.concentration,m.pharmaceuticalForm,m.presentation,m.sourceEdition,m.fundingComponent,m.sourceKey].filter(Boolean).join(" ").toLocaleLowerCase("pt-BR");
+  return originMatches&&(!query||searchable.includes(query));
+ });
+ const renameCount=medicationCatalogItems.filter(m=>m.catalogOrigin==="RENAME").length;
+ const count=$("#medication-catalog-count");
+ if(count)count.textContent=filtered.length+" resultado(s) exibido(s) · "+renameCount+" registro(s) de referência RENAME no catálogo. A origem RENAME não representa estoque ou disponibilidade.";
+ list.innerHTML=filtered.length?filtered.map(m=>{
+  const image=m.images?.[0],imageMarkup=image?'<img class="medication-card-image" src="/api/admin/pharmacy/medications/'+encodeURIComponent(m.id)+'/image" alt="'+esc(image.altText||("Imagem de "+m.name))+'" loading="lazy">':'<div class="medication-card-image medication-card-image-empty" role="img" aria-label="Imagem ainda não cadastrada"><span aria-hidden="true">＋</span><small>Imagem não cadastrada</small></div>';
+  return '<article class="appointment-row staff-person-card medication-card"><div class="medication-card-visual">'+imageMarkup+'</div><div class="staff-person-info"><b>'+esc(m.name)+'</b><p>'+esc(m.activeIngredient)+' · '+esc(m.concentration)+' · '+esc(m.pharmaceuticalForm)+'</p><p>'+esc(m.presentation)+' · Unidade: '+esc(m.unitOfMeasure)+'</p><p><span class="staff-role-tag">'+esc(medicationClassLabels[m.classification]||m.classification)+'</span> <span class="staff-status-tag '+(m.active?"is-active":"is-inactive")+'">'+(m.active?"Ativo":"Inativo")+'</span> <span class="staff-role-tag">'+esc(medicationOriginLabels[m.catalogOrigin]||"Origem não identificada")+'</span></p>'+(m.catalogOrigin==="RENAME"?'<p class="muted">'+esc(m.sourceEdition||"Edição não informada")+(m.fundingComponent?" · "+esc(m.fundingComponent):"")+(m.sourceReference?" · Fonte: "+esc(m.sourceReference):"")+(m.sourceKey?" · Chave: "+esc(m.sourceKey):"")+"</p>":"")+'<p class="muted">Código: '+esc(m.code||"Não informado")+' · Regras por farmácia: '+(m._count?.pharmacyRules||0)+'</p></div><div class="medication-card-actions"><label class="button button-outline medication-image-picker" for="medication-image-'+esc(m.id)+'">'+(image?"Trocar imagem":"Adicionar imagem")+'</label><input id="medication-image-'+esc(m.id)+'" class="medication-image-input" type="file" accept="image/png,image/jpeg,image/webp" data-medication-image="'+esc(m.id)+'" aria-label="Selecionar imagem para '+esc(m.name)+'">'+(m.active?'<button class="button button-outline" type="button" data-medication-disable="'+esc(m.id)+'">Inativar</button>':'')+'</div></article>';
+ }).join(""):'<p class="muted">'+(origin==="RENAME"?"Nenhum medicamento de referência RENAME foi cadastrado até o momento. A lista nacional ainda não foi importada para o Saúde Perto.":"Nenhum medicamento encontrado com esses filtros.")+'</p>';
+ list.querySelectorAll("[data-medication-disable]").forEach(button=>button.onclick=async()=>{const item=medicationCatalogItems.find(x=>x.id===button.dataset.medicationDisable);if(!item||!confirm("Inativar "+item.name+"? O cadastro e as referências serão preservados."))return;try{const result=await api("/api/admin/pharmacy/medications/"+item.id,{method:"PATCH",body:JSON.stringify({active:false})});toast(result.message);await loadMedicationCatalog()}catch(e){toast(e.message,"error")}});
+ list.querySelectorAll("[data-medication-image]").forEach(input=>input.addEventListener("change",async()=>{
+  const file=input.files?.[0];if(!file)return;
+  if(!["image/png","image/jpeg","image/webp"].includes(file.type)||file.size>5*1024*1024){toast("Escolha uma imagem PNG, JPG ou WebP de até 5 MB.","error");input.value="";return}
+  try{const result=await api("/api/admin/pharmacy/medications/"+encodeURIComponent(input.dataset.medicationImage)+"/image",{method:"POST",headers:{"Content-Type":file.type},body:file});toast(result.message,"success");await loadMedicationCatalog()}catch(error){toast(error.message,"error")}finally{input.value=""}
+ }));
+}
 async function loadMedicationCatalog(){
  const list=$("#medication-catalog-list");if(!list)return;
  list.innerHTML='<p class="muted">Carregando catálogo...</p>';
- try{
-  const d=await api("/api/admin/pharmacy/medications"),items=d.medications||[];
-  list.innerHTML=items.length?items.map(m=>{
-   const image=m.images?.[0],imageMarkup=image?'<img class="medication-card-image" src="/api/admin/pharmacy/medications/'+encodeURIComponent(m.id)+'/image" alt="'+esc(image.altText||("Imagem de "+m.name))+'" loading="lazy">':'<div class="medication-card-image medication-card-image-empty" role="img" aria-label="Imagem ainda não cadastrada"><span aria-hidden="true">＋</span><small>Imagem não cadastrada</small></div>';
-    return '<article class="appointment-row staff-person-card medication-card"><div class="medication-card-visual">'+imageMarkup+'</div><div class="staff-person-info"><b>'+esc(m.name)+'</b><p>'+esc(m.activeIngredient)+' · '+esc(m.concentration)+' · '+esc(m.pharmaceuticalForm)+'</p><p>'+esc(m.presentation)+' · Unidade: '+esc(m.unitOfMeasure)+'</p><p><span class="staff-role-tag">'+esc(medicationClassLabels[m.classification]||m.classification)+'</span> <span class="staff-status-tag '+(m.active?"is-active":"is-inactive")+'">'+(m.active?"Ativo":"Inativo")+'</span> <span class="staff-role-tag">'+esc(medicationOriginLabels[m.catalogOrigin]||"Origem não identificada")+'</span></p>'+(m.catalogOrigin==="RENAME"?'<p class="muted">'+esc(m.sourceEdition||"Edição não informada")+(m.fundingComponent?" · "+esc(m.fundingComponent):"")+(m.sourceReference?" · Fonte: "+esc(m.sourceReference):"")+(m.sourceKey?" · Chave: "+esc(m.sourceKey):"")+"</p>":"")+'<p class="muted">Código: '+esc(m.code||"Não informado")+' · Regras por farmácia: '+(m._count?.pharmacyRules||0)+'</p></div><div class="medication-card-actions"><label class="button button-outline medication-image-picker" for="medication-image-'+esc(m.id)+'">'+(image?"Trocar imagem":"Adicionar imagem")+'</label><input id="medication-image-'+esc(m.id)+'" class="medication-image-input" type="file" accept="image/png,image/jpeg,image/webp" data-medication-image="'+esc(m.id)+'" aria-label="Selecionar imagem para '+esc(m.name)+'">'+(m.active?'<button class="button button-outline" type="button" data-medication-disable="'+esc(m.id)+'">Inativar</button>':'')+'</div></article>';
-  }).join(""):'<p class="muted">Nenhum medicamento cadastrado.</p>';
-  list.querySelectorAll("[data-medication-disable]").forEach(button=>button.onclick=async()=>{const item=items.find(x=>x.id===button.dataset.medicationDisable);if(!item||!confirm("Inativar "+item.name+"? O cadastro e as referências serão preservados."))return;try{const result=await api("/api/admin/pharmacy/medications/"+item.id,{method:"PATCH",body:JSON.stringify({active:false})});toast(result.message);await loadMedicationCatalog()}catch(e){toast(e.message,"error")}});
-  list.querySelectorAll("[data-medication-image]").forEach(input=>input.addEventListener("change",async()=>{
-   const file=input.files?.[0];if(!file)return;
-   if(!["image/png","image/jpeg","image/webp"].includes(file.type)||file.size>5*1024*1024){toast("Escolha uma imagem PNG, JPG ou WebP de até 5 MB.","error");input.value="";return}
-   try{const result=await api("/api/admin/pharmacy/medications/"+encodeURIComponent(input.dataset.medicationImage)+"/image",{method:"POST",headers:{"Content-Type":file.type},body:file});toast(result.message,"success");await loadMedicationCatalog()}catch(error){toast(error.message,"error")}finally{input.value=""}
-  }));
- }catch(e){list.innerHTML='<p class="form-error">'+esc(e.message)+'</p>'}
+ try{const d=await api("/api/admin/pharmacy/medications");medicationCatalogItems=d.medications||[];renderMedicationCatalog()}
+ catch(e){list.innerHTML='<p class="form-error">'+esc(e.message)+'</p>'}
 }
+$("#medication-catalog-search")?.addEventListener("input",renderMedicationCatalog);
+$("#medication-catalog-origin-filter")?.addEventListener("change",renderMedicationCatalog);
 $("#med-classification")?.addEventListener("change",()=>{$("#med-controlled-wrap").hidden=$("#med-classification").value!=="CONTROLLED"});
 function syncMedicationOriginFields(){const rename=$("#med-origin")?.value==="RENAME";["#med-source-edition-wrap","#med-funding-wrap","#med-source-key-wrap","#med-source-reference-wrap"].forEach(selector=>{if($(selector))$(selector).hidden=!rename});if($("#med-source-edition"))$("#med-source-edition").required=rename;if($("#med-source-reference"))$("#med-source-reference").required=rename}
 $("#med-origin")?.addEventListener("change",syncMedicationOriginFields);syncMedicationOriginFields();
