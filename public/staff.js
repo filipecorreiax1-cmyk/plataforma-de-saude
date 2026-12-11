@@ -672,6 +672,7 @@ $("#unit-list").querySelectorAll("[data-unit-toggle]").forEach(b=>b.onclick=asyn
 
 
 const medicationClassLabels={BASIC:"Básico",SPECIALIZED:"Especializado",CONTROLLED:"Controlado",OTHER:"Outro"};
+const medicationOriginLabels={MUNICIPAL:"Catálogo municipal",RENAME:"Referência RENAME"};
 let medicationCatalogItems=[];
 function renderMedicationCatalog(){
  const list=$("#medication-catalog-list");if(!list)return;
