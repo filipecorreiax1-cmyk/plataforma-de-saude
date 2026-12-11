@@ -686,12 +686,17 @@ app.post("/api/admin/pharmacy/medications",auth(),roles("ADMIN"),async(req,res)=
    classification:z.enum(["BASIC","SPECIALIZED","CONTROLLED","OTHER"]).default("BASIC"),
    requiresPrescription:z.boolean().default(true),
    controlledCategory:z.enum(["ANTIMICROBIAL","CONTROLLED_A","CONTROLLED_B","CONTROLLED_C","OTHER"]).nullable().optional(),
-   storageInstructions:z.string().trim().max(1000).optional().nullable()
-  }).parse(req.body);
+   storageInstructions:z.string().trim().max(1000).optional().nullable(),
+   catalogOrigin:z.enum(["MUNICIPAL","RENAME"]).default("MUNICIPAL"),
+   sourceKey:z.string().trim().min(1).max(240).optional().nullable(),
+   sourceEdition:z.string().trim().min(1).max(80).optional().nullable(),
+   fundingComponent:z.string().trim().min(1).max(120).optional().nullable(),
+   sourceReference:z.string().trim().min(1).max(500).optional().nullable()
+  }).refine(d=>d.catalogOrigin!=="RENAME"||(Boolean(d.sourceEdition)&&Boolean(d.sourceReference)),{message:"Para referência RENAME, informe a edição e a fonte oficial.",path:["sourceReference"]}).parse(req.body);
   if(d.classification==="CONTROLLED"&&!d.controlledCategory)return res.status(400).json({error:"Informe a categoria regulatória do medicamento controlado."});
   if(d.classification!=="CONTROLLED"&&d.controlledCategory)return res.status(400).json({error:"Categoria controlada só pode ser informada para classificação CONTROLLED."});
   if(d.classification==="CONTROLLED"&&!d.requiresPrescription)return res.status(400).json({error:"Medicamento controlado deve exigir receita."});
-  const medication=await prisma.medication.create({data:{...d,code:d.code?.toUpperCase()||null,createdById:req.user.id}});
+  const medication=await prisma.medication.create({data:{...d,code:d.code?.toUpperCase()||null,sourceKey:d.sourceKey||null,sourceEdition:d.sourceEdition||null,fundingComponent:d.fundingComponent||null,sourceReference:d.sourceReference||null,createdById:req.user.id}});
   await log(req.user.id,"PHARMACY_MEDICATION_CREATED","Medication",medication.id);
   res.status(201).json({medication,message:"Medicamento cadastrado no catálogo. Ainda não há estoque nem disponibilidade de retirada associados."});
  }catch(e){logError(e,req);res.status(e.code==="P2002"?409:400).json({error:e.code==="P2002"?"Já existe medicamento com esse código.":validationMessage(e)||"Não foi possível cadastrar o medicamento."})}
@@ -706,7 +711,13 @@ app.patch("/api/admin/pharmacy/medications/:medicationId",auth(),roles("ADMIN"),
    classification:z.enum(["BASIC","SPECIALIZED","CONTROLLED","OTHER"]).optional(),
    requiresPrescription:z.boolean().optional(),
    controlledCategory:z.enum(["ANTIMICROBIAL","CONTROLLED_A","CONTROLLED_B","CONTROLLED_C","OTHER"]).nullable().optional(),
-   storageInstructions:z.string().trim().max(1000).nullable().optional(),active:z.boolean().optional()
+   storageInstructions:z.string().trim().max(1000).nullable().optional(),
+   catalogOrigin:z.enum(["MUNICIPAL","RENAME"]).optional(),
+   sourceKey:z.string().trim().min(1).max(240).nullable().optional(),
+   sourceEdition:z.string().trim().min(1).max(80).nullable().optional(),
+   fundingComponent:z.string().trim().min(1).max(120).nullable().optional(),
+   sourceReference:z.string().trim().min(1).max(500).nullable().optional(),
+   active:z.boolean().optional()
   }).refine(v=>Object.keys(v).length>0).parse(req.body);
   const current=await prisma.medication.findUnique({where:{id:req.params.medicationId},select:{id:true,classification:true,controlledCategory:true,requiresPrescription:true}});
   if(!current)return res.status(404).json({error:"Medicamento não encontrado."});
