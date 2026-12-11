@@ -625,9 +625,54 @@ app.post("/api/admin/staff",auth(),roles("ADMIN"),async(req,res)=>{
 });
 
 // Catálogo municipal: inativação preserva referências e histórico.
+
+/* Imagens do catálogo: arquivos privados, validados por assinatura real e sem base64 no banco. */
+const medicationImageType=buffer=>{
+ if(!Buffer.isBuffer(buffer))return null;
+ if(buffer.length>=8&&buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return "image/png";
+ if(buffer.length>=3&&buffer[0]===0xff&&buffer[1]===0xd8&&buffer[2]===0xff)return "image/jpeg";
+ if(buffer.length>=12&&buffer.toString("ascii",0,4)==="RIFF"&&buffer.toString("ascii",8,12)==="WEBP")return "image/webp";
+ return null;
+};
+app.post("/api/admin/pharmacy/medications/:medicationId/image",auth(),roles("ADMIN"),express.raw({type:["image/png","image/jpeg","image/webp"],limit:"5mb"}),async(req,res)=>{
+ let storageKey;
+ try{
+  const bytes=req.body, mimeType=medicationImageType(bytes);
+  if(!mimeType||bytes.length<32||bytes.length>5*1024*1024)return res.status(400).json({error:"Envie uma imagem PNG, JPG ou WebP válida de até 5 MB."});
+  const medication=await prisma.medication.findUnique({where:{id:req.params.medicationId},select:{id:true,name:true}});
+  if(!medication)return res.status(404).json({error:"Medicamento não encontrado."});
+  storageKey="pharmacy/medications/"+medication.id+"/"+crypto.randomUUID()+"."+({ "image/png":"png","image/jpeg":"jpg","image/webp":"webp"}[mimeType]);
+  const {put,del}=await import("@vercel/blob");
+  await put(storageKey,bytes,{access:"private",contentType:mimeType,addRandomSuffix:false});
+  try{
+   await prisma.$transaction(async tx=>{
+    await tx.$queryRaw\`SELECT "id" FROM "Medication" WHERE "id"=\${medication.id} FOR UPDATE\`;
+    await tx.medicationImage.updateMany({where:{medicationId:medication.id,status:"ACTIVE"},data:{status:"REPLACED",replacedAt:new Date()}});
+    await tx.medicationImage.create({data:{medicationId:medication.id,storageKey,mimeType,byteSize:bytes.length,altText:"Imagem ilustrativa de "+medication.name,uploadedById:req.user.id}});
+   });
+  }catch(error){await del(storageKey).catch(()=>{});throw error}
+  await log(req.user.id,"PHARMACY_MEDICATION_IMAGE_UPLOADED","Medication",medication.id);
+  res.status(201).json({message:"Imagem do medicamento salva no armazenamento privado."});
+ }catch(e){logError(e,req);res.status(e.status||500).json({error:e.status===413?"A imagem excede o limite de 5 MB.":"Não foi possível salvar a imagem do medicamento."})}
+});
+app.get("/api/admin/pharmacy/medications/:medicationId/image",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const image=await prisma.medicationImage.findFirst({where:{medicationId:req.params.medicationId,status:"ACTIVE"},orderBy:{createdAt:"desc"},select:{storageKey:true,mimeType:true,byteSize:true}});
+  if(!image)return res.status(404).end();
+  const {get}=await import("@vercel/blob"),file=await get(image.storageKey,{access:"private"});
+  if(!file?.stream||file.blob?.contentType!==image.mimeType)return res.status(404).end();
+  res.setHeader("Content-Type",image.mimeType);
+  res.setHeader("Content-Disposition",'inline; filename="imagem-medicamento"');
+  res.setHeader("Cache-Control","private, no-store, max-age=0");
+  res.setHeader("X-Content-Type-Options","nosniff");
+  if(image.byteSize)res.setHeader("Content-Length",String(image.byteSize));
+  Readable.fromWeb(file.stream).on("error",error=>{logError(error,req);if(!res.headersSent)res.status(502).end();else res.destroy(error)}).pipe(res);
+ }catch(e){logError(e,req);if(!res.headersSent)res.status(500).end()}
+});
+
 app.get("/api/admin/pharmacy/medications",auth(),roles("ADMIN"),async(req,res)=>{
  try{
-  const medications=await prisma.medication.findMany({orderBy:[{active:"desc"},{name:"asc"}],include:{_count:{select:{pharmacyRules:true}}}});
+  const medications=await prisma.medication.findMany({orderBy:[{active:"desc"},{name:"asc"}],include:{_count:{select:{pharmacyRules:true}},images:{where:{status:"ACTIVE"},select:{id:true,altText:true,mimeType:true},take:1}}});
   res.json({medications});
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar o catálogo de medicamentos."})}
 });
