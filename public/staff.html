@@ -104,6 +104,13 @@
 <button class="button button-primary" type="submit">Cadastrar medicamento</button>
 <p id="medication-catalog-message" class="muted" role="status"></p>
 </form>
+<section class="medication-catalog-search" aria-label="Consulta do catálogo de medicamentos">
+<div class="form-grid">
+<label>Pesquisar medicamento, princípio ativo ou concentração<input id="medication-catalog-search" type="search" placeholder="Ex.: dipirona, amoxicilina, 500 mg"></label>
+<label>Mostrar origem<select id="medication-catalog-origin-filter"><option value="ALL">Todos os medicamentos</option><option value="RENAME">Referência RENAME</option><option value="MUNICIPAL">Catálogo municipal</option></select></label>
+</div>
+<p id="medication-catalog-count" class="muted" role="status">Use a pesquisa para localizar medicamentos cadastrados.</p>
+</section>
 <div id="medication-catalog-list" class="staff-list" aria-live="polite"><p class="muted">Carregue o catálogo para consultar os medicamentos.</p></div>
 </section>
 <section class="staff-form" id="pharmacy-permission-management">
