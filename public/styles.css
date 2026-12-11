@@ -2431,3 +2431,80 @@ body.staff-portal .work-sidebar-toggle:hover{background:#edf6f5!important}
  body.staff-portal .admin-user-card{gap:7px;padding:8px}
  body.staff-portal .admin-user-logout{min-width:50px;padding:7px 8px}
 }
+
+
+/* Correção definitiva: texto Sair visível e cartão sem regras conflitantes. */
+/* Administrador: manter uma única ação Sair no cartão fixo da lateral. */
+body.is-admin-layout #admin-sidebar .admin-sidebar-footer{
+ display:block!important;
+ visibility:visible!important;
+ opacity:1!important;
+ flex:0 0 auto!important;
+ margin-top:auto!important;
+}
+body.is-admin-layout #admin-sidebar .admin-user-card{
+ display:grid!important;
+ grid-template-columns:42px minmax(0,1fr) auto!important;
+ align-items:center!important;
+ gap:9px!important;
+ width:100%!important;
+ min-width:0!important;
+ padding:10px!important;
+ visibility:visible!important;
+ opacity:1!important;
+}
+body.is-admin-layout #admin-sidebar .admin-user-logout{
+ display:inline-flex!important;
+ visibility:visible!important;
+ opacity:1!important;
+ position:static!important;
+ width:auto!important;
+ min-width:58px!important;
+ max-width:none!important;
+ height:36px!important;
+ min-height:36px!important;
+ padding:0 11px!important;
+ overflow:visible!important;
+ color:#ffffff!important;
+ background:#087f8c!important;
+ border:1px solid #087f8c!important;
+ border-radius:9px!important;
+ font-size:12px!important;
+ font-weight:800!important;
+ line-height:1!important;
+ text-indent:0!important;
+ white-space:nowrap!important;
+}
+body.is-admin-layout #admin-sidebar .admin-user-logout::before,
+body.is-admin-layout #admin-sidebar .admin-user-logout::after{
+ content:none!important;
+ display:none!important;
+}
+/* Demais perfis: ação Sair visível no cabeçalho, com contraste suficiente. */
+body.staff-portal:not(.is-admin-layout) .topbar #logout,
+body:not(.is-admin-layout) .topbar #logout{
+ display:inline-flex!important;
+ align-items:center!important;
+ justify-content:center!important;
+ visibility:visible!important;
+ opacity:1!important;
+ min-width:72px!important;
+ min-height:40px!important;
+ padding:8px 15px!important;
+ color:#ffffff!important;
+ background:#087f8c!important;
+ border:1px solid #087f8c!important;
+ border-radius:10px!important;
+ font-size:13px!important;
+ font-weight:800!important;
+ line-height:1.2!important;
+}
+body.staff-portal:not(.is-admin-layout) .topbar #logout:hover,
+body:not(.is-admin-layout) .topbar #logout:hover{
+ color:#ffffff!important;background:#066b75!important;border-color:#066b75!important;
+}
+@media(max-width:900px){
+ body.is-admin-layout #admin-sidebar .admin-sidebar-footer{display:block!important}
+ body.is-admin-layout #admin-sidebar .admin-user-card{display:grid!important}
+ body.is-admin-layout #admin-sidebar .admin-user-logout{display:inline-flex!important;font-size:12px!important}
+}
