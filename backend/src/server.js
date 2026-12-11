@@ -646,7 +646,7 @@ app.post("/api/admin/pharmacy/medications/:medicationId/image",auth(),roles("ADM
   await put(storageKey,bytes,{access:"private",contentType:mimeType,addRandomSuffix:false});
   try{
    await prisma.$transaction(async tx=>{
-    await tx.$queryRaw\`SELECT "id" FROM "Medication" WHERE "id"=\${medication.id} FOR UPDATE\`;
+    await tx.$queryRaw`SELECT "id" FROM "Medication" WHERE "id"=${medication.id} FOR UPDATE`;
     await tx.medicationImage.updateMany({where:{medicationId:medication.id,status:"ACTIVE"},data:{status:"REPLACED",replacedAt:new Date()}});
     await tx.medicationImage.create({data:{medicationId:medication.id,storageKey,mimeType,byteSize:bytes.length,altText:"Imagem ilustrativa de "+medication.name,uploadedById:req.user.id}});
    });
