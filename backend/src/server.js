@@ -719,8 +719,10 @@ app.patch("/api/admin/pharmacy/medications/:medicationId",auth(),roles("ADMIN"),
    sourceReference:z.string().trim().min(1).max(500).nullable().optional(),
    active:z.boolean().optional()
   }).refine(v=>Object.keys(v).length>0).parse(req.body);
-  const current=await prisma.medication.findUnique({where:{id:req.params.medicationId},select:{id:true,classification:true,controlledCategory:true,requiresPrescription:true}});
+  const current=await prisma.medication.findUnique({where:{id:req.params.medicationId},select:{id:true,classification:true,controlledCategory:true,requiresPrescription:true,catalogOrigin:true,sourceEdition:true,sourceReference:true}});
   if(!current)return res.status(404).json({error:"Medicamento não encontrado."});
+  const origin=d.catalogOrigin??current.catalogOrigin,edition=d.sourceEdition!==undefined?d.sourceEdition:current.sourceEdition,reference=d.sourceReference!==undefined?d.sourceReference:current.sourceReference;
+  if(origin==="RENAME"&&(!edition||!reference))return res.status(400).json({error:"Para referência RENAME, informe a edição e a fonte oficial."});
   const classification=d.classification??current.classification,category=d.controlledCategory!==undefined?d.controlledCategory:current.controlledCategory,requires=d.requiresPrescription??current.requiresPrescription;
   if(classification==="CONTROLLED"&&(!category||!requires))return res.status(400).json({error:"Medicamento controlado exige categoria regulatória e receita obrigatória."});
   if(classification!=="CONTROLLED"&&category)return res.status(400).json({error:"Remova a categoria controlada antes de alterar a classificação."});
