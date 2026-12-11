@@ -670,6 +670,50 @@ app.get("/api/admin/pharmacy/medications/:medicationId/image",auth(),roles("ADMI
  }catch(e){logError(e,req);if(!res.headersSent)res.status(500).end()}
 });
 
+app.get("/api/admin/pharmacy/rename-reference",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const q=String(req.query.q||"").trim().slice(0,120);
+  const where=q?{OR:[{dcb:{contains:q,mode:"insensitive"}},{concentration:{contains:q,mode:"insensitive"}},{pharmaceuticalForm:{contains:q,mode:"insensitive"}},{fundingComponent:{contains:q,mode:"insensitive"}},{fundingGroup:{contains:q,mode:"insensitive"}},{atcCode:{contains:q,mode:"insensitive"}}]}:{};
+  const [items,total]=await Promise.all([
+   prisma.renameMedicationReference.findMany({where,orderBy:[{dcb:"asc"},{concentration:"asc"}],take:500}),
+   prisma.renameMedicationReference.count({where})
+  ]);
+  res.json({items,total,edition:"RENAME 2024 — 2ª edição (2025)"});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar a referência RENAME."})}
+});
+app.post("/api/admin/pharmacy/rename-reference/import",auth(),roles("ADMIN"),async(req,res)=>{
+ try{
+  const payload=z.object({records:z.array(z.object({
+   sourceKey:z.string().trim().min(1).max(240),
+   dcb:z.string().trim().min(2).max(240),
+   concentration:z.string().trim().min(1).max(160),
+   pharmaceuticalForm:z.string().trim().min(2).max(160),
+   fundingComponent:z.string().trim().min(2).max(120),
+   fundingGroup:z.string().trim().max(80).optional().nullable(),
+   annex:z.enum(["I","II","III","V"]),
+   atcCode:z.string().trim().max(40).optional().nullable(),
+   sourceEdition:z.string().trim().min(2).max(80),
+   sourceReference:z.string().trim().min(10).max(500)
+  })).min(1).max(2000)}).parse(req.body);
+  const keys=payload.records.map(x=>x.sourceKey);
+  if(new Set(keys).size!==keys.length)return res.status(400).json({error:"O arquivo contém chaves duplicadas. Corrija antes de importar."});
+  let created=0,updated=0;
+  await prisma.$transaction(async tx=>{
+   for(const item of payload.records){
+    const exists=await tx.renameMedicationReference.findUnique({where:{sourceKey:item.sourceKey},select:{id:true}});
+    await tx.renameMedicationReference.upsert({
+     where:{sourceKey:item.sourceKey},
+     create:{...item,fundingGroup:item.fundingGroup||null,atcCode:item.atcCode||null},
+     update:{dcb:item.dcb,concentration:item.concentration,pharmaceuticalForm:item.pharmaceuticalForm,fundingComponent:item.fundingComponent,fundingGroup:item.fundingGroup||null,annex:item.annex,atcCode:item.atcCode||null,sourceEdition:item.sourceEdition,sourceReference:item.sourceReference}
+    });
+    if(exists)updated++;else created++;
+   }
+  },{timeout:20000});
+  await log(req.user.id,"PHARMACY_RENAME_REFERENCE_IMPORTED","RenameMedicationReference",null,{created,updated,edition:"RENAME 2024 — 2ª edição (2025)"});
+  res.status(200).json({message:"Referência RENAME importada sem alterar estoque ou catálogo municipal.",created,updated});
+ }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível importar a referência RENAME."})}
+});
+
 app.get("/api/admin/pharmacy/medications",auth(),roles("ADMIN"),async(req,res)=>{
  try{
   const medications=await prisma.medication.findMany({orderBy:[{active:"desc"},{name:"asc"}],include:{_count:{select:{pharmacyRules:true}},images:{where:{status:"ACTIVE"},select:{id:true,altText:true,mimeType:true},take:1}}});
