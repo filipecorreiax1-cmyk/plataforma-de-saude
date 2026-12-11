@@ -94,6 +94,11 @@
 <label>Classificação<select id="med-classification" required><option value="BASIC">Básico</option><option value="SPECIALIZED">Especializado (CEAF)</option><option value="CONTROLLED">Controlado</option><option value="OTHER">Outro</option></select></label>
 <label class="form-check-row"><input id="med-prescription" type="checkbox" checked> Exige receita</label>
 <label id="med-controlled-wrap" hidden>Categoria regulatória<select id="med-controlled-category"><option value="">Selecione</option><option value="ANTIMICROBIAL">Antimicrobiano</option><option value="CONTROLLED_A">Controle especial A</option><option value="CONTROLLED_B">Controle especial B</option><option value="CONTROLLED_C">Controle especial C</option><option value="OTHER">Outra categoria</option></select></label>
+<label>Origem do cadastro<select id="med-origin"><option value="MUNICIPAL">Catálogo municipal</option><option value="RENAME">Referência RENAME</option></select></label>
+<label id="med-source-edition-wrap" hidden>Edição da RENAME<input id="med-source-edition" maxlength="80" placeholder="Ex.: RENAME 2024 — 2ª edição"></label>
+<label id="med-funding-wrap" hidden>Componente de financiamento (opcional)<input id="med-funding" maxlength="120" placeholder="Ex.: Básico, Estratégico ou Especializado"></label>
+<label id="med-source-key-wrap" hidden>Chave oficial do item (opcional)<input id="med-source-key" maxlength="240"></label>
+<label id="med-source-reference-wrap" hidden>Referência oficial<input id="med-source-reference" maxlength="500" placeholder="Documento, anexo, página ou URL oficial"></label>
 <label>Instruções de armazenamento (opcional)<input id="med-storage" maxlength="1000"></label>
 </div>
 <button class="button button-primary" type="submit">Cadastrar medicamento</button>
