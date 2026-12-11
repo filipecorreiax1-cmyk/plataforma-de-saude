@@ -113,6 +113,16 @@
 </section>
 <div id="medication-catalog-list" class="staff-list" aria-live="polite"><p class="muted">Carregue o catálogo para consultar os medicamentos.</p></div>
 </section>
+<section class="staff-form" id="rename-reference-panel">
+<h3>Consulta da RENAME — referência nacional</h3>
+<p class="muted">Consulta independente do estoque e do catálogo municipal. A lista deve ser importada a partir de arquivo estruturado e conferido com a publicação oficial do Ministério da Saúde. Não indica disponibilidade para dispensação.</p>
+<div class="form-grid">
+<label>Pesquisar por medicamento, concentração, forma ou financiamento<input id="rename-reference-search" type="search" placeholder="Ex.: amoxicilina, 500 mg, Básico"></label>
+<label>Importar arquivo CSV oficial (somente administrador)<input id="rename-reference-file" type="file" accept=".csv,text/csv"></label>
+</div>
+<p id="rename-reference-status" class="muted" role="status">Aguardando consulta. Nenhum medicamento RENAME foi importado ainda.</p>
+<div id="rename-reference-results" class="staff-list" aria-live="polite"><p class="muted">A consulta RENAME aparecerá aqui após a importação validada.</p></div>
+</section>
 <section class="staff-form" id="pharmacy-permission-management">
 <h3>Permissões da equipe por farmácia</h3>
 <p class="muted">Conceda somente as tarefas necessárias em cada estabelecimento. O farmacêutico precisa estar vinculado à unidade e com 2FA ativo para receber permissões técnicas. A permissão não designa responsável técnico.</p>
