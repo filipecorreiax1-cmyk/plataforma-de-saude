@@ -2508,3 +2508,67 @@ body:not(.is-admin-layout) .topbar #logout:hover{
  body.is-admin-layout #admin-sidebar .admin-user-card{display:grid!important}
  body.is-admin-layout #admin-sidebar .admin-user-logout{display:inline-flex!important;font-size:12px!important}
 }
+
+
+/* Catálogo municipal de medicamentos: cartões em duas colunas, com quebra segura em telas pequenas. */
+body.staff-portal #medication-catalog-list{
+ display:grid;
+ grid-template-columns:repeat(2,minmax(0,1fr));
+ align-items:stretch;
+ gap:16px;
+}
+body.staff-portal #medication-catalog-list>.muted,
+body.staff-portal #medication-catalog-list>.form-error{grid-column:1/-1}
+body.staff-portal #medication-catalog-list .medication-card{
+ display:grid;
+ grid-template-columns:104px minmax(0,1fr);
+ grid-template-rows:1fr auto;
+ align-items:start;
+ gap:12px;
+ min-width:0;
+}
+body.staff-portal .medication-card-visual{grid-column:1;grid-row:1;min-width:0}
+body.staff-portal .medication-card-image{
+ display:block;
+ width:100%;
+ height:116px;
+ object-fit:contain;
+ padding:7px;
+ border:1px solid #e1ece9;
+ border-radius:10px;
+ background:#f8fbfa;
+}
+body.staff-portal .medication-card-image-empty{
+ display:flex;
+ flex-direction:column;
+ align-items:center;
+ justify-content:center;
+ gap:5px;
+ color:#70858a;
+ text-align:center;
+ font-size:12px;
+}
+body.staff-portal .medication-card-image-empty span{font-size:24px;line-height:1;color:#087f8c}
+body.staff-portal .medication-card .staff-person-info{grid-column:2;grid-row:1;min-width:0;overflow-wrap:anywhere}
+body.staff-portal .medication-card-actions{
+ grid-column:1/-1;
+ grid-row:2;
+ display:flex;
+ flex-wrap:wrap;
+ align-items:center;
+ gap:8px;
+}
+body.staff-portal .medication-card-actions .button{min-height:36px;padding:7px 10px;font-size:12px}
+body.staff-portal .medication-image-input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+body.staff-portal .medication-image-picker{display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+body.staff-portal .medication-image-input:focus-visible+.button{outline:3px solid rgba(8,127,140,.35);outline-offset:2px}
+@media(max-width:900px){
+ body.staff-portal #medication-catalog-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+ body.staff-portal #medication-catalog-list .medication-card{grid-template-columns:88px minmax(0,1fr);padding:14px}
+ body.staff-portal .medication-card-image{height:100px}
+}
+@media(max-width:620px){
+ body.staff-portal #medication-catalog-list{grid-template-columns:minmax(0,1fr)}
+ body.staff-portal #medication-catalog-list .medication-card{grid-template-columns:96px minmax(0,1fr)}
+ body.staff-portal .medication-card-image{height:108px}
+}
