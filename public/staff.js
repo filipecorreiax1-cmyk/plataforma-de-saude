@@ -634,7 +634,7 @@ async function mountPharmacyOperations(prefix,adminMode){
  try{await loadLocations()}catch(e){$p("message").textContent=e.message}
 }
 
-function showAdminView(target){document.querySelectorAll("#admin-area .admin-view, #admin-view-vaccines").forEach(v=>v.hidden=v.id!=="admin-view-"+target);if(target==="units")setTimeout(()=>{ensureUnitMap();if(unitMap)unitMap.invalidateSize()},80);document.querySelectorAll("[data-admin-target]").forEach(a=>{const active=a.dataset.adminTarget===target;a.classList.toggle("active",active);if(active)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});if(target==="periods")loadPeriodDoctors();if(target==="vaccines")loadCampaigns();if(target==="pharmacy"){loadPharmacyLocations();loadMedicationCatalog()}if(target==="stock"){mountPharmacyOperations("admin-pharmacy",true)}}
+function showAdminView(target){document.querySelectorAll("#admin-area .admin-view, #admin-view-vaccines").forEach(v=>v.hidden=v.id!=="admin-view-"+target);if(target==="units")setTimeout(()=>{ensureUnitMap();if(unitMap)unitMap.invalidateSize()},80);document.querySelectorAll("[data-admin-target]").forEach(a=>{const active=a.dataset.adminTarget===target;a.classList.toggle("active",active);if(active)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});if(target==="periods")loadPeriodDoctors();if(target==="vaccines")loadCampaigns();if(target==="pharmacy"){loadPharmacyLocations();loadMedicationCatalog();loadRenameReference()}if(target==="stock"){mountPharmacyOperations("admin-pharmacy",true)}}
 const adminMenuToggle=$("#admin-menu-toggle"),adminSidebar=$("#admin-sidebar"),adminBackdrop=$("#admin-menu-backdrop");
 function closeAdminMenu({restoreFocus=true}={}){const wasOpen=adminSidebar?.classList.contains("open");adminSidebar?.classList.remove("open");adminBackdrop?.classList.remove("show");if(adminBackdrop)adminBackdrop.hidden=true;adminMenuToggle?.setAttribute("aria-expanded","false");if(adminMenuToggle){adminMenuToggle.innerHTML='<span aria-hidden="true">☰</span><span class="admin-menu-label">Menu</span>';adminMenuToggle.setAttribute("aria-label","Abrir menu administrativo");if(restoreFocus&&wasOpen)adminMenuToggle.focus()}}
 if(adminMenuToggle&&adminSidebar){adminMenuToggle.onclick=()=>{const open=!adminSidebar.classList.contains("open");if(open){adminSidebar.classList.add("open");adminBackdrop.hidden=false;requestAnimationFrame(()=>{adminBackdrop.classList.add("show");adminSidebar.querySelector("[data-admin-target]")?.focus()});adminMenuToggle.setAttribute("aria-expanded","true");adminMenuToggle.innerHTML='<span aria-hidden="true">×</span><span class="admin-menu-label">Fechar</span>';adminMenuToggle.setAttribute("aria-label","Fechar menu administrativo")}else closeAdminMenu()};adminBackdrop.onclick=()=>closeAdminMenu();adminSidebar.querySelectorAll("[data-admin-target]").forEach(link=>link.addEventListener("click",e=>{e.preventDefault();showAdminView(link.dataset.adminTarget);closeAdminMenu({restoreFocus:false});history.replaceState(null,"",link.getAttribute("href"))}));document.addEventListener("keydown",e=>{if(!adminSidebar.classList.contains("open"))return;if(e.key==="Escape"){e.preventDefault();closeAdminMenu();return}if(e.key==="Tab"){const focusable=[...adminSidebar.querySelectorAll('a[href],button:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter(el=>el.getClientRects().length);if(!focusable.length)return;const first=focusable[0],last=focusable[focusable.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}})}
@@ -705,6 +705,54 @@ async function loadMedicationCatalog(){
 }
 $("#medication-catalog-search")?.addEventListener("input",renderMedicationCatalog);
 $("#medication-catalog-origin-filter")?.addEventListener("change",renderMedicationCatalog);
+let renameReferenceItems=[];
+async function loadRenameReference(){
+ const results=$("#rename-reference-results");if(!results)return;
+ try{
+  const q=encodeURIComponent($("#rename-reference-search")?.value?.trim()||"");
+  const data=await api("/api/admin/pharmacy/rename-reference?q="+q);
+  renameReferenceItems=data.items||[];
+  renderRenameReference(data.total||0);
+ }catch(e){results.innerHTML='<p class="form-error">'+esc(e.message)+'</p>'}
+}
+function renderRenameReference(total=renameReferenceItems.length){
+ const results=$("#rename-reference-results"),status=$("#rename-reference-status");if(!results)return;
+ if(status)status.textContent=total+" registro(s) encontrado(s) nesta consulta. Referência nacional não representa estoque, aquisição ou disponibilidade municipal.";
+ results.innerHTML=renameReferenceItems.length?renameReferenceItems.map(item=>'<article class="appointment-row staff-person-card"><div class="staff-person-info"><b>'+esc(item.dcb)+'</b><p>'+esc(item.concentration)+' · '+esc(item.pharmaceuticalForm)+'</p><p><span class="staff-role-tag">'+esc(item.fundingComponent)+'</span> '+(item.fundingGroup?'<span class="staff-role-tag">'+esc(item.fundingGroup)+'</span>':"")+' <span class="staff-role-tag">Anexo '+esc(item.annex)+'</span></p><p class="muted">'+(item.atcCode?"ATC: "+esc(item.atcCode)+" · ":"")+esc(item.sourceEdition)+' · '+esc(item.sourceReference)+'</p></div></article>').join(""):'<p class="muted">Nenhum registro encontrado. A base RENAME ainda não foi carregada ou não há correspondência para a pesquisa.</p>';
+}
+$("#rename-reference-search")?.addEventListener("input",()=>{clearTimeout(renameSearchDebounce);renameSearchDebounce=setTimeout(loadRenameReference,250)});
+let renameSearchDebounce;
+function parseRenameCsv(text){
+ const rows=[];let row=[],cell="",quoted=false;
+ for(let i=0;i<text.length;i++){const c=text[i],n=text[i+1];
+  if(c==='"'&&quoted&&n==='"'){cell+='"';i++}
+  else if(c==='"')quoted=!quoted;
+  else if(c===","&&!quoted){row.push(cell);cell=""}
+  else if((c==="\n"||c==="\r")&&!quoted){if(c==="\r"&&n==="\n")i++;row.push(cell);if(row.some(v=>v.trim()))rows.push(row);row=[];cell=""}
+  else cell+=c;
+ }
+ row.push(cell);if(row.some(v=>v.trim()))rows.push(row);
+ if(rows.length<2)throw new Error("O CSV precisa conter cabeçalho e pelo menos um medicamento.");
+ const headers=rows.shift().map(v=>v.trim().replace(/^\uFEFF/,""));
+ const required=["sourceKey","dcb","concentration","pharmaceuticalForm","fundingComponent","annex","sourceEdition","sourceReference"];
+ if(required.some(k=>!headers.includes(k)))throw new Error("Cabeçalhos obrigatórios: "+required.join(", "));
+ return rows.map(cols=>Object.fromEntries(headers.map((k,i)=>[k,(cols[i]||"").trim()])));
+}
+$("#rename-reference-file")?.addEventListener("change",async event=>{
+ const file=event.target.files?.[0];if(!file)return;
+ const status=$("#rename-reference-status");
+ try{
+  if(file.size>2*1024*1024)throw new Error("O CSV deve ter no máximo 2 MB.");
+  const records=parseRenameCsv(await file.text());
+  if(records.length>2000)throw new Error("Importe no máximo 2.000 registros por arquivo.");
+  if(status)status.textContent="Validando "+records.length+" registro(s) antes da importação...";
+  const result=await api("/api/admin/pharmacy/rename-reference/import",{method:"POST",body:JSON.stringify({records})});
+  toast(result.message,"success");
+  if(status)status.textContent=result.message+" Incluídos: "+result.created+" · Atualizados: "+result.updated+".";
+  await loadRenameReference();
+ }catch(e){toast(e.message,"error");if(status)status.textContent=e.message}
+ finally{event.target.value=""}
+});
 $("#med-classification")?.addEventListener("change",()=>{$("#med-controlled-wrap").hidden=$("#med-classification").value!=="CONTROLLED"});
 function syncMedicationOriginFields(){const rename=$("#med-origin")?.value==="RENAME";["#med-source-edition-wrap","#med-funding-wrap","#med-source-key-wrap","#med-source-reference-wrap"].forEach(selector=>{if($(selector))$(selector).hidden=!rename});if($("#med-source-edition"))$("#med-source-edition").required=rename;if($("#med-source-reference"))$("#med-source-reference").required=rename}
 $("#med-origin")?.addEventListener("change",syncMedicationOriginFields);syncMedicationOriginFields();
