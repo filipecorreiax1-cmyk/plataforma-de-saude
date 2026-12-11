@@ -756,6 +756,26 @@ model Medication {
   @@index([catalogOrigin, active])
 }
 
+/// Referência nacional RENAME isolada do catálogo operacional e do estoque municipal.
+model RenameMedicationReference {
+  id               String   @id @default(uuid())
+  sourceKey        String   @unique @db.VarChar(240)
+  dcb              String   @db.VarChar(240)
+  concentration    String   @db.VarChar(160)
+  pharmaceuticalForm String @db.VarChar(160)
+  fundingComponent String   @db.VarChar(120)
+  fundingGroup     String?  @db.VarChar(80)
+  annex            String   @db.VarChar(40)
+  atcCode          String?  @db.VarChar(40)
+  sourceEdition    String   @db.VarChar(80)
+  sourceReference  String   @db.VarChar(500)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  @@index([dcb])
+  @@index([fundingComponent, fundingGroup])
+  @@index([annex])
+}
+
 /// Metadados de imagem; o arquivo permanece em storage privado, nunca em base64 no banco.
 model MedicationImage {
   id           String               @id @default(uuid())
