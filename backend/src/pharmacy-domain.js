@@ -33,5 +33,8 @@ function missingRequiredDocuments(required=[],confirmed=[]){
 }
 function isCitizenRequestCancellable(status){return status==="REQUESTED"||status==="WAITING_DOCUMENTS";}
 function isCitizenRequestTransitionAllowed(current,next){const allowed={REQUESTED:["IN_REVIEW","WAITING_DOCUMENTS","REJECTED"],IN_REVIEW:["WAITING_DOCUMENTS","REJECTED"],WAITING_DOCUMENTS:["IN_REVIEW","REJECTED"]};return Boolean(allowed[current]?.includes(next));}
+function canCompletePickupChange({reservedQuantity,acceptedQuantity,quarantineQuantity=0,returnQuantity=0,missingQuantity=0}){
+ return Number.isInteger(reservedQuantity)&&reservedQuantity>0&&acceptedQuantity===reservedQuantity&&quarantineQuantity===0&&returnQuantity===0&&missingQuantity===0;
+}
 function citizenRequestMatchesReservation(request,data){return Boolean(request&&request.status==="IN_REVIEW"&&request.pharmacyLocationId===data.pharmacyLocationId&&request.patientRecordId===data.patientRecordId&&request.medicationId===data.medicationId&&request.program===data.program&&Number.isInteger(data.quantity)&&data.quantity>0&&data.quantity<=request.requestedQuantity);}
-module.exports={calculateAvailableQuantity,reservationExpiresAt,isPharmacyLocationEligible,isPharmacyRuleValid,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation};
+module.exports={calculateAvailableQuantity,reservationExpiresAt,isPharmacyLocationEligible,isPharmacyRuleValid,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation,canCompletePickupChange};
