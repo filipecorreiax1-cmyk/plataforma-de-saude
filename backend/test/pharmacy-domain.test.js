@@ -1,6 +1,6 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {calculateAvailableQuantity,reservationExpiresAt,isPharmacyLocationEligible,isPharmacyRuleValid,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation,canCompletePickupChange}=require("../src/pharmacy-domain");
+const {calculateAvailableQuantity,reservationExpiresAt,reservationExpiresAtForBatch,isPharmacyLocationEligible,isPharmacyRuleValid,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation,canCompletePickupChange}=require("../src/pharmacy-domain");
 
 test("saldo disponível desconta reservas sem alterar saldo físico",()=>{
  assert.equal(calculateAvailableQuantity(20,7,"AVAILABLE",new Date("2027-01-01"),new Date("2026-12-01")),13);
@@ -87,4 +87,12 @@ test("mudança de retirada só conclui com a quantidade reservada integralmente 
  assert.equal(canCompletePickupChange({...base,quarantineQuantity:1}),false);
  assert.equal(canCompletePickupChange({...base,returnQuantity:1}),false);
  assert.equal(canCompletePickupChange({...base,reservedQuantity:0}),false);
+});
+
+test("prazo da reserva de retirada nunca ultrapassa a validade do lote",()=>{
+ const now=new Date("2026-12-14T12:00:00.000Z");
+ const batchExpiry=new Date("2026-12-14T14:00:00.000Z");
+ assert.equal(reservationExpiresAtForBatch(now,24,batchExpiry).toISOString(),batchExpiry.toISOString());
+ assert.equal(reservationExpiresAtForBatch(now,1,new Date("2026-12-20T12:00:00.000Z")).toISOString(),"2026-12-14T13:00:00.000Z");
+ assert.throws(()=>reservationExpiresAtForBatch(now,24,now),/Lote vencido/);
 });
