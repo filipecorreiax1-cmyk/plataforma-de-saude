@@ -43,6 +43,29 @@ async function loadAppointments(){
  if(window.lucide)lucide.createIcons();
  }catch(e){toast(e.message)}
 }
+async function loadPharmacyReservations(){
+ const box=$("#account-pharmacy-reservations");if(!box)return;
+ box.innerHTML='<p class="muted">Carregando reservas...</p>';
+ try{
+  const {reservations}=await api("/api/patient/pharmacy-reservations");
+  box.innerHTML=reservations.length?reservations.map(item=>{
+   const change=item.pickupChange;
+   const labels={REQUESTED:"Solicitação aguardando análise",APPROVED:"Mudança aprovada — aguardando despacho",IN_TRANSIT:"Medicamento em trânsito",PENDING:"Pendente — equipe resolvendo ocorrência",COMPLETED:"Mudança concluída",REJECTED:"Mudança não aprovada",CANCELLED:"Mudança cancelada"};
+   const changeText=change?'<div class="location-note"><b>'+esc(labels[change.status]||change.status)+'</b><p>Destino solicitado: '+esc(change.destinationLocation?.name||"Farmácia de destino")+'</p>'+(change.pendingReason?'<p>'+esc(change.pendingReason)+'</p>':'')+'<small>Solicitada em '+esc(new Date(change.requestedAt).toLocaleString("pt-BR"))+'</small></div>':'';
+   const canChange=item.status==="ACTIVE"&&!change&&item.eligibleDestinations.length;
+   const select=canChange?'<form class="pickup-change-form" data-reservation-id="'+esc(item.id)+'"><label>Nova farmácia de retirada<select name="destinationLocationId" required><option value="">Selecione uma farmácia habilitada</option>'+item.eligibleDestinations.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+(x.address?' · '+esc(x.address):'')+'</option>').join("")+'</select></label><label>Motivo (opcional)<input name="requestNote" maxlength="500" placeholder="Ex.: mais próximo de casa"></label><button class="button button-outline" type="submit">Solicitar mudança</button></form>':'';
+   const status=item.status==="TRANSFERRING"?"Mudança em andamento":item.status==="ACTIVE"?"Reserva ativa":"Reserva: "+item.status;
+   return '<article class="dashboard-appointment"><div class="dashboard-appointment-top"><b>'+esc(item.medication.name)+' · '+esc(item.medication.concentration||"")+'</b><span class="status-pill">'+esc(status)+'</span></div><p><i data-lucide="map-pin"></i>Local atual: '+esc(item.pharmacyLocation.name)+' · '+esc(item.pharmacyLocation.municipality)+'</p><p>Quantidade reservada: '+item.quantity+' · Validade da reserva: '+esc(new Date(item.expiresAt).toLocaleString("pt-BR"))+'</p>'+changeText+(canChange?select:(!change&&item.status==="ACTIVE"?"<p class=\"muted\">Não há outra farmácia habilitada com regra vigente para este medicamento neste momento.</p>":""))+'</article>';
+  }).join(""):'<div class="dashboard-empty"><i data-lucide="package"></i><p>Você não possui reservas ativas de medicamentos.</p><small>Pedidos ainda em análise aparecem em “Minhas solicitações”.</small></div>';
+  box.querySelectorAll(".pickup-change-form").forEach(form=>form.addEventListener("submit",async event=>{
+   event.preventDefault();const button=form.querySelector('[type="submit"]');button.disabled=true;
+   const data=new FormData(form);
+   try{const result=await api("/api/patient/pharmacy-reservations/"+encodeURIComponent(form.dataset.reservationId)+"/pickup-change",{method:"POST",body:JSON.stringify({destinationLocationId:data.get("destinationLocationId"),requestNote:String(data.get("requestNote")||"").trim()||null})});toast(result.message);await loadPharmacyReservations();}
+   catch(error){toast(error.message);button.disabled=false;}
+  }));
+  if(window.lucide)lucide.createIcons();
+ }catch(error){box.innerHTML='<p class="form-error">'+esc(error.message)+'</p>'}
+}
 async function loadPharmacyHistory(){
  const box=$("#account-pharmacy-history");if(!box)return;
  box.innerHTML='<p class="muted">Carregando histórico de medicamentos...</p>';
@@ -61,10 +84,11 @@ async function loadPharmacyHistory(){
  }catch(error){box.innerHTML='<p class="form-error">'+esc(error.message)+'</p>'}
 }
 window.addEventListener("afterprint",()=>{delete document.body.dataset.printingDispensation});
-async function load(){await Promise.all([loadRequests(),loadAppointments(),loadPharmacyHistory()])}
+async function load(){await Promise.all([loadRequests(),loadAppointments(),loadPharmacyHistory(),loadPharmacyReservations()])}
 async function init(){try{const s=await api("/api/auth/me");if(s.user.role!=="PATIENT"){location.href="/staff.html";return}$("#account-name").textContent=s.user.name||"cidadão";$("#account-email").textContent=s.user.email||"—";$("#account-cpf").textContent=s.user.cpf||"—";$("#account-sus").textContent=s.user.susCard||"Não informado";$("#account-phone").textContent=s.user.phone||"—";["#account-email","#account-cpf","#account-sus","#account-phone"].forEach(selector=>$(selector).classList.remove("skeleton-text"));await load()}catch{location.href="/?login=required"}}
 $("#account-refresh").addEventListener("click",loadAppointments);
 $("#requests-refresh").addEventListener("click",loadRequests);
 $("#pharmacy-history-refresh").addEventListener("click",loadPharmacyHistory);
+$("#pickup-changes-refresh")?.addEventListener("click",loadPharmacyReservations);
 $("#account-logout").addEventListener("click",async()=>{try{await api("/api/auth/logout",{method:"POST"});location.href="/"}catch(e){toast(e.message)}});
 if(window.lucide)lucide.createIcons();init();
