@@ -966,6 +966,41 @@ app.patch("/api/admin/pharmacy/locations/:locationId/habilitation",auth(),roles(
 });
 // Estoque por lote, inventário e transferências: cada operação valida permissão vigente no estabelecimento.
 // A origem só baixa no despacho; o destino só recebe saldo após conferência física.
+
+// Fila de alterações do local de retirada solicitadas pelos cidadãos.
+app.get("/api/admin/pharmacy/pickup-changes",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const locationId=String(req.query.locationId||"");
+  if(!locationId)return res.status(400).json({error:"Selecione a farmácia para consultar as solicitações."});
+  if(!await requirePharmacyPermission(req,res,locationId,["TECHNICAL_REVIEW","STOCK_TRANSFER_APPROVE","STOCK_TRANSFER_RECEIVE"]))return;
+  const changes=await prisma.pharmacyPickupChange.findMany({where:{OR:[{sourceLocationId:locationId},{destinationLocationId:locationId}]},include:{reservation:{include:{batch:{include:{medication:{select:{name:true,concentration:true,unitOfMeasure:true}}}}}},patientRecord:{select:{id:true,name:true,birthDate:true,cpfLast4:true,susLast4:true}},sourceLocation:{select:{id:true,name:true}},destinationLocation:{select:{id:true,name:true}},transfer:{select:{id:true,status:true,incident:{select:{status:true,details:true}}}}},orderBy:{requestedAt:"desc"},take:100});
+  res.json({changes});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar as solicitações de mudança de retirada."})}
+});
+app.post("/api/admin/pharmacy/pickup-changes/:changeId/approve",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({note:z.string().trim().max(500).optional().nullable()}).parse(req.body);
+  const pre=await prisma.pharmacyPickupChange.findUnique({where:{id:req.params.changeId},select:{sourceLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Solicitação de mudança não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.sourceLocationId,["STOCK_TRANSFER_APPROVE"]))return;
+  const result=await prisma.$transaction(async tx=>{
+   const change=await tx.pharmacyPickupChange.findUnique({where:{id:req.params.changeId},include:{reservation:{include:{batch:{include:{medication:{select:{id:true,active:true}}}}}},sourceLocation:true,destinationLocation:true}});
+   if(!change||change.status!=="REQUESTED")throw Object.assign(new Error("A solicitação não está aguardando aprovação."),{status:409});
+   const now=new Date(),patient=await tx.patientRecord.findUnique({where:{id:change.patientRecordId},select:{municipality:true,referenceHealthUnit:{select:{municipality:true}}}});
+   if(!change.reservation||change.reservation.status!=="ACTIVE"||change.reservation.expiresAt<=now)throw Object.assign(new Error("A reserva original não está mais ativa. A mudança não pode prosseguir."),{status:409});
+   const municipality=patient?.municipality||patient?.referenceHealthUnit?.municipality;
+   if(!isPharmacyLocationEligible(change.destinationLocation,municipality,now))throw Object.assign(new Error("A farmácia de destino deixou de estar habilitada. A reserva original foi preservada."),{status:409});
+   const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:change.reservation.batch.medicationId,pharmacyLocationId:change.destinationLocationId,program:change.reservation.program,enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:now}}]},{OR:[{validUntil:null},{validUntil:{gt:now}}]}]},select:{id:true}});
+   if(!rule)throw Object.assign(new Error("A regra do medicamento não está mais vigente no destino. A reserva original foi preservada."),{status:409});
+   const transfer=await tx.stockTransfer.create({data:{sourceLocationId:change.sourceLocationId,destinationLocationId:change.destinationLocationId,requestNote:"Mudança de local de retirada solicitada pelo cidadão. "+(d.note||""),requestedById:req.user.id,items:{create:[{sourceBatchId:change.reservation.batchId,quantity:change.reservation.quantity}]}}});
+   const updated=await tx.pharmacyPickupChange.update({where:{id:change.id},data:{status:"APPROVED",transferId:transfer.id,reviewedById:req.user.id,reviewedAt:now,pendingReason:null}});
+   return {change:updated,transfer};
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  await log(req.user.id,"PHARMACY_PICKUP_CHANGE_APPROVED","PharmacyPickupChange",result.change.id);
+  res.status(201).json({...result,message:"Mudança aprovada e encaminhada ao fluxo formal de transferência. A reserva permanece vinculada ao local atual até a conferência no destino."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível aprovar a mudança do local de retirada."})}
+});
+
 app.get("/api/admin/pharmacy/transfers",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   if(req.user.role==="PHARMACIST"&&(!req.user.twoFactorOn||!req.user.twoFactorSecret||req.authClaims?.mfa!==true))return res.status(403).json({error:"Entre novamente com o código de autenticação em duas etapas para consultar transferências."});
@@ -2073,6 +2108,59 @@ app.get("/api/pharmacy/catalog",auth(),roles("PATIENT"),async(req,res)=>{
   res.json({catalog});
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar as farmácias e os medicamentos disponíveis para solicitação."})}
 });
+
+// Alteração do local de retirada: a reserva permanece protegida e vinculada ao cidadão.
+app.get("/api/patient/pharmacy-reservations",auth(),roles("PATIENT"),async(req,res)=>{
+ try{
+  const patient=await prisma.patientRecord.findUnique({where:{portalUserId:req.user.id},select:{id:true,municipality:true,referenceHealthUnit:{select:{municipality:true}}}});
+  if(!patient)return res.status(409).json({error:"Seu cadastro municipal ainda não está vinculado à sua conta."});
+  const reservations=await prisma.medicationReservation.findMany({
+   where:{patientRecordId:patient.id,status:{in:["ACTIVE","TRANSFERRING"]}},
+   include:{batch:{include:{medication:{select:{id:true,name:true,concentration:true,unitOfMeasure:true,active:true}}}},pharmacyLocation:{select:{id:true,name:true,municipality:true,address:true}},pickupChanges:{where:{status:{in:["REQUESTED","APPROVED","IN_TRANSIT","PENDING"]}},orderBy:{requestedAt:"desc"},take:1,select:{id:true,status:true,requestNote:true,pendingReason:true,requestedAt:true,destinationLocation:{select:{id:true,name:true,address:true}}}}},
+   orderBy:{createdAt:"desc"},take:100
+  });
+  const municipality=patient.municipality||patient.referenceHealthUnit?.municipality;
+  const result=await Promise.all(reservations.map(async reservation=>{
+   const destinations=reservation.status==="ACTIVE"&&reservation.expiresAt>new Date()?await prisma.pharmacyLocation.findMany({where:{id:{not:reservation.pharmacyLocationId},municipality,active:true,habilitationStatus:"ACTIVE",AND:[{OR:[{habilitatedFrom:null},{habilitatedFrom:{lte:new Date()}}]},{OR:[{habilitatedUntil:null},{habilitatedUntil:{gt:new Date()}}]}]},select:{id:true,name:true,municipality:true,address:true,healthUnitId:true,healthUnit:{select:{active:true}}},orderBy:{name:"asc"}}):[];
+   const eligible=[];
+   for(const location of destinations){
+    if(location.healthUnitId&&!location.healthUnit?.active)continue;
+    const rule=await prisma.pharmacyMedicationRule.findFirst({where:{medicationId:reservation.batch.medicationId,pharmacyLocationId:location.id,program:reservation.program,enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:new Date()}}]},{OR:[{validUntil:null},{validUntil:{gt:new Date()}}]}]},select:{id:true}});
+    if(rule)eligible.push({id:location.id,name:location.name,address:location.address});
+   }
+   const {batch,pharmacyLocation,...safeReservation}=reservation;
+   return {...safeReservation,medication:batch.medication,pharmacyLocation,pickupChange:reservation.pickupChanges[0]||null,eligibleDestinations:eligible};
+  }));
+  res.json({reservations:result});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar suas reservas e opções de retirada."})}
+});
+app.post("/api/patient/pharmacy-reservations/:reservationId/pickup-change",auth(),roles("PATIENT"),async(req,res)=>{
+ try{
+  const d=z.object({destinationLocationId:z.string().uuid(),requestNote:z.string().trim().max(500).optional().nullable()}).parse(req.body);
+  const change=await prisma.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${req.user.id} FOR UPDATE`;
+   const patient=await tx.patientRecord.findUnique({where:{portalUserId:req.user.id},select:{id:true,municipality:true,referenceHealthUnit:{select:{municipality:true}}}});
+   if(!patient)throw Object.assign(new Error("Seu cadastro municipal ainda não está vinculado à sua conta."),{status:409});
+   const reservation=await tx.medicationReservation.findFirst({where:{id:req.params.reservationId,patientRecordId:patient.id},include:{batch:{include:{medication:{select:{id:true,active:true}}}},pharmacyLocation:{select:{id:true,municipality:true}}}});
+   const now=new Date();
+   if(!reservation||reservation.status!=="ACTIVE"||reservation.expiresAt<=now)throw Object.assign(new Error("Somente uma reserva ativa e dentro do prazo pode ter o local de retirada alterado."),{status:409});
+   const municipality=patient.municipality||patient.referenceHealthUnit?.municipality;
+   const [destination,existing]=await Promise.all([
+    tx.pharmacyLocation.findUnique({where:{id:d.destinationLocationId},select:{id:true,name:true,municipality:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}}),
+    tx.pharmacyPickupChange.findFirst({where:{reservationId:reservation.id,status:{in:["REQUESTED","APPROVED","IN_TRANSIT","PENDING"]}},select:{id:true}})
+   ]);
+   if(existing)throw Object.assign(new Error("Já existe uma alteração de retirada em andamento para esta reserva."),{status:409});
+   if(d.destinationLocationId===reservation.pharmacyLocationId)throw Object.assign(new Error("Escolha uma farmácia diferente da atual."),{status:400});
+   if(!isPharmacyLocationEligible(destination,municipality,now))throw Object.assign(new Error("A farmácia escolhida não está habilitada para atender seu município neste momento."),{status:409});
+   const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:reservation.batch.medicationId,pharmacyLocationId:destination.id,program:reservation.program,enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:now}}]},{OR:[{validUntil:null},{validUntil:{gt:now}}]}]},select:{id:true}});
+   if(!rule||!reservation.batch.medication.active)throw Object.assign(new Error("A farmácia escolhida não possui regra vigente para este medicamento e programa."),{status:409});
+   return tx.pharmacyPickupChange.create({data:{reservationId:reservation.id,patientRecordId:patient.id,sourceLocationId:reservation.pharmacyLocationId,destinationLocationId:destination.id,requestNote:d.requestNote||null}});
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  await log(req.user.id,"PHARMACY_PICKUP_CHANGE_REQUESTED","PharmacyPickupChange",change.id);
+  res.status(201).json({change,message:"Solicitação de mudança enviada. Sua reserva atual continua protegida até a transferência ser concluída."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível solicitar a mudança do local de retirada."})}
+});
+
 app.get("/api/patient/pharmacy-dispensations",auth(),roles("PATIENT"),async(req,res)=>{
  try{
   const patient=await prisma.patientRecord.findUnique({where:{portalUserId:req.user.id},select:{id:true}});
