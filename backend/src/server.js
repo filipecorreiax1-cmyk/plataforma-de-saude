@@ -903,7 +903,7 @@ app.post("/api/admin/pharmacy/locations",auth(),roles("ADMIN"),async(req,res)=>{
   }});
   await log(req.user.id,"PHARMACY_LOCATION_CREATED","PharmacyLocation",location.id);
   res.status(201).json({location,message:"Farmácia cadastrada como pendente. Ela não poderá atender nem movimentar estoque antes da habilitação."});
- }catch(e){logError(e,req);const status=e.code==="P2002"?409:e.name==="ZodError"?400:e.status>=400&&e.status<500?e.status:500;const error=e.code==="P2002"?"Já existe um estabelecimento com esse código.":status===400?validationMessage(e)||"Confira os dados informados para cadastrar a farmácia.":status===404?e.message:"Não foi possível cadastrar a farmácia neste momento.";res.status(status).json({error,requestId:requestId(req)})}
+ }catch(e){logError(e,req);res.status(e.code==="P2002"?409:400).json({error:e.code==="P2002"?"Já existe um estabelecimento com esse código.":validationMessage(e)||"Não foi possível cadastrar a farmácia."})}
 });
 app.patch("/api/admin/pharmacy/locations/:locationId",auth(),roles("ADMIN"),async(req,res)=>{
  try{
