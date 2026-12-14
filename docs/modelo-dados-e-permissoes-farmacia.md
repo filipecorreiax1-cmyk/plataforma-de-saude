@@ -128,7 +128,7 @@ Restrições:
 - enabled;
 - configuredById, reason, createdAt, updatedAt.
 
-A consulta de disponibilidade deve retornar somente farmácias com regra ativa para o medicamento/programa, local habilitado, condições de armazenamento compatíveis e saldo disponível. Não confiar apenas em `HealthUnit.active`.
+A consulta de disponibilidade deve retornar somente farmácias com regra ativa para o medicamento/programa, local habilitado, condições de armazenamento compatíveis e saldo disponível. Não confiar apenas em `HealthUnit.active`. Os limites `validFrom` e `validUntil` são opcionais: valor nulo significa ausência daquele limite e deve ser tratado da mesma forma no catálogo, reserva, transferência e dispensação.
 
 ### MedicationBatch
 
