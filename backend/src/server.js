@@ -1001,6 +1001,34 @@ app.post("/api/admin/pharmacy/pickup-changes/:changeId/approve",auth(),roles("AD
  }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível aprovar a mudança do local de retirada."})}
 });
 
+app.post("/api/admin/pharmacy/pickup-changes/:changeId/complete",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
+ try{
+  const d=z.object({note:z.string().trim().min(10).max(500)}).parse(req.body);
+  const pre=await prisma.pharmacyPickupChange.findUnique({where:{id:req.params.changeId},select:{destinationLocationId:true}});
+  if(!pre)return res.status(404).json({error:"Solicitação de mudança não encontrada."});
+  if(!await requirePharmacyPermission(req,res,pre.destinationLocationId,["STOCK_TRANSFER_RECEIVE"]))return;
+  const result=await prisma.$transaction(async tx=>{
+   const change=await tx.pharmacyPickupChange.findUnique({where:{id:req.params.changeId},include:{reservation:true,transfer:{include:{items:{include:{sourceBatch:true,receivedBatch:true}},incident:{include:{physicalReceipt:true}}}},destinationLocation:true}});
+   if(!change||change.status!=="PENDING"||!change.transfer||change.transfer.status!=="RECEIVED"||change.reservation.status!=="TRANSFERRING")throw Object.assign(new Error("A mudança ainda não está pronta para conclusão. A transferência precisa estar recebida e a reserva em trânsito."),{status:409});
+   const transfer=change.transfer;
+   if(transfer.items.length!==1||!transfer.items[0].receivedBatch)throw Object.assign(new Error("O lote recebido não foi identificado. A mudança permanece pendente."),{status:409});
+   const batch=transfer.items[0].receivedBatch,now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
+   const patient=await tx.patientRecord.findUnique({where:{id:change.patientRecordId},select:{municipality:true,referenceHealthUnit:{select:{municipality:true}}}});
+   const municipality=patient?.municipality||patient?.referenceHealthUnit?.municipality;
+   if(!isPharmacyLocationEligible(change.destinationLocation,municipality,now))throw Object.assign(new Error("A farmácia de destino ainda não está habilitada. A solicitação continua pendente."),{status:409});
+   if(batch.status!=="AVAILABLE"||batch.expiresAt<=today||batch.quantityOnHand-(batch.quantityQuarantined||0)<change.reservation.quantity)throw Object.assign(new Error("O lote ainda não possui a quantidade integral e disponível para proteger a reserva. A solicitação continua pendente."),{status:409});
+   const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:batch.medicationId,pharmacyLocationId:change.destinationLocationId,program:change.reservation.program,enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:now}}]},{OR:[{validUntil:null},{validUntil:{gt:now}}]}]},select:{reservationHours:true,requiredDocuments:true}});
+   if(!rule||missingRequiredDocuments(rule.requiredDocuments,change.reservation.confirmedDocuments).length)throw Object.assign(new Error("A regra ou os documentos obrigatórios do destino ainda não permitem concluir a mudança. A solicitação continua pendente."),{status:409});
+   const expiresAt=reservationExpiresAt(now,rule.reservationHours);
+   const reservation=await tx.medicationReservation.update({where:{id:change.reservationId},data:{pharmacyLocationId:change.destinationLocationId,batchId:batch.id,status:"ACTIVE",expiresAt,releasedAt:null,releasedById:null,releaseReason:null}});
+   await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:change.destinationLocationId,movementType:"RESERVATION_HOLD",quantity:reservation.quantity,referenceType:"RESERVATION",referenceId:reservation.id,reason:"Reserva reativada no destino após resolução documentada da pendência: "+d.note,actorId:req.user.id}});
+   const updated=await tx.pharmacyPickupChange.update({where:{id:change.id},data:{status:"COMPLETED",completedAt:now,pendingReason:null}});
+   return {change:updated,reservation};
+  },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
+  await log(req.user.id,"PHARMACY_PICKUP_CHANGE_COMPLETED","PharmacyPickupChange",result.change.id);
+  res.json({...result,message:"Pendência resolvida. A reserva foi vinculada à farmácia de destino após nova validação do estoque, da habilitação e dos documentos."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível concluir a mudança de retirada."})}
+});
 app.get("/api/admin/pharmacy/transfers",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
  try{
   if(req.user.role==="PHARMACIST"&&(!req.user.twoFactorOn||!req.user.twoFactorSecret||req.authClaims?.mfa!==true))return res.status(403).json({error:"Entre novamente com o código de autenticação em duas etapas para consultar transferências."});
