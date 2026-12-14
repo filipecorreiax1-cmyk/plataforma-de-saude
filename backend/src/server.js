@@ -1,6 +1,6 @@
 require("dotenv").config();
 const path=require("node:path"),crypto=require("node:crypto"),{Readable}=require("node:stream"),express=require("express"),helmet=require("helmet"),cookieParser=require("cookie-parser"),rateLimit=require("express-rate-limit"),bcrypt=require("bcryptjs"),jwt=require("jsonwebtoken"),speakeasy=require("speakeasy"),{PrismaClient}=require("@prisma/client"),{z}=require("zod");
-const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation}=require("./pharmacy-domain");
+const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation,isPharmacyLocationEligible}=require("./pharmacy-domain");
 const {isPharmacyPermissionValid}=require("./pharmacy-permissions");
 const app=express(),prisma=new PrismaClient(),PORT=process.env.PORT||3000,SECRET=process.env.JWT_SECRET;
 if (!SECRET || SECRET.length < 32) {
@@ -1629,8 +1629,11 @@ app.post("/api/admin/pharmacy/reservations/:reservationId/dispense",auth(),roles
   if(!await requirePharmacyPermission(req,res,current.pharmacyLocationId,["DISPENSE"]))return;
   const now=new Date(),today=new Date(now);today.setUTCHours(0,0,0,0);
   const dispensation=await prisma.$transaction(async tx=>{
-   const reservation=await tx.medicationReservation.findUnique({where:{id:req.params.reservationId},include:{batch:{include:{medication:{select:{name:true,requiresPrescription:true,active:true}}}}}});
+   const reservation=await tx.medicationReservation.findUnique({where:{id:req.params.reservationId},include:{batch:{include:{medication:{select:{name:true,requiresPrescription:true,active:true}}}},patientRecord:{select:{id:true,municipality:true,referenceHealthUnit:{select:{municipality:true}}}}}});
    if(!reservation||reservation.status!=="ACTIVE"||reservation.expiresAt<=now)throw Object.assign(new Error("Reserva inexistente, encerrada ou expirada. Atualize a fila de reservas."),{status:409});
+   const location=await tx.pharmacyLocation.findUnique({where:{id:reservation.pharmacyLocationId},select:{id:true,municipality:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}});
+   const municipality=reservation.patientRecord?.municipality||reservation.patientRecord?.referenceHealthUnit?.municipality;
+   if(!isPharmacyLocationEligible(location,municipality,now))throw Object.assign(new Error("A farmácia não está ativa ou habilitada para dispensar neste momento. A reserva foi preservada e a entrega não foi registrada."),{status:409});
    if(reservation.batch.status!=="AVAILABLE"||reservation.batch.expiresAt<=today||!reservation.batch.medication.active)throw Object.assign(new Error("O lote está bloqueado, vencido ou o medicamento foi inativado e não pode ser dispensado."),{status:409});
    const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:reservation.batch.medicationId,pharmacyLocationId:reservation.pharmacyLocationId,program:reservation.program,enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:now}}]},{OR:[{validUntil:null},{validUntil:{gt:now}}]}]},select:{requiredDocuments:true}});
    if(!rule)throw Object.assign(new Error("A regra de atendimento foi suspensa ou expirou; a dispensação foi bloqueada."),{status:409});
