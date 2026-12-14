@@ -1195,7 +1195,7 @@ app.post("/api/admin/pharmacy/transfers/:transferId/incident/physical-receipt",a
   if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
   if(!await requirePharmacyPermission(req,res,pre.destinationLocationId,["STOCK_TRANSFER_RECEIVE"]))return;
   const result=await prisma.$transaction(async tx=>{
-   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:{include:{sourceBatch:true}},incident:{include:{physicalReceipt:true}}}});
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:{include:{sourceBatch:true}},incident:{include:{physicalReceipt:true}},pickupChange:{include:{reservation:true}}}});
    if(!t||t.status!=="INCIDENT"||!t.incident)throw Object.assign(new Error("Transferência com ocorrência não encontrada."),{status:404});
    const incident=t.incident;
    if(incident.status!=="RESOLVED"||!incident.resolutionItems)throw Object.assign(new Error("A decisão administrativa precisa estar concluída antes da conferência física."),{status:409});
@@ -1247,6 +1247,26 @@ app.post("/api/admin/pharmacy/transfers/:transferId/incident/physical-receipt",a
    }
    await tx.stockTransferIncidentPhysicalReceipt.update({where:{id:receipt.id},data:{items:physicalResults}});
    const returnProcess=returnPending?await tx.stockTransferReturn.create({data:{transferId:t.id,createdById:req.user.id,items:returnItems}}):null;
+   if(t.pickupChange&&!returnPending){
+    const change=t.pickupChange,reservation=change.reservation,only=physicalResults[0];
+    if(t.items.length===1&&physicalResults.length===1&&only&&only.acceptedQuantity===reservation.quantity&&only.quarantineQuantity===0&&only.returnQuantity===0&&only.missingQuantity===0&&only.destinationBatchId){
+     const destinationBatch=await tx.medicationBatch.findUnique({where:{id:only.destinationBatchId}});
+     const patient=await tx.patientRecord.findUnique({where:{id:reservation.patientRecordId},select:{municipality:true,referenceHealthUnit:{select:{municipality:true}}}});
+     const destination=await tx.pharmacyLocation.findUnique({where:{id:t.destinationLocationId},select:{id:true,municipality:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}});
+     const municipality=patient?.municipality||patient?.referenceHealthUnit?.municipality;
+     const now2=new Date();
+     const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:t.items[0].sourceBatch.medicationId,pharmacyLocationId:t.destinationLocationId,program:reservation.program,enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:now2}}]},{OR:[{validUntil:null},{validUntil:{gt:now2}}]}]},select:{reservationHours:true,requiredDocuments:true}});
+     if(destinationBatch&&destinationBatch.status==="AVAILABLE"&&isPharmacyLocationEligible(destination,municipality,now2)&&rule&&!missingRequiredDocuments(rule.requiredDocuments,reservation.confirmedDocuments).length){
+      await tx.medicationReservation.update({where:{id:reservation.id},data:{pharmacyLocationId:t.destinationLocationId,batchId:destinationBatch.id,status:"ACTIVE",expiresAt:reservationExpiresAt(now2,rule.reservationHours),releasedAt:null,releasedById:null,releaseReason:null}});
+      await tx.stockMovement.create({data:{batchId:destinationBatch.id,pharmacyLocationId:t.destinationLocationId,movementType:"RESERVATION_HOLD",quantity:reservation.quantity,referenceType:"RESERVATION",referenceId:reservation.id,reason:"Reserva preservada após resolução integral da ocorrência na transferência solicitada pelo cidadão.",actorId:req.user.id}});
+      await tx.pharmacyPickupChange.update({where:{id:change.id},data:{status:"COMPLETED",completedAt:now2,pendingReason:null}});
+     }else{
+      await tx.pharmacyPickupChange.update({where:{id:change.id},data:{status:"PENDING",pendingReason:"A ocorrência foi conferida, mas a reserva ainda depende de validação da habilitação, da regra ou dos documentos no destino."}});
+     }
+    }else{
+     await tx.pharmacyPickupChange.update({where:{id:change.id},data:{status:"PENDING",pendingReason:"A ocorrência foi conferida, mas a quantidade íntegra recebida não corresponde integralmente à reserva. A equipe precisa resolver a pendência antes da mudança."}});
+    }
+   }
    const transfer=await tx.stockTransfer.update({where:{id:t.id},data:{status:returnPending?"RETURN_PENDING":"RECEIVED",receivedById:req.user.id,receivedAt:now,documentReference:d.documentReference}});
    return {receipt,transfer,returnProcess,returnPending};
   },{isolationLevel:"Serializable",maxWait:10000,timeout:30000});
