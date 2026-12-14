@@ -111,7 +111,7 @@ async function loadReceptionData(){
   ]);
   const requestCategories={CONSULTATION:"Consulta ou avaliação",VACCINATION:"Vacinação",GUIDANCE:"Orientação sobre serviços"};
   const requestStatuses={RECEIVED:"Recebida",IN_REVIEW:"Em análise",AWAITING_PATIENT:"Aguardando cidadão",REFERRED:"Encaminhada",RESOLVED:"Orientação concluída",CLOSED:"Encerrada",PROPOSAL_SENT:"Aguardando confirmação",CONFIRMED:"Atendimento confirmado",CANCELLED:"Cancelada",EXPIRED:"Expirada",COMPLETED:"Concluída"};
-  const scheduleOptions=(p.schedules||[]).map(item=>'<option value="'+item.id+'" data-start="'+new Date(item.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",hour12:false})+'" data-end="'+new Date(new Date(item.endsAt).getTime()-30*60000).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",hour12:false})+'" data-date="'+new Date(item.startsAt).toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"})+'">'+new Date(item.startsAt).toLocaleDateString("pt-BR")+' · '+new Date(item.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+'–'+new Date(item.endsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(item.doctor.name)+' · '+esc(item.specialty)+' · '+esc(item.remaining)+' vaga(s)</option>').join("");
+  const scheduleOptions=(p.schedules||[]).map(item=>'<option value="'+item.id+'" data-start="'+new Date(item.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",hour12:false})+'" data-end="'+new Date(new Date(item.endsAt).getTime()-30*60000).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",hour12:false})+'" data-date="'+String(item.date).slice(0,10)+'">'+new Date(item.startsAt).toLocaleDateString("pt-BR")+' · '+new Date(item.startsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+'–'+new Date(item.endsAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(item.doctor.name)+' · '+esc(item.specialty)+' · '+esc(item.remaining)+' vaga(s)</option>').join("");
   $("#reception-service-requests").innerHTML=r.requests.length?r.requests.map(item=>{
    const proposalSent=item.status==="PROPOSAL_SENT",locked=["CONFIRMED","COMPLETED","CLOSED","CANCELLED","EXPIRED"].includes(item.status);
    const schedule=item.proposedPeriodSchedule;
@@ -985,7 +985,7 @@ $("#reception-service-requests").addEventListener("click",async e=>{
  const save=e.target.closest("[data-save-service-request]");
  if(proposal){
   const id=proposal.dataset.sendServiceProposal,card=proposal.closest("[data-request-id]"),periodSelect=card?.querySelector("[data-proposal-period]"),periodId=periodSelect?.value,time=card?.querySelector("[data-proposal-time]")?.value,selected=periodSelect?.selectedOptions?.[0],date=selected?.dataset.date,orientation=card?.querySelector("[data-request-orientation]")?.value||"";
-  if(!periodId||!time||!date){toast("Selecione o período e o horário da consulta.");return}
+  if(!periodId||!time||!date||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date)||!/^[0-9]{2}:[0-9]{2}$/.test(time)){toast("Selecione um período e horário válidos. Atualize os períodos se necessário.");return}
   proposal.disabled=true;
   try{const d=await api("/api/reception/service-requests/"+encodeURIComponent(id)+"/proposal",{method:"PATCH",body:JSON.stringify({periodScheduleId:periodId,proposedStartsAt:date+"T"+time+":00-03:00",orientation})});toast(d.message);await loadReceptionData()}
   catch(error){toast(error.message,"error");proposal.disabled=false}
