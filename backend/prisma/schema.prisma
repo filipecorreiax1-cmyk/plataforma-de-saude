@@ -117,6 +117,17 @@ enum MedicationReservationStatus {
   RELEASED
   EXPIRED
   DISPENSED
+  TRANSFERRING
+}
+
+enum PharmacyPickupChangeStatus {
+  REQUESTED
+  APPROVED
+  IN_TRANSIT
+  PENDING
+  COMPLETED
+  REJECTED
+  CANCELLED
 }
 
 enum PharmacyCitizenRequestStatus {
@@ -298,6 +309,7 @@ model User {
   medicationReservationsCreated MedicationReservation[] @relation("MedicationReservationCreatedBy")
   pharmacyCitizenRequestsReviewed PharmacyCitizenRequest[] @relation("PharmacyCitizenRequestReviewer")
   medicationReservationsReleased MedicationReservation[] @relation("MedicationReservationReleasedBy")
+  pharmacyPickupChangesReviewed PharmacyPickupChange[] @relation("PharmacyPickupChangeReviewer")
   dispensationsMade Dispensation[] @relation("DispensationActor")
 }
 
@@ -600,6 +612,7 @@ model PatientRecord {
   addressConfirmedBy User? @relation("AddressConfirmationActor", fields: [addressConfirmedById], references: [id], onDelete: SetNull)
   encounters InPersonEncounter[]
   medicationReservations MedicationReservation[]
+  pharmacyPickupChanges PharmacyPickupChange[]
   pharmacyCitizenRequests PharmacyCitizenRequest[]
   dispensations Dispensation[]
   reviews PatientReview[]
@@ -827,6 +840,8 @@ model PharmacyLocation {
   inventorySessions InventorySession[] 
   transfersOut StockTransfer[] @relation("StockTransferSource")
   transfersIn StockTransfer[] @relation("StockTransferDestination")
+  pickupChangesFrom PharmacyPickupChange[] @relation("PickupChangeSource")
+  pickupChangesTo PharmacyPickupChange[] @relation("PickupChangeDestination")
   @@index([healthUnitId, active])
   @@index([municipality, type, habilitationStatus])
 }
@@ -963,6 +978,7 @@ model MedicationReservation {
   createdBy             User                       @relation("MedicationReservationCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   releasedBy            User?                      @relation("MedicationReservationReleasedBy", fields: [releasedById], references: [id], onDelete: Restrict)
   dispensation          Dispensation?
+  pickupChanges         PharmacyPickupChange[]
   @@index([pharmacyLocationId, status, expiresAt])
   @@index([patientRecordId, status, createdAt])
   @@index([batchId, status, expiresAt])
@@ -991,6 +1007,36 @@ model PharmacyCitizenRequest {
   @@index([patientRecordId, status, createdAt])
   @@index([pharmacyLocationId, status, createdAt])
   @@index([medicationId, pharmacyLocationId, program])
+}
+
+
+/// Solicitação do cidadão para alterar o local de retirada de uma reserva existente.
+/// A reserva permanece vinculada ao cidadão durante todo o transporte e ocorrências.
+model PharmacyPickupChange {
+  id                 String                    @id @default(uuid())
+  reservationId      String
+  patientRecordId    String
+  sourceLocationId   String
+  destinationLocationId String
+  status             PharmacyPickupChangeStatus @default(REQUESTED)
+  requestNote        String?                   @db.VarChar(500)
+  pendingReason      String?                   @db.VarChar(1000)
+  transferId         String?                   @unique
+  reviewedById       String?
+  requestedAt        DateTime                  @default(now())
+  reviewedAt         DateTime?
+  completedAt        DateTime?
+  updatedAt          DateTime                  @updatedAt
+  reservation        MedicationReservation     @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  patientRecord      PatientRecord             @relation(fields: [patientRecordId], references: [id], onDelete: Restrict)
+  sourceLocation     PharmacyLocation          @relation("PickupChangeSource", fields: [sourceLocationId], references: [id], onDelete: Restrict)
+  destinationLocation PharmacyLocation         @relation("PickupChangeDestination", fields: [destinationLocationId], references: [id], onDelete: Restrict)
+  transfer           StockTransfer?            @relation(fields: [transferId], references: [id], onDelete: Restrict)
+  reviewedBy         User?                     @relation("PharmacyPickupChangeReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  @@index([patientRecordId, status, requestedAt])
+  @@index([sourceLocationId, status, requestedAt])
+  @@index([destinationLocationId, status, requestedAt])
+  @@index([reservationId, status])
 }
 
 /// Registro definitivo de entrega; só é criado quando o medicamento é fisicamente entregue.
@@ -1104,6 +1150,7 @@ model StockTransfer {
   items                 StockTransferItem[]
   incident              StockTransferIncident?
   returnProcess         StockTransferReturn?
+  pickupChange          PharmacyPickupChange?
   @@index([sourceLocationId, status, requestedAt])
   @@index([destinationLocationId, status, requestedAt])
 }

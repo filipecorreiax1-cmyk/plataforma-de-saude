@@ -132,3 +132,14 @@ Antes de escolher o provedor de armazenamento, validar disponibilidade, credenci
 - Provedor de armazenamento de imagens e documentos.
 
 Estas decisões devem ser cadastráveis/configuráveis por gestão autorizada, sem codificar uma regra clínica ou administrativa não confirmada.
+
+
+## Mudança do local de retirada pelo cidadão
+
+O cidadão pode solicitar a mudança de uma reserva ativa para outra farmácia municipal habilitada, desde que a unidade de destino tenha regra vigente para o mesmo medicamento e programa. A solicitação não altera a reserva por si só.
+
+A equipe da farmácia de origem revisa a solicitação e a encaminha ao fluxo existente de transferência de estoque. A reserva passa para o estado interno `TRANSFERRING` somente no despacho físico; até lá permanece ativa na origem. O despacho não libera uma nova reserva nem permite dispensação durante o transporte.
+
+A farmácia de destino precisa confirmar o recebimento integral, sem divergência, e continuar habilitada. Só então a mesma reserva é vinculada ao lote e à farmácia de destino, com novo prazo calculado pela regra vigente e nova movimentação de reserva. A operação preserva o identificador da reserva e o histórico.
+
+Se houver ocorrência, a solicitação fica `PENDING`, a reserva permanece em `TRANSFERRING` e nenhuma dispensação é permitida. A conferência física só conclui a mudança quando a quantidade integral reservada é aceita, sem quarentena, devolução ou falta. Recebimento parcial, avaria, quarentena, falta ou devolução mantêm a mudança pendente para resolução da equipe. O fluxo não cria uma segunda reserva nem credita quantidade não aceita.
