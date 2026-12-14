@@ -1,6 +1,6 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation}=require("../src/pharmacy-domain");
+const {calculateAvailableQuantity,reservationExpiresAt,isPharmacyLocationEligible,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation}=require("../src/pharmacy-domain");
 
 test("saldo disponível desconta reservas sem alterar saldo físico",()=>{
  assert.equal(calculateAvailableQuantity(20,7,"AVAILABLE",new Date("2027-01-01"),new Date("2026-12-01")),13);
@@ -54,4 +54,16 @@ test("saldo disponível desconta reservas e quantidade segregada em quarentena",
 test("quarentena não torna lote bloqueado disponível",()=>{
  const now=new Date("2026-12-01");
  assert.equal(calculateAvailableQuantity(20,0,"QUARANTINE",new Date("2027-01-01"),now,5),0);
+});
+
+test("dispensação exige farmácia ativa, habilitada, vigente e do município do cidadão",()=>{
+ const now=new Date("2026-12-14T12:00:00.000Z");
+ const location={municipality:"Capelinha",active:true,habilitationStatus:"ACTIVE",habilitatedFrom:new Date("2026-01-01T00:00:00.000Z"),habilitatedUntil:new Date("2027-01-01T00:00:00.000Z"),healthUnitId:"unit-1",healthUnit:{active:true}};
+ assert.equal(isPharmacyLocationEligible(location,"Capelinha",now),true);
+ assert.equal(isPharmacyLocationEligible(location,"Outro município",now),false);
+ assert.equal(isPharmacyLocationEligible({...location,active:false},"Capelinha",now),false);
+ assert.equal(isPharmacyLocationEligible({...location,habilitationStatus:"PENDING"},"Capelinha",now),false);
+ assert.equal(isPharmacyLocationEligible({...location,habilitatedUntil:new Date("2026-12-14T11:59:59.000Z")},"Capelinha",now),false);
+ assert.equal(isPharmacyLocationEligible({...location,healthUnit:{active:false}},"Capelinha",now),false);
+ assert.equal(isPharmacyLocationEligible({...location,healthUnitId:null,healthUnit:null},"Capelinha",now),true);
 });

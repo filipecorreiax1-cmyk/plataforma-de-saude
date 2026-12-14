@@ -501,12 +501,14 @@ Continuam pendentes antes de integração: teste isolado de ponta a ponta com co
 - Reservas expiradas deixam de reduzir o saldo disponível imediatamente pelo critério de validade. Ao atualizar a fila, são marcadas como expiradas e recebem movimento de liberação no histórico.
 - Cancelamento exige justificativa e libera a quantidade sem alterar o saldo físico.
 - A dispensação exige permissão `DISPENSE`, 2FA para farmacêutico, confirmação da identidade, conferência documental e reserva ativa/vigente.
+- Antes da baixa física, o backend revalida que a farmácia vinculada à reserva continua ativa, habilitada, dentro da vigência e no município do cidadão. Se perder a habilitação, a entrega é bloqueada e a reserva permanece preservada para tratamento pela equipe.
 - A baixa física e o movimento `DISPENSE` são gravados na mesma transação que encerra a reserva e cria o registro de entrega.
 - Perdas, bloqueios, inventários e transferências não podem consumir quantidades comprometidas em reservas ativas.
 
 ### Limitações desta etapa
 - A referência da receita/documento e o checklist conferido são registrados, mas os arquivos digitais ainda não são enviados ou armazenados; o storage privado permanece pendente.
-- O fluxo de reserva é iniciado pela equipe farmacêutica após conferência; a solicitação autônoma pelo cidadão no portal e a escolha prévia de outra farmácia habilitada ainda precisam ser desenvolvidas.
+- O cidadão pode escolher, no catálogo do próprio município, qualquer farmácia ativa e habilitada que tenha regra vigente para o medicamento/programa. A solicitação, reserva e retirada ficam vinculadas à farmácia escolhida.
+- Depois de criada a reserva, a retirada ocorre no estabelecimento que a mantém. Para retirar em outro local, é necessário fluxo formal de transferência e nova reserva; o sistema não redireciona saldo ou reserva silenciosamente.
 - A expiração é refletida imediatamente no cálculo de saldo e consolidada no estado/histórico quando a fila de reservas é consultada. Ainda não há tarefa agendada externa para atualizar reservas sem acesso à fila.
 - O comprovante formal de dispensação e assinatura/recibo do cidadão ainda precisam ser desenvolvidos.
 - Não foram realizados testes de integração com banco isolado nem validação visual manual em navegador.
@@ -515,9 +517,9 @@ Continuam pendentes antes de integração: teste isolado de ponta a ponta com co
 ## 19. Solicitação de medicamentos pelo cidadão
 
 - O cidadão autenticado consulta o catálogo das farmácias municipais habilitadas do próprio município.
-- O catálogo mostra somente combinações medicamento/programa/local com regra vigente e saldo disponível positivo; não expõe lote, quantidade física ou quantidade reservada.
+- O catálogo mostra combinações medicamento/programa/local com regra vigente e identifica se há saldo disponível ou se o pedido ficará aguardando reposição; não expõe lote, quantidade física ou quantidade reservada.
 - A disponibilidade é uma fotografia no momento da consulta. O backend revalida habilitação, regra, validade dos lotes e saldo no envio do pedido.
-- O pedido é vinculado ao mesmo `PatientRecord` municipal, medicamento, programa e farmácia escolhida.
+- O pedido é vinculado ao mesmo `PatientRecord` municipal, medicamento, programa e farmácia escolhida. O cidadão não fica limitado à farmácia da unidade de referência: pode selecionar qualquer estabelecimento habilitado no catálogo do município, desde que a regra local daquele medicamento/programa esteja vigente.
 - Um pedido em aberto para o mesmo medicamento impede duplicidade pelo mesmo cadastro.
 - Estados previstos: recebido, em análise, aguardando documentos, aprovado para próxima etapa, não aprovado, cancelado e concluído.
 - O pedido do cidadão **não cria reserva**, não bloqueia saldo e não garante dispensação. A reserva só pode ocorrer depois da análise da equipe farmacêutica e da conferência documental.
