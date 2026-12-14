@@ -28,7 +28,7 @@ function finishOperation(){
  const node=document.querySelector("#operation-status");
  node?.classList.remove("is-visible");
 }
-const api=async(u,o={})=>{const method=(o.method||"GET").toUpperCase(),mutating=["POST","PATCH","PUT","DELETE"].includes(method),trackOperation=mutating&&!String(u).startsWith("/api/auth/");if(trackOperation)startOperation(method);try{const r=await fetch(u,{...o,credentials:"same-origin",headers:{...(o.body instanceof Blob?{}:{"Content-Type":"application/json"}),...(o.headers||{})}}),d=await r.json().catch(()=>({}));if(!r.ok){const error=Error(d.error||"Não foi possível concluir.");error.requestId=d.requestId||r.headers.get("X-Request-Id")||"";throw error;}if(trackOperation)finishOperation();return d}catch(error){if(trackOperation)finishOperation();throw error}};
+const api=async(u,o={})=>{const method=(o.method||"GET").toUpperCase(),mutating=["POST","PATCH","PUT","DELETE"].includes(method),trackOperation=mutating&&!String(u).startsWith("/api/auth/");if(trackOperation)startOperation(method);try{const r=await fetch(u,{...o,credentials:"same-origin",headers:{...(o.body instanceof Blob?{}:{"Content-Type":"application/json"}),...(o.headers||{})}}),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Não foi possível concluir.");if(trackOperation)finishOperation();return d}catch(error){if(trackOperation)finishOperation();throw error}};
 const toast=(message,state="notice")=>showOperationStatus(message,state);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
@@ -918,7 +918,7 @@ $("#pharmacy-location-form").onsubmit=async e=>{
   const body={code:$("#pharmacy-code").value,name:$("#pharmacy-name").value,type:$("#pharmacy-type").value,municipality:$("#pharmacy-municipality").value,address:$("#pharmacy-address").value,healthUnitId:$("#pharmacy-health-unit").value||null};
   const d=await api("/api/admin/pharmacy/locations",{method:"POST",body:JSON.stringify(body)});
   message.textContent=d.message;e.target.reset();await loadPharmacyLocations();
- }catch(x){message.textContent=x.message+(x.requestId?" Referência: "+x.requestId:"")}
+ }catch(x){message.textContent=x.message}
 };
 $("#pharmacy-location-list").addEventListener("submit",async e=>{
  const form=e.target.closest("[data-pharmacy-habilitation]");if(!form)return;e.preventDefault();
