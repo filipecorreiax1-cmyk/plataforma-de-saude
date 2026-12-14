@@ -1008,7 +1008,7 @@ app.get("/api/admin/pharmacy/transfers",auth(),roles("ADMIN","PHARMACIST"),async
   if(req.user.role==="PHARMACIST")where.OR=[{sourceLocation:{staffPermissions:{some:{userId:req.user.id,permission:{in:["STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_TRANSFER_RECEIVE"]},revokedAt:null,validFrom:{lte:new Date()},OR:[{validUntil:null},{validUntil:{gt:new Date()}}]}}}},{destinationLocation:{staffPermissions:{some:{userId:req.user.id,permission:{in:["STOCK_TRANSFER_RECEIVE","STOCK_TRANSFER_APPROVE","STOCK_ADJUST_APPROVE"]},revokedAt:null,validFrom:{lte:new Date()},OR:[{validUntil:null},{validUntil:{gt:new Date()}}]}}}}];
   if(req.query.locationId)where.AND=[{OR:[{sourceLocationId:req.query.locationId},{destinationLocationId:req.query.locationId}]}];
   if(req.query.status)where.status=req.query.status;
-  const found=await prisma.stockTransfer.findMany({where,include:{sourceLocation:{select:{id:true,code:true,name:true}},destinationLocation:{select:{id:true,code:true,name:true}},items:{include:{sourceBatch:{include:{medication:{select:{name:true,activeIngredient:true,concentration:true,unitOfMeasure:true}}}},receivedBatch:true}},incident:{include:{reportedBy:{select:{id:true,name:true}},reviewedBy:{select:{id:true,name:true}},resolvedBy:{select:{id:true,name:true}},physicalReceipt:{include:{confirmedBy:{select:{id:true,name:true}}}}}},returnProcess:{include:{createdBy:{select:{id:true,name:true}},dispatchedBy:{select:{id:true,name:true}},receivedBy:{select:{id:true,name:true}}}}},orderBy:{requestedAt:"desc"},take:100});
+  const found=await prisma.stockTransfer.findMany({where,include:{sourceLocation:{select:{id:true,code:true,name:true}},destinationLocation:{select:{id:true,code:true,name:true}},items:{include:{sourceBatch:{include:{medication:{select:{name:true,activeIngredient:true,concentration:true,unitOfMeasure:true}}}},receivedBatch:true}},incident:{include:{reportedBy:{select:{id:true,name:true}},reviewedBy:{select:{id:true,name:true}},resolvedBy:{select:{id:true,name:true}},physicalReceipt:{include:{confirmedBy:{select:{id:true,name:true}}}}}},returnProcess:{include:{createdBy:{select:{id:true,name:true}},dispatchedBy:{select:{id:true,name:true}},receivedBy:{select:{id:true,name:true}}}},pickupChange:{include:{reservation:{include:{batch:{include:{medication:{select:{name:true,concentration:true}}}}}},patientRecord:{select:{name:true,cpfLast4:true,susLast4:true}}}}},orderBy:{requestedAt:"desc"},take:100});
   const transfers=req.user.role==="ADMIN"?found:(await Promise.all(found.map(async t=>({transfer:t,source:await hasPharmacyPermission(req.user,t.sourceLocationId,["STOCK_TRANSFER_REQUEST","STOCK_TRANSFER_APPROVE","STOCK_TRANSFER_RECEIVE"],req.authClaims?.mfa===true),destination:await hasPharmacyPermission(req.user,t.destinationLocationId,["STOCK_TRANSFER_RECEIVE","STOCK_TRANSFER_APPROVE","STOCK_ADJUST_APPROVE"],req.authClaims?.mfa===true)})))).filter(x=>x.source||x.destination).map(x=>x.transfer);
   res.json({transfers});
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível consultar as transferências."})}
@@ -1077,7 +1077,7 @@ app.post("/api/admin/pharmacy/transfers/:transferId/dispatch",auth(),roles("ADMI
   if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
   if(!await requirePharmacyPermission(req,res,pre.sourceLocationId,["STOCK_TRANSFER_APPROVE"]))return;
   const result=await prisma.$transaction(async tx=>{
-   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:true}});
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:true,pickupChange:{include:{reservation:true}}}});
    if(!t)throw Object.assign(new Error("Transferência não encontrada."),{status:404});
    if(t.status!=="APPROVED")throw Object.assign(new Error("Somente transferência aprovada pode ser despachada."),{status:409});
    if(t.approvedById===req.user.id)throw Object.assign(new Error("O aprovador não pode executar o despacho desta transferência."),{status:403});
@@ -1085,7 +1085,9 @@ app.post("/api/admin/pharmacy/transfers/:transferId/dispatch",auth(),roles("ADMI
     const batch=await tx.medicationBatch.findUnique({where:{id:item.sourceBatchId}});
     const now=new Date();
     if(!batch||batch.pharmacyLocationId!==t.sourceLocationId||batch.status!=="AVAILABLE"||batch.expiresAt<=now)throw Object.assign(new Error("Um lote não está mais apto para despacho."),{status:409});
-    const reserved=await tx.medicationReservation.aggregate({where:{batchId:batch.id,status:"ACTIVE",expiresAt:{gt:now}},_sum:{quantity:true}});const available=batch.quantityOnHand-(batch.quantityQuarantined||0)-(reserved._sum.quantity||0);
+    const reserved=await tx.medicationReservation.aggregate({where:{batchId:batch.id,status:"ACTIVE",expiresAt:{gt:now}},_sum:{quantity:true}});let reservedQuantity=reserved._sum.quantity||0;
+    if(t.pickupChange){const r=t.pickupChange.reservation;if(!r||r.status!=="ACTIVE"||r.batchId!==batch.id||r.quantity!==item.quantity)throw Object.assign(new Error("A reserva vinculada à mudança não corresponde ao lote e à quantidade despachados."),{status:409});reservedQuantity=Math.max(0,reservedQuantity-r.quantity);}
+    const available=batch.quantityOnHand-(batch.quantityQuarantined||0)-reservedQuantity;
     if(available<item.quantity)throw Object.assign(new Error("O lote possui reservas ativas e não há saldo livre suficiente para o despacho."),{status:409});
     const changed=await tx.medicationBatch.updateMany({where:{id:batch.id,quantityOnHand:{gte:item.quantity},status:"AVAILABLE",expiresAt:{gt:now}},data:{quantityOnHand:{decrement:item.quantity}}});
     if(changed.count!==1)throw Object.assign(new Error("Saldo insuficiente ou alterado durante o despacho. Atualize e tente novamente."),{status:409});
@@ -1093,6 +1095,7 @@ app.post("/api/admin/pharmacy/transfers/:transferId/dispatch",auth(),roles("ADMI
     const after=await tx.medicationBatch.findUnique({where:{id:batch.id}});
     if(after.quantityOnHand===0)await tx.medicationBatch.update({where:{id:batch.id},data:{status:"DEPLETED"}});
    }
+   if(t.pickupChange){await tx.medicationReservation.update({where:{id:t.pickupChange.reservationId},data:{status:"TRANSFERRING"}});await tx.pharmacyPickupChange.update({where:{id:t.pickupChange.id},data:{status:"IN_TRANSIT",pendingReason:null}});}
    return tx.stockTransfer.update({where:{id:t.id},data:{status:"DISPATCHED",dispatchedById:req.user.id,dispatchedAt:new Date(),documentReference:d.documentReference},include:{items:true}});
   },{isolationLevel:"Serializable",maxWait:10000,timeout:30000});
   await log(req.user.id,"PHARMACY_TRANSFER_DISPATCHED","StockTransfer",result.id);
@@ -1111,7 +1114,7 @@ app.post("/api/admin/pharmacy/transfers/:transferId/incident",auth(),roles("ADMI
   if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
   if(!await requirePharmacyPermission(req,res,pre.destinationLocationId,["STOCK_TRANSFER_RECEIVE"]))return;
   const result=await prisma.$transaction(async tx=>{
-   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:true,incident:true}});
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:true,incident:true,pickupChange:true}});
    if(!t)throw Object.assign(new Error("Transferência não encontrada."),{status:404});
    if(t.status!=="DISPATCHED"||t.incident)throw Object.assign(new Error("Somente transferências despachadas e sem ocorrência anterior podem receber um registro de divergência."),{status:409});
    if(t.dispatchedById===req.user.id)throw Object.assign(new Error("Quem despachou não pode registrar a conferência de recebimento da própria transferência."),{status:403});
@@ -1128,6 +1131,7 @@ app.post("/api/admin/pharmacy/transfers/:transferId/incident",auth(),roles("ADMI
     incidentType:d.incidentType,details:d.details,reportedItems:d.items
    }});
    const transfer=await tx.stockTransfer.update({where:{id:t.id},data:{status:"INCIDENT"}});
+   if(t.pickupChange)await tx.pharmacyPickupChange.update({where:{id:t.pickupChange.id},data:{status:"PENDING",pendingReason:d.details}});
    return {incident,transfer};
   },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});
   await log(req.user.id,"PHARMACY_TRANSFER_INCIDENT_REPORTED","StockTransferIncident",result.incident.id);
@@ -1346,7 +1350,7 @@ app.post("/api/admin/pharmacy/transfers/:transferId/receive",auth(),roles("ADMIN
   if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
   if(!await requirePharmacyPermission(req,res,pre.destinationLocationId,["STOCK_TRANSFER_RECEIVE"]))return;
   const result=await prisma.$transaction(async tx=>{
-   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:{include:{sourceBatch:true}}}});
+   const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:{include:{sourceBatch:true}},pickupChange:{include:{reservation:true}}}});
    if(!t)throw Object.assign(new Error("Transferência não encontrada."),{status:404});
    if(t.status!=="DISPATCHED"||t.incident)throw Object.assign(new Error("A transferência não está liberada para recebimento. Verifique se há ocorrência registrada."),{status:409});
    if(t.dispatchedById===req.user.id)throw Object.assign(new Error("Quem despachou não pode confirmar o recebimento da própria transferência."),{status:403});
@@ -1365,6 +1369,22 @@ app.post("/api/admin/pharmacy/transfers/:transferId/receive",auth(),roles("ADMIN
     await tx.stockMovement.create({data:{batchId:dest.id,pharmacyLocationId:t.destinationLocationId,movementType:"TRANSFER_IN",quantity:input.receivedQuantity,sourceLocationId:t.sourceLocationId,destinationLocationId:t.destinationLocationId,referenceType:"TRANSFER",referenceId:t.id,documentReference:d.documentReference,reason:"Recebimento conferido no destino",actorId:req.user.id}});
     await tx.stockTransferItem.update({where:{id:item.id},data:{receivedBatchId:dest.id}});
     received.push(dest);
+   }
+   if(t.pickupChange){
+    const change=t.pickupChange,reservation=change.reservation;
+    if(t.items.length!==1||received.length!==1||!reservation||reservation.status!=="TRANSFERRING"||received[0].quantityOnHand<reservation.quantity||t.items[0].quantity!==reservation.quantity)throw Object.assign(new Error("A transferência não corresponde integralmente à reserva original. A mudança permanecerá pendente para análise."),{status:409});
+    const patient=await tx.patientRecord.findUnique({where:{id:reservation.patientRecordId},select:{municipality:true,referenceHealthUnit:{select:{municipality:true}}}});
+    const destination=await tx.pharmacyLocation.findUnique({where:{id:t.destinationLocationId},select:{id:true,municipality:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}});
+    const municipality=patient?.municipality||patient?.referenceHealthUnit?.municipality;
+    if(!isPharmacyLocationEligible(destination,municipality,new Date()))throw Object.assign(new Error("A farmácia de destino deixou de estar habilitada. A reserva permanece em transferência e a mudança ficará pendente."),{status:409});
+    const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:reservation.batchId? t.items[0].sourceBatch.medicationId:undefined,pharmacyLocationId:t.destinationLocationId,program:reservation.program,enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:new Date()}}]},{OR:[{validUntil:null},{validUntil:{gt:new Date()}}]}]},select:{reservationHours:true,requiredDocuments:true}});
+    if(!rule)throw Object.assign(new Error("A regra do medicamento deixou de estar vigente no destino. A mudança ficará pendente."),{status:409});
+    const missing=missingRequiredDocuments(rule.requiredDocuments,reservation.confirmedDocuments);
+    if(missing.length)throw Object.assign(new Error("O destino exige documentos adicionais: "+missing.join(", ")+". A mudança ficará pendente."),{status:409});
+    const expiresAt=reservationExpiresAt(new Date(),rule.reservationHours);
+    await tx.medicationReservation.update({where:{id:reservation.id},data:{pharmacyLocationId:t.destinationLocationId,batchId:received[0].id,status:"ACTIVE",expiresAt,releasedAt:null,releasedById:null,releaseReason:null}});
+    await tx.stockMovement.create({data:{batchId:received[0].id,pharmacyLocationId:t.destinationLocationId,movementType:"RESERVATION_HOLD",quantity:reservation.quantity,referenceType:"RESERVATION",referenceId:reservation.id,reason:"Reserva preservada após transferência concluída a pedido do cidadão.",actorId:req.user.id}});
+    await tx.pharmacyPickupChange.update({where:{id:change.id},data:{status:"COMPLETED",completedAt:new Date(),pendingReason:null}});
    }
    const transfer=await tx.stockTransfer.update({where:{id:t.id},data:{status:"RECEIVED",receivedById:req.user.id,receivedAt:new Date(),documentReference:d.documentReference},include:{items:true}});
    return {transfer,received};
