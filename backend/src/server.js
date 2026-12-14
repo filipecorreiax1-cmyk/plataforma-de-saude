@@ -1411,7 +1411,7 @@ app.post("/api/admin/pharmacy/transfers/:transferId/receive",auth(),roles("ADMIN
   },{maxWait:10000,timeout:30000});
   await log(req.user.id,"PHARMACY_TRANSFER_RECEIVED","StockTransfer",result.transfer.id);
   res.json({...result,message:"Recebimento conferido. O estoque do destino foi creditado somente após a confirmação."});
- }catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível confirmar o recebimento."})}
+ }catch(e){if(e.status===409)await prisma.pharmacyPickupChange.updateMany({where:{transferId:req.params.transferId,status:"IN_TRANSIT"},data:{status:"PENDING",pendingReason:e.message||"A conferência exige análise da equipe."}}).catch(()=>{});logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível confirmar o recebimento."})}
 });
 // Bloqueios e perdas de estoque por lote, com autorização local e justificativa obrigatória.
 app.patch("/api/admin/pharmacy/locations/:locationId/stock/batches/:batchId/status",auth(),roles("ADMIN","PHARMACIST"),async(req,res)=>{
