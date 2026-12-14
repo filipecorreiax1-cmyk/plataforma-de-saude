@@ -1,6 +1,6 @@
 require("dotenv").config();
 const path=require("node:path"),crypto=require("node:crypto"),{Readable}=require("node:stream"),express=require("express"),helmet=require("helmet"),cookieParser=require("cookie-parser"),rateLimit=require("express-rate-limit"),bcrypt=require("bcryptjs"),jwt=require("jsonwebtoken"),speakeasy=require("speakeasy"),{PrismaClient}=require("@prisma/client"),{z}=require("zod");
-const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation,isPharmacyLocationEligible,isPharmacyRuleValid,canCompletePickupChange}=require("./pharmacy-domain");
+const {calculateAvailableQuantity,reservationExpiresAt,reservationExpiresAtForBatch,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation,isPharmacyLocationEligible,isPharmacyRuleValid,canCompletePickupChange}=require("./pharmacy-domain");
 const {isPharmacyPermissionValid}=require("./pharmacy-permissions");
 const app=express(),prisma=new PrismaClient(),PORT=process.env.PORT||3000,SECRET=process.env.JWT_SECRET;
 if (!SECRET || SECRET.length < 32) {
@@ -1020,7 +1020,7 @@ app.post("/api/admin/pharmacy/pickup-changes/:changeId/complete",auth(),roles("A
    if(batch.status!=="AVAILABLE"||batch.expiresAt<=today||available<change.reservation.quantity)throw Object.assign(new Error("O lote ainda não possui a quantidade integral e disponível para proteger a reserva. A solicitação continua pendente."),{status:409});
    const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:batch.medicationId,pharmacyLocationId:change.destinationLocationId,program:change.reservation.program,enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:now}}]},{OR:[{validUntil:null},{validUntil:{gt:now}}]}]},select:{reservationHours:true,requiredDocuments:true}});
    if(!rule||missingRequiredDocuments(rule.requiredDocuments,change.reservation.confirmedDocuments).length)throw Object.assign(new Error("A regra ou os documentos obrigatórios do destino ainda não permitem concluir a mudança. A solicitação continua pendente."),{status:409});
-   const expiresAt=reservationExpiresAt(now,rule.reservationHours);
+   const expiresAt=reservationExpiresAtForBatch(now,rule.reservationHours,batch.expiresAt);
    const reservation=await tx.medicationReservation.update({where:{id:change.reservationId},data:{pharmacyLocationId:change.destinationLocationId,batchId:batch.id,status:"ACTIVE",expiresAt,releasedAt:null,releasedById:null,releaseReason:null}});
    await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:change.destinationLocationId,movementType:"RESERVATION_HOLD",quantity:reservation.quantity,referenceType:"RESERVATION",referenceId:reservation.id,reason:"Reserva reativada no destino após resolução documentada da pendência: "+d.note,actorId:req.user.id}});
    const updated=await tx.pharmacyPickupChange.update({where:{id:change.id},data:{status:"COMPLETED",completedAt:now,pendingReason:null}});
@@ -1286,7 +1286,7 @@ app.post("/api/admin/pharmacy/transfers/:transferId/incident/physical-receipt",a
      const now2=new Date();
      const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:t.items[0].sourceBatch.medicationId,pharmacyLocationId:t.destinationLocationId,program:reservation.program,enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:now2}}]},{OR:[{validUntil:null},{validUntil:{gt:now2}}]}]},select:{reservationHours:true,requiredDocuments:true}});
      if(destinationBatch&&destinationBatch.status==="AVAILABLE"&&isPharmacyLocationEligible(destination,municipality,now2)&&rule&&!missingRequiredDocuments(rule.requiredDocuments,reservation.confirmedDocuments).length){
-      await tx.medicationReservation.update({where:{id:reservation.id},data:{pharmacyLocationId:t.destinationLocationId,batchId:destinationBatch.id,status:"ACTIVE",expiresAt:reservationExpiresAt(now2,rule.reservationHours),releasedAt:null,releasedById:null,releaseReason:null}});
+      await tx.medicationReservation.update({where:{id:reservation.id},data:{pharmacyLocationId:t.destinationLocationId,batchId:destinationBatch.id,status:"ACTIVE",expiresAt:reservationExpiresAtForBatch(now2,rule.reservationHours,destinationBatch.expiresAt),releasedAt:null,releasedById:null,releaseReason:null}});
       await tx.stockMovement.create({data:{batchId:destinationBatch.id,pharmacyLocationId:t.destinationLocationId,movementType:"RESERVATION_HOLD",quantity:reservation.quantity,referenceType:"RESERVATION",referenceId:reservation.id,reason:"Reserva preservada após resolução integral da ocorrência na transferência solicitada pelo cidadão.",actorId:req.user.id}});
       await tx.pharmacyPickupChange.update({where:{id:change.id},data:{status:"COMPLETED",completedAt:now2,pendingReason:null}});
      }else{
