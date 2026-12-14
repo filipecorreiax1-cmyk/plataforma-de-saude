@@ -1,6 +1,6 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {calculateAvailableQuantity,reservationExpiresAt,isPharmacyLocationEligible,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation}=require("../src/pharmacy-domain");
+const {calculateAvailableQuantity,reservationExpiresAt,isPharmacyLocationEligible,isPharmacyRuleValid,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation}=require("../src/pharmacy-domain");
 
 test("saldo disponível desconta reservas sem alterar saldo físico",()=>{
  assert.equal(calculateAvailableQuantity(20,7,"AVAILABLE",new Date("2027-01-01"),new Date("2026-12-01")),13);
@@ -66,4 +66,16 @@ test("dispensação exige farmácia ativa, habilitada, vigente e do município d
  assert.equal(isPharmacyLocationEligible({...location,habilitatedUntil:new Date("2026-12-14T11:59:59.000Z")},"Capelinha",now),false);
  assert.equal(isPharmacyLocationEligible({...location,healthUnit:{active:false}},"Capelinha",now),false);
  assert.equal(isPharmacyLocationEligible({...location,healthUnitId:null,healthUnit:null},"Capelinha",now),true);
+});
+
+test("regra local sem início ou fim definidos permanece vigente",()=>{
+ const now=new Date("2026-12-14T12:00:00.000Z");
+ assert.equal(isPharmacyRuleValid({enabled:true,validFrom:null,validUntil:null},now),true);
+ assert.equal(isPharmacyRuleValid({enabled:true,validFrom:new Date("2026-12-14T12:00:00.000Z"),validUntil:null},now),true);
+});
+test("transferência rejeita regra local desabilitada, futura ou expirada",()=>{
+ const now=new Date("2026-12-14T12:00:00.000Z");
+ assert.equal(isPharmacyRuleValid({enabled:false,validFrom:null,validUntil:null},now),false);
+ assert.equal(isPharmacyRuleValid({enabled:true,validFrom:new Date("2026-12-14T12:00:01.000Z"),validUntil:null},now),false);
+ assert.equal(isPharmacyRuleValid({enabled:true,validFrom:null,validUntil:new Date("2026-12-14T11:59:59.000Z")},now),false);
 });

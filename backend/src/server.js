@@ -1,6 +1,6 @@
 require("dotenv").config();
 const path=require("node:path"),crypto=require("node:crypto"),{Readable}=require("node:stream"),express=require("express"),helmet=require("helmet"),cookieParser=require("cookie-parser"),rateLimit=require("express-rate-limit"),bcrypt=require("bcryptjs"),jwt=require("jsonwebtoken"),speakeasy=require("speakeasy"),{PrismaClient}=require("@prisma/client"),{z}=require("zod");
-const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation,isPharmacyLocationEligible}=require("./pharmacy-domain");
+const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation,isPharmacyLocationEligible,isPharmacyRuleValid}=require("./pharmacy-domain");
 const {isPharmacyPermissionValid}=require("./pharmacy-permissions");
 const app=express(),prisma=new PrismaClient(),PORT=process.env.PORT||3000,SECRET=process.env.JWT_SECRET;
 if (!SECRET || SECRET.length < 32) {
@@ -995,8 +995,8 @@ app.post("/api/admin/pharmacy/transfers",auth(),roles("ADMIN","PHARMACIST"),asyn
     const batch=batches.find(x=>x.id===item.sourceBatchId);
     const reserved=await tx.medicationReservation.aggregate({where:{batchId:batch.id,status:"ACTIVE",expiresAt:{gt:now}},_sum:{quantity:true}});const available=batch.quantityOnHand-(batch.quantityQuarantined||0)-(reserved._sum.quantity||0);
     if(batch.status!=="AVAILABLE"||batch.expiresAt<=now||!batch.medication.active||available<item.quantity)throw Object.assign(new Error("Há lote indisponível, vencido, inativo ou com saldo disponível insuficiente após as reservas."),{status:409});
-    const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:batch.medicationId,pharmacyLocationId:d.destinationLocationId,enabled:true,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},select:{id:true}});
-    if(!rule)throw Object.assign(new Error("O destino não possui regra vigente para um dos medicamentos."),{status:409});
+    const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:batch.medicationId,pharmacyLocationId:d.destinationLocationId,enabled:true},select:{id:true,enabled:true,validFrom:true,validUntil:true}});
+    if(!isPharmacyRuleValid(rule,now))throw Object.assign(new Error("O destino não possui regra vigente para um dos medicamentos."),{status:409});
    }
    return tx.stockTransfer.create({data:{sourceLocationId:d.sourceLocationId,destinationLocationId:d.destinationLocationId,requestNote:d.requestNote,requestedById:req.user.id,items:{create:d.items.map(x=>({sourceBatchId:x.sourceBatchId,quantity:x.quantity}))}},include:{items:true}});
   },{isolationLevel:"Serializable",maxWait:10000,timeout:20000});

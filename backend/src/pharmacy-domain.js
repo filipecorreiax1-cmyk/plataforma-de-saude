@@ -19,6 +19,14 @@ function isPharmacyLocationEligible(location,municipality,now=new Date()){
  if(location.healthUnitId&&location.healthUnit?.active!==true)return false;
  return true;
 }
+function isPharmacyRuleValid(rule,now=new Date()){
+ if(!rule||rule.enabled!==true)return false;
+ const from=rule.validFrom==null?null:new Date(rule.validFrom);
+ const until=rule.validUntil==null?null:new Date(rule.validUntil);
+ if(from&&(!Number.isFinite(from.getTime())||from>now))return false;
+ if(until&&(!Number.isFinite(until.getTime())||until<=now))return false;
+ return true;
+}
 function missingRequiredDocuments(required=[],confirmed=[]){
  const accepted=new Set(confirmed);
  return required.filter(item=>!accepted.has(item));
@@ -26,4 +34,4 @@ function missingRequiredDocuments(required=[],confirmed=[]){
 function isCitizenRequestCancellable(status){return status==="REQUESTED"||status==="WAITING_DOCUMENTS";}
 function isCitizenRequestTransitionAllowed(current,next){const allowed={REQUESTED:["IN_REVIEW","WAITING_DOCUMENTS","REJECTED"],IN_REVIEW:["WAITING_DOCUMENTS","REJECTED"],WAITING_DOCUMENTS:["IN_REVIEW","REJECTED"]};return Boolean(allowed[current]?.includes(next));}
 function citizenRequestMatchesReservation(request,data){return Boolean(request&&request.status==="IN_REVIEW"&&request.pharmacyLocationId===data.pharmacyLocationId&&request.patientRecordId===data.patientRecordId&&request.medicationId===data.medicationId&&request.program===data.program&&Number.isInteger(data.quantity)&&data.quantity>0&&data.quantity<=request.requestedQuantity);}
-module.exports={calculateAvailableQuantity,reservationExpiresAt,isPharmacyLocationEligible,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation};
+module.exports={calculateAvailableQuantity,reservationExpiresAt,isPharmacyLocationEligible,isPharmacyRuleValid,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation};
