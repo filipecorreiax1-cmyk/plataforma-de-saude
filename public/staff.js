@@ -723,20 +723,44 @@ function renderRenameReference(total=renameReferenceItems.length){
 $("#rename-reference-search")?.addEventListener("input",()=>{clearTimeout(renameSearchDebounce);renameSearchDebounce=setTimeout(loadRenameReference,250)});
 let renameSearchDebounce;
 function parseRenameCsv(text){
- const rows=[];let row=[],cell="",quoted=false;
- for(let i=0;i<text.length;i++){const c=text[i],n=text[i+1];
-  if(c==='"'&&quoted&&n==='"'){cell+='"';i++}
-  else if(c==='"')quoted=!quoted;
-  else if(c===","&&!quoted){row.push(cell);cell=""}
-  else if((c==="\n"||c==="\r")&&!quoted){if(c==="\r"&&n==="\n")i++;row.push(cell);if(row.some(v=>v.trim()))rows.push(row);row=[];cell=""}
-  else cell+=c;
+ const rows=[];let row=[],cell="",quoted=false,closedQuote=false;
+ for(let i=0;i<text.length;i++){
+  const c=text[i],n=text[i+1];
+  if(quoted){
+   if(c==='"'&&n==='"'){cell+='"';i++}
+   else if(c==='"'){quoted=false;closedQuote=true}
+   else cell+=c;
+   continue;
+  }
+  if(c==='"'){
+   if(cell.length||closedQuote)throw new Error("CSV inválido: aspas em posição inesperada.");
+   quoted=true;
+  }else if(c===","){row.push(cell);cell="";closedQuote=false}
+  else if(c==="\n"||c==="\r"){
+   if(c==="\r"&&n==="\n")i++;
+   row.push(cell);
+   if(row.some(v=>v.trim()))rows.push(row);
+   row=[];cell="";closedQuote=false;
+  }else{
+   if(closedQuote&&!/\s/.test(c))throw new Error("CSV inválido: há conteúdo após o fechamento de aspas.");
+   if(!closedQuote)cell+=c;
+  }
  }
+ if(quoted)throw new Error("CSV inválido: existe um campo com aspas não fechadas.");
  row.push(cell);if(row.some(v=>v.trim()))rows.push(row);
  if(rows.length<2)throw new Error("O CSV precisa conter cabeçalho e pelo menos um medicamento.");
  const headers=rows.shift().map(v=>v.trim().replace(/^\uFEFF/,""));
  const required=["sourceKey","dcb","concentration","pharmaceuticalForm","fundingComponent","annex","sourceEdition","sourceReference"];
+ if(new Set(headers).size!==headers.length)throw new Error("CSV inválido: existem nomes de coluna repetidos.");
  if(required.some(k=>!headers.includes(k)))throw new Error("Cabeçalhos obrigatórios: "+required.join(", "));
- return rows.map(cols=>Object.fromEntries(headers.map((k,i)=>[k,(cols[i]||"").trim()])));
+ const allowedAnnexes=new Set(["I","II","III","V"]);
+ return rows.map((cols,index)=>{
+  if(cols.length!==headers.length)throw new Error("CSV inválido na linha "+(index+2)+": quantidade de colunas diferente do cabeçalho.");
+  const record=Object.fromEntries(headers.map((k,i)=>[k,cols[i].trim()]));
+  for(const key of required)if(!record[key])throw new Error("Campo obrigatório vazio na linha "+(index+2)+": "+key+".");
+  if(!allowedAnnexes.has(record.annex))throw new Error("Anexo inválido na linha "+(index+2)+". Use I, II, III ou V; o Anexo IV contém insumos.");
+  return record;
+ });
 }
 $("#rename-reference-file")?.addEventListener("change",async event=>{
  const file=event.target.files?.[0];if(!file)return;
