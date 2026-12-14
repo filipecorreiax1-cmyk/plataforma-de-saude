@@ -1285,7 +1285,9 @@ app.post("/api/admin/pharmacy/transfers/:transferId/incident/physical-receipt",a
      const municipality=patient?.municipality||patient?.referenceHealthUnit?.municipality;
      const now2=new Date();
      const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:t.items[0].sourceBatch.medicationId,pharmacyLocationId:t.destinationLocationId,program:reservation.program,enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:now2}}]},{OR:[{validUntil:null},{validUntil:{gt:now2}}]}]},select:{reservationHours:true,requiredDocuments:true}});
-     if(destinationBatch&&destinationBatch.status==="AVAILABLE"&&isPharmacyLocationEligible(destination,municipality,now2)&&rule&&!missingRequiredDocuments(rule.requiredDocuments,reservation.confirmedDocuments).length){
+     const reservedAtDestination=destinationBatch?await tx.medicationReservation.aggregate({where:{batchId:destinationBatch.id,status:"ACTIVE",expiresAt:{gt:now2}},_sum:{quantity:true}}):{_sum:{quantity:0}};
+     const availableAtDestination=destinationBatch?calculateAvailableQuantity(destinationBatch.quantityOnHand,reservedAtDestination._sum.quantity||0,destinationBatch.status,destinationBatch.expiresAt,today,destinationBatch.quantityQuarantined||0):0;
+     if(destinationBatch&&availableAtDestination>=reservation.quantity&&isPharmacyLocationEligible(destination,municipality,now2)&&rule&&!missingRequiredDocuments(rule.requiredDocuments,reservation.confirmedDocuments).length){
       await tx.medicationReservation.update({where:{id:reservation.id},data:{pharmacyLocationId:t.destinationLocationId,batchId:destinationBatch.id,status:"ACTIVE",expiresAt:reservationExpiresAtForBatch(now2,rule.reservationHours,destinationBatch.expiresAt),releasedAt:null,releasedById:null,releaseReason:null}});
       await tx.stockMovement.create({data:{batchId:destinationBatch.id,pharmacyLocationId:t.destinationLocationId,movementType:"RESERVATION_HOLD",quantity:reservation.quantity,referenceType:"RESERVATION",referenceId:reservation.id,reason:"Reserva preservada após resolução integral da ocorrência na transferência solicitada pelo cidadão.",actorId:req.user.id}});
       await tx.pharmacyPickupChange.update({where:{id:change.id},data:{status:"COMPLETED",completedAt:now2,pendingReason:null}});
@@ -1421,19 +1423,29 @@ app.post("/api/admin/pharmacy/transfers/:transferId/receive",auth(),roles("ADMIN
    }
    if(t.pickupChange){
     const change=t.pickupChange,reservation=change.reservation;
-    if(t.items.length!==1||received.length!==1||!reservation||reservation.status!=="TRANSFERRING"||received[0].quantityOnHand<reservation.quantity||t.items[0].quantity!==reservation.quantity)throw Object.assign(new Error("A transferência não corresponde integralmente à reserva original. A mudança permanecerá pendente para análise."),{status:409});
+    if(t.items.length!==1||received.length!==1||!reservation||reservation.status!=="TRANSFERRING"||t.items[0].quantity!==reservation.quantity)throw Object.assign(new Error("A transferência não corresponde integralmente à reserva original. A mudança permanecerá pendente para análise."),{status:409});
+    const now2=new Date(),today2=new Date(now2);today2.setUTCHours(0,0,0,0);
+    const reservedAtDestination=await tx.medicationReservation.aggregate({where:{batchId:received[0].id,status:"ACTIVE",expiresAt:{gt:now2}},_sum:{quantity:true}});
+    const availableAtDestination=calculateAvailableQuantity(received[0].quantityOnHand,reservedAtDestination._sum.quantity||0,received[0].status,received[0].expiresAt,today2,received[0].quantityQuarantined||0);
     const patient=await tx.patientRecord.findUnique({where:{id:reservation.patientRecordId},select:{municipality:true,referenceHealthUnit:{select:{municipality:true}}}});
     const destination=await tx.pharmacyLocation.findUnique({where:{id:t.destinationLocationId},select:{id:true,municipality:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}});
     const municipality=patient?.municipality||patient?.referenceHealthUnit?.municipality;
-    if(!isPharmacyLocationEligible(destination,municipality,new Date()))throw Object.assign(new Error("A farmácia de destino deixou de estar habilitada. A reserva permanece em transferência e a mudança ficará pendente."),{status:409});
-    const rule=await tx.pharmacyMedicationRule.findFirst({where:{medicationId:t.items[0].sourceBatch.medicationId,pharmacyLocationId:t.destinationLocationId,program:reservation.program,enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:new Date()}}]},{OR:[{validUntil:null},{validUntil:{gt:new Date()}}]}]},select:{reservationHours:true,requiredDocuments:true}});
-    if(!rule)throw Object.assign(new Error("A regra do medicamento deixou de estar vigente no destino. A mudança ficará pendente."),{status:409});
-    const missing=missingRequiredDocuments(rule.requiredDocuments,reservation.confirmedDocuments);
-    if(missing.length)throw Object.assign(new Error("O destino exige documentos adicionais: "+missing.join(", ")+". A mudança ficará pendente."),{status:409});
-    const expiresAt=reservationExpiresAtForBatch(new Date(),rule.reservationHours,received[0].expiresAt);
-    await tx.medicationReservation.update({where:{id:reservation.id},data:{pharmacyLocationId:t.destinationLocationId,batchId:received[0].id,status:"ACTIVE",expiresAt,releasedAt:null,releasedById:null,releaseReason:null}});
-    await tx.stockMovement.create({data:{batchId:received[0].id,pharmacyLocationId:t.destinationLocationId,movementType:"RESERVATION_HOLD",quantity:reservation.quantity,referenceType:"RESERVATION",referenceId:reservation.id,reason:"Reserva preservada após transferência concluída a pedido do cidadão.",actorId:req.user.id}});
-    await tx.pharmacyPickupChange.update({where:{id:change.id},data:{status:"COMPLETED",completedAt:new Date(),pendingReason:null}});
+    const eligible=isPharmacyLocationEligible(destination,municipality,now2);
+    const rule=eligible?await tx.pharmacyMedicationRule.findFirst({where:{medicationId:t.items[0].sourceBatch.medicationId,pharmacyLocationId:t.destinationLocationId,program:reservation.program,enabled:true,AND:[{OR:[{validFrom:null},{validFrom:{lte:now2}}]},{OR:[{validUntil:null},{validUntil:{gt:now2}}]}]},select:{reservationHours:true,requiredDocuments:true}}):null;
+    const missing=rule?missingRequiredDocuments(rule.requiredDocuments,reservation.confirmedDocuments):[];
+    let pendingReason=null;
+    if(!eligible)pendingReason="A farmácia de destino deixou de estar habilitada. A reserva permanece protegida até nova validação.";
+    else if(!rule)pendingReason="A regra do medicamento deixou de estar vigente no destino. A reserva permanece protegida até nova validação.";
+    else if(missing.length)pendingReason="O destino exige documentos adicionais: "+missing.join(", ")+". A reserva permanece protegida até regularização.";
+    else if(availableAtDestination<reservation.quantity)pendingReason="O saldo disponível no destino é insuficiente após descontar quarentena e outras reservas. A reserva permanece protegida até liberação de saldo.";
+    if(pendingReason){
+     await tx.pharmacyPickupChange.update({where:{id:change.id},data:{status:"PENDING",pendingReason}});
+    }else{
+     const expiresAt=reservationExpiresAtForBatch(now2,rule.reservationHours,received[0].expiresAt);
+     await tx.medicationReservation.update({where:{id:reservation.id},data:{pharmacyLocationId:t.destinationLocationId,batchId:received[0].id,status:"ACTIVE",expiresAt,releasedAt:null,releasedById:null,releaseReason:null}});
+     await tx.stockMovement.create({data:{batchId:received[0].id,pharmacyLocationId:t.destinationLocationId,movementType:"RESERVATION_HOLD",quantity:reservation.quantity,referenceType:"RESERVATION",referenceId:reservation.id,reason:"Reserva preservada após transferência concluída a pedido do cidadão.",actorId:req.user.id}});
+     await tx.pharmacyPickupChange.update({where:{id:change.id},data:{status:"COMPLETED",completedAt:now2,pendingReason:null}});
+    }
    }
    const transfer=await tx.stockTransfer.update({where:{id:t.id},data:{status:"RECEIVED",receivedById:req.user.id,receivedAt:new Date(),documentReference:d.documentReference},include:{items:true}});
    return {transfer,received};
