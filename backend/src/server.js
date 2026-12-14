@@ -1430,7 +1430,7 @@ app.post("/api/admin/pharmacy/transfers/:transferId/receive",auth(),roles("ADMIN
     if(!rule)throw Object.assign(new Error("A regra do medicamento deixou de estar vigente no destino. A mudança ficará pendente."),{status:409});
     const missing=missingRequiredDocuments(rule.requiredDocuments,reservation.confirmedDocuments);
     if(missing.length)throw Object.assign(new Error("O destino exige documentos adicionais: "+missing.join(", ")+". A mudança ficará pendente."),{status:409});
-    const expiresAt=reservationExpiresAt(new Date(),rule.reservationHours);
+    const expiresAt=reservationExpiresAtForBatch(new Date(),rule.reservationHours,received[0].expiresAt);
     await tx.medicationReservation.update({where:{id:reservation.id},data:{pharmacyLocationId:t.destinationLocationId,batchId:received[0].id,status:"ACTIVE",expiresAt,releasedAt:null,releasedById:null,releaseReason:null}});
     await tx.stockMovement.create({data:{batchId:received[0].id,pharmacyLocationId:t.destinationLocationId,movementType:"RESERVATION_HOLD",quantity:reservation.quantity,referenceType:"RESERVATION",referenceId:reservation.id,reason:"Reserva preservada após transferência concluída a pedido do cidadão.",actorId:req.user.id}});
     await tx.pharmacyPickupChange.update({where:{id:change.id},data:{status:"COMPLETED",completedAt:new Date(),pendingReason:null}});
@@ -1696,7 +1696,7 @@ app.post("/api/admin/pharmacy/locations/:locationId/reservations",auth(),roles("
    const reserved=await tx.medicationReservation.aggregate({where:{batchId:batch.id,status:"ACTIVE",expiresAt:{gt:now}},_sum:{quantity:true}});
    const available=batch.quantityOnHand-(batch.quantityQuarantined||0)-(reserved._sum.quantity||0);
    if(available<d.quantity)throw Object.assign(new Error("Saldo disponível insuficiente. O estoque físico inclui quantidades já reservadas."),{status:409});
-   const expiresAt=reservationExpiresAt(now,rule.reservationHours);
+   const expiresAt=reservationExpiresAtForBatch(now,rule.reservationHours,batch.expiresAt);
    const created=await tx.medicationReservation.create({data:{pharmacyLocationId:location.id,patientRecordId:patient.id,batchId:batch.id,quantity:d.quantity,program:d.program,prescriptionReference:d.prescriptionReference||null,confirmedDocuments:d.confirmedDocuments,notes:d.notes||null,createdById:req.user.id,expiresAt},include:{patientRecord:{select:{id:true,name:true}},batch:{include:{medication:{select:{name:true,concentration:true}}}}}});
    await tx.stockMovement.create({data:{batchId:batch.id,pharmacyLocationId:location.id,movementType:"RESERVATION_HOLD",quantity:d.quantity,referenceType:"RESERVATION",referenceId:created.id,documentReference:d.prescriptionReference||null,reason:"Reserva criada após conferência técnica e documental.",actorId:req.user.id}});
    if(citizenRequest)await tx.pharmacyCitizenRequest.update({where:{id:citizenRequest.id},data:{status:"APPROVED",reviewNotes:"Pedido aprovado e convertido em reserva de estoque.",reviewedById:req.user.id,reviewedAt:now}});
