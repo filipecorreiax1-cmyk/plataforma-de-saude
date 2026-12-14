@@ -1,6 +1,6 @@
 require("dotenv").config();
 const path=require("node:path"),crypto=require("node:crypto"),{Readable}=require("node:stream"),express=require("express"),helmet=require("helmet"),cookieParser=require("cookie-parser"),rateLimit=require("express-rate-limit"),bcrypt=require("bcryptjs"),jwt=require("jsonwebtoken"),speakeasy=require("speakeasy"),{PrismaClient}=require("@prisma/client"),{z}=require("zod");
-const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation,isPharmacyLocationEligible,isPharmacyRuleValid}=require("./pharmacy-domain");
+const {calculateAvailableQuantity,reservationExpiresAt,missingRequiredDocuments,isCitizenRequestCancellable,isCitizenRequestTransitionAllowed,citizenRequestMatchesReservation,isPharmacyLocationEligible,isPharmacyRuleValid,canCompletePickupChange}=require("./pharmacy-domain");
 const {isPharmacyPermissionValid}=require("./pharmacy-permissions");
 const app=express(),prisma=new PrismaClient(),PORT=process.env.PORT||3000,SECRET=process.env.JWT_SECRET;
 if (!SECRET || SECRET.length < 32) {
@@ -1249,7 +1249,7 @@ app.post("/api/admin/pharmacy/transfers/:transferId/incident/physical-receipt",a
    const returnProcess=returnPending?await tx.stockTransferReturn.create({data:{transferId:t.id,createdById:req.user.id,items:returnItems}}):null;
    if(t.pickupChange&&!returnPending){
     const change=t.pickupChange,reservation=change.reservation,only=physicalResults[0];
-    if(t.items.length===1&&physicalResults.length===1&&only&&only.acceptedQuantity===reservation.quantity&&only.quarantineQuantity===0&&only.returnQuantity===0&&only.missingQuantity===0&&only.destinationBatchId){
+    if(t.items.length===1&&physicalResults.length===1&&only&&canCompletePickupChange({reservedQuantity:reservation.quantity,acceptedQuantity:only.acceptedQuantity,quarantineQuantity:only.quarantineQuantity,returnQuantity:only.returnQuantity,missingQuantity:only.missingQuantity})&&only.destinationBatchId){
      const destinationBatch=await tx.medicationBatch.findUnique({where:{id:only.destinationBatchId}});
      const patient=await tx.patientRecord.findUnique({where:{id:reservation.patientRecordId},select:{municipality:true,referenceHealthUnit:{select:{municipality:true}}}});
      const destination=await tx.pharmacyLocation.findUnique({where:{id:t.destinationLocationId},select:{id:true,municipality:true,active:true,habilitationStatus:true,habilitatedFrom:true,habilitatedUntil:true,healthUnitId:true,healthUnit:{select:{active:true}}}});
