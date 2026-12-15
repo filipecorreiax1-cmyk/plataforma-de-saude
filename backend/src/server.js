@@ -1401,6 +1401,8 @@ app.post("/api/admin/pharmacy/transfers/:transferId/receive",auth(),roles("ADMIN
   if(!pre)return res.status(404).json({error:"Transferência não encontrada."});
   if(!await requirePharmacyPermission(req,res,pre.destinationLocationId,["STOCK_TRANSFER_RECEIVE"]))return;
   const result=await prisma.$transaction(async tx=>{
+   // Serialize concurrent receipts for this transfer before checking its state or crediting destination stock.
+   await tx.$queryRaw`SELECT "id" FROM "StockTransfer" WHERE "id"=${req.params.transferId} FOR UPDATE`;
    const t=await tx.stockTransfer.findUnique({where:{id:req.params.transferId},include:{items:{include:{sourceBatch:true}},pickupChange:{include:{reservation:true}}}});
    if(!t)throw Object.assign(new Error("Transferência não encontrada."),{status:404});
    if(t.status!=="DISPATCHED"||t.incident)throw Object.assign(new Error("A transferência não está liberada para recebimento. Verifique se há ocorrência registrada."),{status:409});
