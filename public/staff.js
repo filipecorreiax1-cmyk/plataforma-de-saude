@@ -763,7 +763,7 @@ function clinicalRecordFormMarkup(kind,id,complaint){
 async function loadDoctorAppointments(){
  const d=await api("/api/appointments");
  $("#doctor-appointments").innerHTML=d.appointments.length?d.appointments.map(a=>{
-  const recordButton=a.status==="SCHEDULED"?'<div class="staff-person-actions"><button class="button button-primary" type="button" data-doctor-toggle-appointment="'+a.id+'">Registrar consulta</button></div>'+clinicalRecordFormMarkup("appointment",a.id,""):"";
+  const recordButton=a.status==="SCHEDULED"&&a.checkInStatus==="CALLED"?'<div class="staff-person-actions"><button class="button button-primary" type="button" data-doctor-toggle-appointment="'+a.id+'">Registrar consulta</button></div>'+clinicalRecordFormMarkup("appointment",a.id,""):a.status==="SCHEDULED"?'<p class="muted">'+(a.checkInStatus==="WAITING"?"Chegada confirmada. Aguardando a recepção chamar o cidadão.":"Aguardando confirmação de chegada e chamada pela recepção.")+'</p>':"";
   return '<article class="appointment-row doctor-appointment-card"><div class="reception-queue-person"><b>'+esc(a.patient?.name||"Paciente")+'</b><span class="reception-status">'+esc(a.status)+'</span></div><p>'+new Date(a.startsAt).toLocaleString("pt-BR")+' · '+esc(a.specialty)+' · '+esc(a.unit)+'</p><p>CPF: '+esc(a.patient?.cpf||"—")+' · Cartão SUS: '+esc(a.patient?.susCard||"—")+'</p><p>Telefone: '+esc(a.patient?.phone||"—")+'</p>'+recordButton+'</article>';
  }).join(""):"<p class='muted'>Nenhum atendimento vinculado à sua agenda.</p>";
 }
