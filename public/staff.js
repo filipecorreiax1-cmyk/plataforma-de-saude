@@ -170,7 +170,9 @@ async function loadWalkInQueues(){
    const decision=item.triageDecision==="REQUIRED"?"Indicada":item.triageDecision==="WAIVED"?"Dispensada":"A definir";
    const actions=item.status==="WAITING"&&item.triageDecision==="PENDING"
     ?'<div class="staff-person-actions"><button class="button button-primary" type="button" data-triage-decision="REQUIRED" data-encounter-id="'+item.id+'">Encaminhar para triagem</button><button class="button button-outline" type="button" data-triage-decision="WAIVED" data-encounter-id="'+item.id+'">Dispensar triagem</button></div>'
-    :"";
+    :item.status==="RETURNED_TO_RECEPTION"&&item.serviceType==="CONSULTATION"
+     ?'<div class="staff-person-actions"><button class="button button-primary" type="button" data-release-doctor="'+item.id+'">Liberar para fila médica</button></div>'
+     :"";
    return '<article class="appointment-row reception-walkin-item"><div class="reception-queue-person"><b>'+(index+1)+'. '+esc(patient.name||"Cidadão")+'</b><span class="reception-status">'+esc(walkInStatusLabels[item.status]||item.status)+'</span></div><p>'+new Date(item.arrivalAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+last4+'</p><p><b>Motivo:</b> '+esc(item.reason)+'</p><p class="muted">Triagem: '+decision+'</p>'+actions+'</article>';
   }).join(""):'<p class="muted">Não há pessoas nesta fila no momento.</p>';
  }catch(error){list.innerHTML='<p class="form-error">'+esc(error.message)+'</p>'}
@@ -276,6 +278,13 @@ document.querySelectorAll("[data-walkin-filter]").forEach(button=>button.addEven
 }));
 
 $("#walkin-encounter-queue")?.addEventListener("click",async event=>{
+ const release=event.target.closest("[data-release-doctor]");
+ if(release){
+  release.disabled=true;
+  try{const result=await api("/api/reception/encounters/"+release.dataset.releaseDoctor+"/release",{method:"PATCH"});toast(result.message,"success");await loadWalkInQueues()}
+  catch(error){toast(error.message,"error");release.disabled=false}
+  return;
+ }
  const button=event.target.closest("[data-triage-decision]");
  if(!button)return;
  const decision=button.dataset.triageDecision;
