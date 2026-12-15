@@ -2063,6 +2063,123 @@ app.post("/api/nurse/encounters/:id/triage",auth(),roles("NURSE","ADMIN"),async(
  }catch(e){logError(e,req);res.status(e.status||400).json({error:e.status?e.message:validationMessage(e)||"Não foi possível salvar a triagem."})}
 });
 
+
+const clinicalRecordSchema=z.object({
+ complaintHistory:z.string().trim().min(3).max(4000),
+ evaluation:z.string().trim().min(3).max(6000),
+ diagnosis:z.string().trim().max(3000).optional().default(""),
+ conduct:z.string().trim().min(3).max(6000),
+ prescriptions:z.array(z.string().trim().min(1).max(1200)).max(30).optional().default([]),
+ exams:z.array(z.string().trim().min(1).max(1200)).max(30).optional().default([]),
+ referrals:z.array(z.string().trim().min(1).max(1200)).max(30).optional().default([])
+});
+async function doctorUnitAccess(doctorId,unitId){
+ const [unit,assignment]=await Promise.all([
+  prisma.healthUnit.findFirst({where:{id:unitId,active:true},select:{id:true}}),
+  prisma.healthUnitDoctor.findUnique({where:{healthUnitId_doctorId:{healthUnitId:unitId,doctorId}},select:{id:true}})
+ ]);
+ return Boolean(unit&&assignment);
+}
+app.get("/api/doctor/units",auth(),roles("DOCTOR"),async(req,res)=>{
+ try{
+  const assignments=await prisma.healthUnitDoctor.findMany({
+   where:{doctorId:req.user.id,healthUnit:{is:{active:true}}},
+   select:{healthUnit:{select:{id:true,name:true,municipality:true}}},
+   orderBy:{createdAt:"asc"}
+  });
+  res.json({units:assignments.map(item=>item.healthUnit)});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar suas unidades de atendimento."})}
+});
+app.get("/api/doctor/encounters",auth(),roles("DOCTOR"),async(req,res)=>{
+ try{
+  const unitId=String(req.query.unitId||"");
+  if(!z.string().uuid().safeParse(unitId).success)return res.status(400).json({error:"Selecione uma unidade válida."});
+  if(!await doctorUnitAccess(req.user.id,unitId))return res.status(403).json({error:"Você não está habilitado para atender nesta unidade."});
+  const encounters=await prisma.inPersonEncounter.findMany({
+   where:{healthUnitId:unitId,serviceType:"CONSULTATION",OR:[
+    {status:"WAITING_FOR_SERVICE"},
+    {status:"IN_SERVICE",attendingDoctorId:req.user.id}
+   ]},
+   orderBy:[{arrivalAt:"asc"}],take:100,
+   select:{id:true,status:true,reason:true,arrivalAt:true,triageDecision:true,
+    patientRecord:{select:{name:true,birthDate:true}},
+    triageRecords:{orderBy:{version:"desc"},take:1,select:{version:true,symptoms:true,notes:true,systolicBp:true,diastolicBp:true,temperatureC:true,weightKg:true,heightCm:true,recordedAt:true,recordedBy:{select:{name:true}}}}
+   }
+  });
+  res.json({encounters});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar a fila médica."})}
+});
+app.post("/api/doctor/encounters/:id/start",auth(),roles("DOCTOR"),async(req,res)=>{
+ try{
+  const current=await prisma.inPersonEncounter.findUnique({where:{id:req.params.id},select:{id:true,healthUnitId:true,status:true,attendingDoctorId:true,serviceType:true}});
+  if(!current)return res.status(404).json({error:"Atendimento não encontrado."});
+  if(current.serviceType!=="CONSULTATION")return res.status(409).json({error:"Este fluxo é destinado a consultas médicas."});
+  if(!await doctorUnitAccess(req.user.id,current.healthUnitId))return res.status(403).json({error:"Você não está habilitado para atender nesta unidade."});
+  if(current.status==="IN_SERVICE"&&current.attendingDoctorId===req.user.id)return res.json({message:"Consulta já está vinculada a você."});
+  if(current.status!=="WAITING_FOR_SERVICE")return res.status(409).json({error:"Este atendimento ainda não foi liberado pela recepção ou já está em outra etapa."});
+  await prisma.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT "id" FROM "InPersonEncounter" WHERE "id"=${current.id} FOR UPDATE`;
+   const fresh=await tx.inPersonEncounter.findUnique({where:{id:current.id},select:{status:true,attendingDoctorId:true}});
+   if(!fresh||fresh.status!=="WAITING_FOR_SERVICE")throw Object.assign(new Error("A situação deste atendimento foi alterada por outro profissional."),{status:409});
+   await tx.inPersonEncounter.update({where:{id:current.id},data:{status:"IN_SERVICE",attendingDoctorId:req.user.id}});
+   await tx.encounterEvent.create({data:{encounterId:current.id,actorId:req.user.id,eventType:"DOCTOR_CONSULTATION_STARTED",note:"Consulta iniciada pelo médico responsável."}});
+  },{maxWait:10000,timeout:15000});
+  await log(req.user.id,"DOCTOR_CONSULTATION_STARTED","InPersonEncounter",current.id);
+  res.json({message:"Consulta iniciada. Registre a avaliação clínica antes de concluir."});
+ }catch(e){logError(e,req);res.status(e.status||500).json({error:e.status?e.message:"Não foi possível iniciar a consulta."})}
+});
+app.post("/api/doctor/encounters/:id/clinical-record",auth(),roles("DOCTOR"),async(req,res)=>{
+ try{
+  const d=clinicalRecordSchema.parse(req.body);
+  const current=await prisma.inPersonEncounter.findUnique({where:{id:req.params.id},select:{id:true,healthUnitId:true,status:true,attendingDoctorId:true,serviceType:true,reason:true}});
+  if(!current)return res.status(404).json({error:"Atendimento não encontrado."});
+  if(current.serviceType!=="CONSULTATION"||!await doctorUnitAccess(req.user.id,current.healthUnitId))return res.status(403).json({error:"Você não tem acesso a este atendimento."});
+  if(current.status!=="IN_SERVICE"||current.attendingDoctorId!==req.user.id)return res.status(409).json({error:"A consulta precisa estar em atendimento com seu usuário para registrar a conclusão."});
+  const result=await prisma.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT "id" FROM "InPersonEncounter" WHERE "id"=${current.id} FOR UPDATE`;
+   const fresh=await tx.inPersonEncounter.findUnique({where:{id:current.id},select:{status:true,attendingDoctorId:true}});
+   if(!fresh||fresh.status!=="IN_SERVICE"||fresh.attendingDoctorId!==req.user.id)throw Object.assign(new Error("A consulta foi atualizada por outro profissional."),{status:409});
+   const previous=await tx.clinicalRecord.findFirst({where:{encounterId:current.id},orderBy:{version:"desc"},select:{version:true}});
+   const record=await tx.clinicalRecord.create({data:{encounterId:current.id,doctorId:req.user.id,version:(previous?.version||0)+1,complaintHistory:d.complaintHistory,evaluation:d.evaluation,diagnosis:d.diagnosis||null,conduct:d.conduct,prescriptions:d.prescriptions,exams:d.exams,referrals:d.referrals,signedAt:new Date()}});
+   await tx.inPersonEncounter.update({where:{id:current.id},data:{status:"COMPLETED",completedAt:new Date(),completedById:req.user.id}});
+   await tx.encounterEvent.create({data:{encounterId:current.id,actorId:req.user.id,eventType:"DOCTOR_CONSULTATION_COMPLETED",note:"Avaliação médica registrada e consulta concluída."}});
+   return record;
+  },{maxWait:10000,timeout:15000});
+  await log(req.user.id,"CLINICAL_RECORD_SIGNED","ClinicalRecord",result.id);
+  res.status(201).json({message:"Registro clínico assinado e consulta concluída."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:e.status?e.message:validationMessage(e)||"Não foi possível salvar o registro clínico."})}
+});
+app.post("/api/doctor/appointments/:id/clinical-record",auth(),roles("DOCTOR"),async(req,res)=>{
+ try{
+  const d=clinicalRecordSchema.parse(req.body);
+  const appointment=await prisma.appointment.findUnique({where:{id:req.params.id},include:{periodSchedule:{select:{healthUnitId:true}},slot:{select:{healthUnitId:true}},receptionCheckIn:{select:{status:true,healthUnitId:true}}}});
+  if(!appointment)return res.status(404).json({error:"Agendamento não encontrado."});
+  if(appointment.doctorId!==req.user.id)return res.status(403).json({error:"Este agendamento não pertence à sua agenda."});
+  if(appointment.status!=="SCHEDULED")return res.status(409).json({error:"Este agendamento já foi atualizado ou concluído."});
+  let unitId=appointment.periodSchedule?.healthUnitId||appointment.slot?.healthUnitId||appointment.receptionCheckIn?.healthUnitId;
+  if(!unitId){
+   const matchingUnits=await prisma.healthUnit.findMany({where:{name:appointment.unit,active:true,doctors:{some:{doctorId:req.user.id}}},select:{id:true},take:2});
+   if(matchingUnits.length===1)unitId=matchingUnits[0].id;
+  }
+  if(!unitId||!await doctorUnitAccess(req.user.id,unitId))return res.status(403).json({error:"Você não está habilitado para atender nesta unidade."});
+  if(appointment.receptionCheckIn?.status!=="CALLED"||appointment.receptionCheckIn?.healthUnitId!==unitId)return res.status(409).json({error:"A recepção precisa confirmar a chegada e chamar o cidadão antes da conclusão médica."});
+  const result=await prisma.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT "id" FROM "Appointment" WHERE "id"=${appointment.id} FOR UPDATE`;
+   await tx.$queryRaw`SELECT "id" FROM "ReceptionCheckIn" WHERE "appointmentId"=${appointment.id} FOR UPDATE`;
+   const fresh=await tx.appointment.findUnique({where:{id:appointment.id},include:{receptionCheckIn:{select:{status:true,healthUnitId:true}}}});
+   if(!fresh||fresh.status!=="SCHEDULED"||fresh.doctorId!==req.user.id)throw Object.assign(new Error("O agendamento foi atualizado por outro profissional."),{status:409});
+   if(fresh.receptionCheckIn?.status!=="CALLED"||fresh.receptionCheckIn?.healthUnitId!==unitId)throw Object.assign(new Error("A recepção precisa confirmar a chegada e chamar o cidadão antes da conclusão médica."),{status:409});
+   const previous=await tx.clinicalRecord.findFirst({where:{appointmentId:appointment.id},orderBy:{version:"desc"},select:{version:true}});
+   const record=await tx.clinicalRecord.create({data:{appointmentId:appointment.id,doctorId:req.user.id,version:(previous?.version||0)+1,complaintHistory:d.complaintHistory,evaluation:d.evaluation,diagnosis:d.diagnosis||null,conduct:d.conduct,prescriptions:d.prescriptions,exams:d.exams,referrals:d.referrals,signedAt:new Date()}});
+   await tx.appointment.update({where:{id:appointment.id},data:{status:"COMPLETED"}});
+   await tx.serviceRequest.updateMany({where:{appointmentId:appointment.id},data:{status:"COMPLETED",handledAt:new Date()}});
+   return record;
+  },{maxWait:10000,timeout:15000});
+  await log(req.user.id,"CLINICAL_RECORD_SIGNED","ClinicalRecord",result.id);
+  res.status(201).json({message:"Registro clínico assinado e consulta concluída."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:e.status?e.message:validationMessage(e)||"Não foi possível salvar o registro clínico."})}
+});
+
 app.patch("/api/reception/encounters/:id/triage-decision",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
  try{
   const {decision}=z.object({decision:z.enum(["REQUIRED","WAIVED"])}).parse(req.body);
@@ -2082,6 +2199,25 @@ app.patch("/api/reception/encounters/:id/triage-decision",auth(),roles("RECEPTIO
  }catch(e){logError(e,req);res.status(e.status||400).json({error:e.status?e.message:validationMessage(e)||"Não foi possível atualizar a decisão de triagem."})}
 });
 
+
+
+app.patch("/api/reception/encounters/:id/release",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
+ try{
+  const current=await prisma.inPersonEncounter.findUnique({where:{id:req.params.id},select:{id:true,healthUnitId:true,status:true,serviceType:true}});
+  if(!current)return res.status(404).json({error:"Atendimento não encontrado."});
+  if(!await receptionUnitAccess(req.user,current.healthUnitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
+  if(current.serviceType!=="CONSULTATION"||current.status!=="RETURNED_TO_RECEPTION")return res.status(409).json({error:"Somente consultas que retornaram da triagem podem ser liberadas para a fila médica."});
+  await prisma.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT "id" FROM "InPersonEncounter" WHERE "id"=${current.id} FOR UPDATE`;
+   const fresh=await tx.inPersonEncounter.findUnique({where:{id:current.id},select:{status:true,serviceType:true}});
+   if(!fresh||fresh.status!=="RETURNED_TO_RECEPTION"||fresh.serviceType!=="CONSULTATION")throw Object.assign(new Error("A etapa deste atendimento foi alterada por outro profissional."),{status:409});
+   await tx.inPersonEncounter.update({where:{id:current.id},data:{status:"WAITING_FOR_SERVICE"}});
+   await tx.encounterEvent.create({data:{encounterId:current.id,actorId:req.user.id,eventType:"DOCTOR_QUEUE_RELEASED",note:"Recepção liberou a consulta para a fila médica após a triagem."}});
+  },{maxWait:10000,timeout:15000});
+  await log(req.user.id,"DOCTOR_QUEUE_RELEASED","InPersonEncounter",current.id);
+  res.json({message:"Consulta liberada para a fila médica."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:e.status?e.message:validationMessage(e)||"Não foi possível liberar a consulta."})}
+});
 
 const patientRecordView=record=>({
  id:record.id,name:record.name,cpfLast4:record.cpfLast4,susLast4:record.susLast4,
@@ -2526,19 +2662,9 @@ app.patch("/api/reception/appointments/:id/no-show",auth(),roles("RECEPTIONIST",
 app.get("/api/reception/queue",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{try{const unitId=String(req.query.unitId||"");if(!z.string().uuid().safeParse(unitId).success)return res.status(400).json({error:"Selecione uma unidade válida."});if(!await receptionUnitAccess(req.user,unitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});const day=saoPauloDate(),serviceDate=new Date(day+"T00:00:00.000Z"),start=new Date(day+"T00:00:00-03:00"),end=new Date(start.getTime()+86400000);const [rows,noShows]=await Promise.all([prisma.receptionCheckIn.findMany({where:{healthUnitId:unitId,serviceDate},include:{appointment:{include:{patient:{select:{name:true,cpf:true,susCard:true}},doctor:{select:{name:true}}}}},orderBy:{queueNumber:"asc"}}),prisma.appointment.findMany({where:{status:"NO_SHOW",startsAt:{gte:start,lt:end},OR:[{periodSchedule:{is:{healthUnitId:unitId}}},{slot:{is:{healthUnitId:unitId}}}]},include:{patient:{select:{name:true,cpf:true,susCard:true}},doctor:{select:{name:true}}},orderBy:{startsAt:"asc"}})]);res.json({queue:rows.map(x=>({id:x.id,queueNumber:x.queueNumber,status:x.status,appointmentStatus:x.appointment.status,appointmentId:x.appointmentId,startsAt:x.appointment.startsAt,patient:{name:x.appointment.patient.name,cpf:cpfMask(x.appointment.patient.cpf),susCard:susMask(x.appointment.patient.susCard)},doctor:x.appointment.doctor.name})),noShows:noShows.map(x=>({id:x.id,startsAt:x.startsAt,appointmentStatus:x.status,patient:{name:x.patient.name,cpf:cpfMask(x.patient.cpf),susCard:susMask(x.patient.susCard)},doctor:x.doctor.name}))});}catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar a fila."})}});
 app.post("/api/reception/check-in",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{try{const d=z.object({appointmentId:z.string().uuid(),unitId:z.string().uuid()}).parse(req.body);if(!await receptionUnitAccess(req.user,d.unitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});const dateText=saoPauloDate(),serviceDate=new Date(dateText+"T00:00:00.000Z");const item=await prisma.$transaction(async tx=>{await tx.$queryRaw`SELECT "id" FROM "HealthUnit" WHERE "id"=${d.unitId} FOR UPDATE`;const a=await tx.appointment.findUnique({where:{id:d.appointmentId},include:{periodSchedule:{select:{healthUnitId:true}},slot:{select:{healthUnitId:true}}}});if(!a||a.status!=="SCHEDULED"||saoPauloDate(a.startsAt)!==dateText)throw Object.assign(new Error("Agendamento não encontrado, cancelado ou não é de hoje."),{status:409});if((a.periodSchedule?.healthUnitId||a.slot?.healthUnitId)!==d.unitId)throw Object.assign(new Error("Este agendamento pertence a outra unidade."),{status:403});if(await tx.receptionCheckIn.findUnique({where:{appointmentId:a.id}}))throw Object.assign(new Error("A chegada deste paciente já foi confirmada."),{status:409});const count=await tx.receptionCheckIn.count({where:{healthUnitId:d.unitId,serviceDate}});return tx.receptionCheckIn.create({data:{appointmentId:a.id,healthUnitId:d.unitId,serviceDate,queueNumber:count+1,checkedInById:req.user.id}})});await log(req.user.id,"RECEPTION_CHECK_IN","ReceptionCheckIn",item.id);res.status(201).json({checkIn:item,message:"Chegada confirmada. Paciente adicionado à fila."});}catch(e){logError(e,req);res.status(e.status||(e.code==="P2002"?409:400)).json({error:validationMessage(e)||publicErrorMessage(e,"Não foi possível confirmar a chegada.")})}});
 app.patch("/api/reception/check-ins/:id/status",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{try{const d=z.object({status:z.enum(["WAITING","CALLED"])}).parse(req.body);const result=await prisma.$transaction(async tx=>{await tx.$queryRaw`SELECT "id" FROM "ReceptionCheckIn" WHERE "id"=${req.params.id} FOR UPDATE`;const current=await tx.receptionCheckIn.findUnique({where:{id:req.params.id},include:{appointment:{select:{status:true}}}});if(!current)throw Object.assign(new Error("Registro da fila não encontrado."),{status:404});if(!await receptionUnitAccess(req.user,current.healthUnitId))throw Object.assign(new Error("Você não está vinculado a esta unidade."),{status:403});if(current.appointment.status!=="SCHEDULED")throw Object.assign(new Error("Este atendimento já foi finalizado ou atualizado; a situação da fila não pode mais ser alterada."),{status:409});if(current.status===d.status)return current;return tx.receptionCheckIn.update({where:{id:current.id},data:{status:d.status}})});if(result.status!==d.status)await log(req.user.id,d.status==="CALLED"?"RECEPTION_PATIENT_CALLED":"RECEPTION_PATIENT_RETURNED","ReceptionCheckIn",result.id);res.json({checkIn:result,message:d.status==="CALLED"?"Paciente marcado como chamado.":"Paciente voltou para a fila."});}catch(e){logError(e,req);res.status(e.status||400).json({error:validationMessage(e)||"Não foi possível atualizar a fila."})}});
-app.patch("/api/reception/check-ins/:id/complete",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{try{
- const item=await prisma.receptionCheckIn.findUnique({where:{id:req.params.id},include:{appointment:true}});
- if(!item)return res.status(404).json({error:"Registro da fila não encontrado."});
- if(!await receptionUnitAccess(req.user,item.healthUnitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
- if(item.status!=="CALLED")return res.status(409).json({error:"Chame o paciente antes de finalizar o atendimento."});
- const result=await prisma.appointment.updateMany({where:{id:item.appointmentId,status:"SCHEDULED"},data:{status:"COMPLETED"}});
- if(!result.count)return res.status(409).json({error:"Este agendamento já foi finalizado ou atualizado."});
- await prisma.serviceRequest.updateMany({where:{appointmentId:item.appointmentId},data:{status:"COMPLETED",handledAt:new Date()}});
- await log(req.user.id,"RECEPTION_ATTENDANCE_COMPLETED","Appointment",item.appointmentId);
- res.json({message:"Atendimento finalizado."});
- }catch(e){logError(e,req);res.status(400).json({error:validationMessage(e)||"Não foi possível finalizar o atendimento."})}});
+// A recepção confirma chegada e organiza a fila; somente o médico conclui a consulta com registro clínico.
 
-app.get("/api/appointments",auth(),roles("PATIENT","DOCTOR","ADMIN"),async(req,res)=>{const where=req.user.role==="PATIENT"?{patientId:req.user.id}:req.user.role==="DOCTOR"?{doctorId:req.user.id}:{};const rows=await prisma.appointment.findMany({where,include:{patient:{select:{id:true,name:true,cpf:true,susCard:true,phone:true}},doctor:{select:{name:true}},periodSchedule:{select:{id:true,period:true,startsAt:true,endsAt:true,healthUnitId:true,doctorId:true}}},orderBy:{startsAt:"asc"}});res.json({appointments:rows.map(a=>({id:a.id,startsAt:a.startsAt,specialty:a.specialty,unit:a.unit,status:a.status,doctor:a.doctor.name,periodSchedule:a.periodSchedule?{id:a.periodSchedule.id,period:a.periodSchedule.period,startsAt:a.periodSchedule.startsAt,endsAt:a.periodSchedule.endsAt,healthUnitId:a.periodSchedule.healthUnitId,doctorId:a.periodSchedule.doctorId}:null,patient:req.user.role==="PATIENT"?undefined:{id:a.patient.id,name:a.patient.name,cpf:cpfMask(a.patient.cpf),susCard:susMask(a.patient.susCard),phone:a.patient.phone}}))})});
+app.get("/api/appointments",auth(),roles("PATIENT","DOCTOR","ADMIN"),async(req,res)=>{const where=req.user.role==="PATIENT"?{patientId:req.user.id}:req.user.role==="DOCTOR"?{doctorId:req.user.id}:{};const rows=await prisma.appointment.findMany({where,include:{patient:{select:{id:true,name:true,cpf:true,susCard:true,phone:true}},doctor:{select:{name:true}},periodSchedule:{select:{id:true,period:true,startsAt:true,endsAt:true,healthUnitId:true,doctorId:true}},receptionCheckIn:{select:{status:true,healthUnitId:true}}},orderBy:{startsAt:"asc"}});res.json({appointments:rows.map(a=>({id:a.id,startsAt:a.startsAt,specialty:a.specialty,unit:a.unit,status:a.status,checkInStatus:req.user.role==="PATIENT"?undefined:a.receptionCheckIn?.status||null,doctor:a.doctor.name,periodSchedule:a.periodSchedule?{id:a.periodSchedule.id,period:a.periodSchedule.period,startsAt:a.periodSchedule.startsAt,endsAt:a.periodSchedule.endsAt,healthUnitId:a.periodSchedule.healthUnitId,doctorId:a.periodSchedule.doctorId}:null,patient:req.user.role==="PATIENT"?undefined:{id:a.patient.id,name:a.patient.name,cpf:cpfMask(a.patient.cpf),susCard:susMask(a.patient.susCard),phone:a.patient.phone}}))})});
 app.post("/api/appointments",auth(),roles("PATIENT"),async(req,res)=>{
  try{
   const d=z.object({periodScheduleId:z.string().uuid().optional(),slotId:z.string().uuid().optional()}).refine(v=>Boolean(v.periodScheduleId||v.slotId),"Selecione um período.");

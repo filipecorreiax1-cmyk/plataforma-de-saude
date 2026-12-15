@@ -274,6 +274,8 @@ model User {
   patientRecord PatientRecord?
   checkedInEncounters InPersonEncounter[] @relation("EncounterCheckInActor")
   completedEncounters InPersonEncounter[] @relation("EncounterCompletionActor")
+  attendingEncounters InPersonEncounter[] @relation("EncounterAttendingDoctor")
+  clinicalRecords ClinicalRecord[]
   triageRecords TriageRecord[]
   encounterEvents EncounterEvent[]
   confirmedAddressChanges PatientRecord[] @relation("AddressConfirmationActor")
@@ -331,6 +333,7 @@ model Appointment {
   patient     User              @relation("PatientAppointments", fields: [patientId], references: [id])
   doctor      User              @relation("DoctorAppointments", fields: [doctorId], references: [id])
   serviceRequest ServiceRequest?
+  clinicalRecords ClinicalRecord[]
   @@index([doctorId, startsAt])
   @@index([periodScheduleId, status])
   @@index([patientId, startsAt])
@@ -634,6 +637,7 @@ model InPersonEncounter {
   checkedInById String
   completedAt DateTime?
   completedById String?
+  attendingDoctorId String?
   noShowAt DateTime?
   cancelledAt DateTime?
   createdAt DateTime @default(now())
@@ -642,12 +646,15 @@ model InPersonEncounter {
   healthUnit HealthUnit @relation(fields: [healthUnitId], references: [id], onDelete: Restrict)
   checkedInBy User @relation("EncounterCheckInActor", fields: [checkedInById], references: [id], onDelete: Restrict)
   completedBy User? @relation("EncounterCompletionActor", fields: [completedById], references: [id], onDelete: SetNull)
+  attendingDoctor User? @relation("EncounterAttendingDoctor", fields: [attendingDoctorId], references: [id], onDelete: SetNull)
+  clinicalRecords ClinicalRecord[]
   triageRecords TriageRecord[]
   events EncounterEvent[]
   review PatientReview?
   @@index([healthUnitId, status, arrivalAt])
   @@index([patientRecordId, createdAt])
   @@index([checkedInById, arrivalAt])
+  @@index([attendingDoctorId, status])
 }
 
 model TriageRecord {
@@ -683,6 +690,29 @@ model EncounterEvent {
   actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
   @@index([encounterId, createdAt])
   @@index([actorId, createdAt])
+}
+
+model ClinicalRecord {
+  id String @id @default(uuid())
+  encounterId String?
+  appointmentId String?
+  doctorId String
+  version Int
+  complaintHistory String @db.VarChar(4000)
+  evaluation String @db.VarChar(6000)
+  diagnosis String? @db.VarChar(3000)
+  conduct String @db.VarChar(6000)
+  prescriptions Json @default("[]")
+  exams Json @default("[]")
+  referrals Json @default("[]")
+  signedAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  encounter InPersonEncounter? @relation(fields: [encounterId], references: [id], onDelete: Restrict)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  doctor User @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  @@unique([encounterId, version])
+  @@unique([appointmentId, version])
+  @@index([doctorId, signedAt])
 }
 
 model PatientReview {
