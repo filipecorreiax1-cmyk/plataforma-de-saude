@@ -182,7 +182,13 @@
   <div id="nurse-queue" class="staff-list" aria-live="polite"><p class="muted">Selecione uma unidade para consultar a fila de triagem.</p></div>
  </div>
 </section>
-<section id="professional-area" class="staff-section" hidden><div class="staff-form"><h2 id="professional-area-title">Área profissional</h2><p id="professional-area-description" class="muted"></p><div id="reception-tools" hidden>
+<section id="professional-area" class="staff-section" hidden><div class="staff-form"><h2 id="professional-area-title">Área profissional</h2><p id="professional-area-description" class="muted"></p>
+<section id="coordinator-dashboard" class="coordinator-dashboard" hidden>
+ <section id="coordinator-overview"><div class="coordinator-dashboard-header"><div><span class="eyebrow">Coordenação da unidade</span><h3>Operação e indicadores</h3><p class="muted">Resumo agregado somente das unidades vinculadas ao seu perfil. Não exibe prontuários nem dados clínicos individuais.</p></div><button id="coordinator-refresh" class="button button-outline" type="button">Atualizar painel</button></div><div id="coordinator-overview-metrics" class="admin-overview-metrics" aria-live="polite"></div><p id="coordinator-updated-at" class="muted coordinator-updated-at"></p></section>
+ <section id="coordinator-units"><h3>Unidades vinculadas</h3><div id="coordinator-units-list" class="coordinator-unit-grid" aria-live="polite"></div></section>
+ <section id="coordinator-indicators"><h3>Indicadores do dia</h3><div id="coordinator-indicators" class="coordinator-flow-grid" aria-live="polite"></div></section>
+</section>
+<div id="reception-tools" hidden>
 <div class="reception-walkin-panel staff-form">
 <h3>Registrar chegada presencial</h3>
 <p class="muted">Pesquise cidadãos de qualquer unidade do município pelo nome, CPF ou Cartão SUS. A ficha informa a unidade de referência. Confira a identidade presencialmente antes de registrar a chegada.</p>
