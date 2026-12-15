@@ -342,7 +342,7 @@ $("#nurse-queue")?.addEventListener("submit",async event=>{
 });
 
 async function loadCoordinatorDashboard(){
- const metrics=$("#coordinator-overview-metrics"),unitsList=$("#coordinator-units-list"),flow=$("#coordinator-indicators");
+ const metrics=$("#coordinator-overview-metrics"),unitsList=$("#coordinator-units-list"),flow=$("#coordinator-flow-indicators");
  if(!metrics||!unitsList||!flow)return;
  metrics.innerHTML='<p class="muted">Carregando indicadores das unidades...</p>';
  try{
