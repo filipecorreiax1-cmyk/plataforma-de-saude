@@ -2626,3 +2626,21 @@ body.staff-portal .medication-image-input:focus-visible+.button{outline:3px soli
 .coordinator-flow-group>p{font-size:12px}
 @media(max-width:800px){.coordinator-unit-grid{grid-template-columns:1fr}.coordinator-flow-grid{grid-template-columns:1fr}}
 @media(max-width:600px){.coordinator-dashboard-header{align-items:stretch;flex-direction:column}.coordinator-dashboard-header>.button{width:100%}}
+
+/* Área médica: agenda, fila presencial e prontuário estruturado */
+.doctor-workspace{margin-bottom:1.5rem}
+.doctor-workspace>.eyebrow{display:inline-block;margin-bottom:.35rem}
+.doctor-workspace h2{margin:.2rem 0 .45rem}
+.doctor-appointment-card,.doctor-encounter-card{border:1px solid var(--line,#dce5e8);border-radius:16px;padding:1rem;background:var(--surface,#fff)}
+.doctor-clinical-form{display:grid;gap:1rem;margin-top:1rem;padding:1rem;border:1px solid var(--line,#dce5e8);border-radius:14px;background:var(--surface-soft,#f7fafb)}
+.doctor-clinical-form[hidden]{display:none}
+.doctor-clinical-form h4{margin:0}
+.doctor-clinical-form>label,.doctor-order-section{display:grid;gap:.45rem}
+.doctor-clinical-form textarea{width:100%;min-height:76px;resize:vertical}
+.doctor-orders-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
+.doctor-order-section{align-content:start;padding:1rem;border:1px solid var(--line,#dce5e8);border-radius:12px;background:var(--surface,#fff)}
+.doctor-order-section h5{margin:0;font-size:.98rem}
+.doctor-order-section p{margin:0;font-size:.84rem}
+.doctor-triage-summary{margin:.8rem 0}
+.doctor-triage-summary p{margin:.4rem 0}
+@media(max-width:760px){.doctor-orders-grid{grid-template-columns:1fr}.doctor-clinical-form{padding:.8rem}.doctor-workspace{padding:1rem}}
