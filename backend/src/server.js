@@ -1860,6 +1860,58 @@ async function requirePharmacyPermission(req,res,locationId,permissions){
 }
 
 const receptionUnitAccess=async(user,unitId)=>{if(user.role==="ADMIN")return true;return Boolean(await prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:unitId,userId:user.id}}}));};
+app.get("/api/coordinator/overview",auth(),roles("COORDINATOR"),async(req,res)=>{
+ try{
+  const memberships=await prisma.healthUnitStaff.findMany({
+   where:{userId:req.user.id},
+   include:{healthUnit:{select:{
+    id:true,name:true,municipality:true,active:true,
+    operatingHours:{where:{active:true},select:{id:true}},
+    doctors:{select:{doctor:{select:{id:true,active:true}}}},
+    staffMembers:{select:{user:{select:{id:true,role:true,active:true,twoFactorOn:true}}}}
+   }}}
+  });
+  const units=memberships.map(item=>item.healthUnit);
+  const unitIds=units.map(unit=>unit.id);
+  if(!unitIds.length)return res.json({date:saoPauloDate(),units:[],totals:{activeUnits:0,professionals:0,doctors:0,pendingTwoFactor:0,pendingRequests:0},appointments:{},checkIns:{},encounters:{}});
+  const today=saoPauloDate();
+  const nextDate=new Date(today+"T00:00:00.000Z");nextDate.setUTCDate(nextDate.getUTCDate()+1);
+  const dayStart=new Date(today+"T03:00:00.000Z");
+  const dayEnd=new Date(nextDate.toISOString().slice(0,10)+"T03:00:00.000Z");
+  const serviceDate=new Date(today+"T00:00:00.000Z");
+  const [appointmentGroups,checkInGroups,encounterGroups,requestGroups]=await Promise.all([
+   prisma.appointment.groupBy({by:["status"],where:{startsAt:{gte:dayStart,lt:dayEnd},OR:[
+    {periodSchedule:{is:{healthUnitId:{in:unitIds}}}},
+    {slot:{is:{healthUnitId:{in:unitIds}}}}
+   ]},_count:{_all:true}}),
+   prisma.receptionCheckIn.groupBy({by:["status"],where:{healthUnitId:{in:unitIds},serviceDate},_count:{_all:true}}),
+   prisma.inPersonEncounter.groupBy({by:["status"],where:{healthUnitId:{in:unitIds},arrivalAt:{gte:dayStart,lt:dayEnd}},_count:{_all:true}}),
+   prisma.serviceRequest.groupBy({by:["status"],where:{healthUnitId:{in:unitIds},status:{in:["RECEIVED","IN_REVIEW","AWAITING_PATIENT","REFERRED","PROPOSAL_SENT"]}},_count:{_all:true}})
+  ]);
+  const countMap=rows=>Object.fromEntries(rows.map(row=>[row.status,row._count._all]));
+  const appointmentCounts=countMap(appointmentGroups),checkInCounts=countMap(checkInGroups),encounterCounts=countMap(encounterGroups),requestCounts=countMap(requestGroups);
+  const activePeople=new Map();
+  const unitSummaries=units.map(unit=>{
+   const staff=unit.staffMembers.map(item=>item.user).filter(person=>person.active);
+   staff.forEach(person=>activePeople.set(person.id,person));
+   const activeDoctors=unit.doctors.filter(item=>item.doctor.active).length;
+   return {id:unit.id,name:unit.name,municipality:unit.municipality,active:unit.active,activeHours:unit.operatingHours.length,activeDoctors,activeStaff:staff.length,pendingTwoFactor:staff.filter(person=>!person.twoFactorOn).length};
+  });
+  const people=[...activePeople.values()];
+  res.json({
+   date:today,units:unitSummaries,
+   totals:{
+    activeUnits:unitSummaries.filter(unit=>unit.active).length,
+    professionals:people.length,
+    doctors:people.filter(person=>person.role==="DOCTOR").length,
+    pendingTwoFactor:people.filter(person=>!person.twoFactorOn).length,
+    pendingRequests:Object.values(requestCounts).reduce((sum,count)=>sum+count,0)
+   },
+   appointments:appointmentCounts,checkIns:checkInCounts,encounters:encounterCounts
+  });
+ }catch(error){logError(error,req);res.status(500).json({error:"Não foi possível carregar os indicadores das unidades vinculadas."})}
+});
+
 
 async function receptionUnitIsOpenNow(unitId,now=new Date()){
  const date=saoPauloDate(now),time=localTime(now);
