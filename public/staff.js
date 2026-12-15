@@ -383,7 +383,7 @@ function mountStaffWorkSidebar(user){
  if(!main||main.querySelector(".staff-work-sidebar"))return;
  const role=user?.role||"";
  const menus={
-  DOCTOR:{label:"Área médica",items:[["Agenda de atendimentos","doctor-area","calendar"],["Lista de consultas","doctor-appointments","clipboard"]]},
+  DOCTOR:{label:"Área médica",items:[["Agenda de atendimentos","doctor-area","calendar"],["Consultas presenciais","doctor-encounters","clipboard"]]},
   NURSE:{label:"Enfermagem",items:[["Triagem de enfermagem","nurse-area","users"],["Fila de atendimento","nurse-queue","list"],["Vacinação e campanhas","vaccine-area","shield"]]},
   RECEPTIONIST:{label:"Recepção",items:[["Área da recepção","professional-area","layout"],["Chegada presencial","walkin-identifier","user-plus"],["Agendamentos","reception-appointments","calendar"],["Solicitações recebidas","reception-service-requests","inbox"],["Fila de atendimento","reception-queue","list"]]},
   PHARMACIST:{label:"Farmácia",items:[["Área da farmácia","professional-area","layout"],["Operações farmacêuticas","pharmacist-operations","package"],["Estoque e dispensação","professional-pharmacy-ops","box"]]},
@@ -433,7 +433,7 @@ function mountStaffWorkSidebar(user){
  aside.append(brand,userBox,toggle,nav,footer);main.insertBefore(aside,main.firstChild);
 }
 async function init(){try{const d=await api("/api/auth/me");currentUser=d.user;setAppLoadingRole(currentUser.role);if(currentUser.role==="PATIENT"){location.replace("/");return}$("#staff-identity").textContent=currentUser.name+" · "+currentUser.role;$("#staff-title").textContent="Olá, "+currentUser.name.split(" ")[0];$("#staff-description").textContent="Gerencie as tarefas autorizadas para seu perfil.";
-if(currentUser.role==="DOCTOR"){mountStaffWorkSidebar(currentUser);$("#doctor-area").hidden=false;await loadDoctorAppointments()}
+if(currentUser.role==="DOCTOR"){mountStaffWorkSidebar(currentUser);$("#doctor-area").hidden=false;await Promise.all([loadDoctorAppointments(),loadDoctorUnits()])}
 if(currentUser.role==="ADMIN"){
  $("#admin-area").hidden=false;
  if(!currentUser.twoFactorOn){
@@ -735,7 +735,89 @@ function renderAdminOverview(){
  const agenda=scheduledToday.slice().sort((a,b)=>new Date(a.startsAt)-new Date(b.startsAt)).slice(0,8);
  $("#admin-overview-appointments").innerHTML=agenda.length?agenda.map(item=>'<article class="admin-overview-agenda-row"><b>'+time(item.startsAt)+'</b><span>'+esc(item.doctor||"Médico não informado")+'</span><small>'+esc(item.unit||"Unidade não informada")+'</small></article>').join(""):'<p class="admin-overview-empty">Não há atendimentos agendados para hoje.</p>';
 }
-async function loadDoctorAppointments(){const d=await api("/api/appointments");$("#doctor-appointments").innerHTML=d.appointments.length?d.appointments.map(a=>'<article class="appointment-row"><b>'+esc(a.patient?.name||"Paciente")+'</b><p>'+new Date(a.startsAt).toLocaleString("pt-BR")+' · '+esc(a.specialty)+' · '+esc(a.unit)+'</p><p>CPF: '+esc(a.patient?.cpf||"—")+' · Cartão SUS: '+esc(a.patient?.susCard||"—")+'</p><p>Telefone: '+esc(a.patient?.phone||"—")+' · Status: '+esc(a.status)+'</p></article>').join(""):"<p>Nenhum atendimento vinculado à sua agenda.</p>"}
+function clinicalRecordFormMarkup(kind,id,complaint){
+ return '<form class="doctor-clinical-form" data-doctor-record-kind="'+kind+'" data-doctor-record-id="'+id+'" hidden>'+
+  '<h4>Registro clínico da consulta</h4>'+
+  '<p class="muted">Revise os dados e registre somente informações avaliadas. Ao salvar, o registro será assinado e a consulta será concluída.</p>'+
+  '<label>Queixa e histórico<textarea name="complaintHistory" rows="3" maxlength="4000" required>'+esc(complaint||"")+'</textarea></label>'+
+  '<label>Avaliação médica<textarea name="evaluation" rows="4" maxlength="6000" required placeholder="Registre sua avaliação clínica."></textarea></label>'+
+  '<label>Diagnóstico<textarea name="diagnosis" rows="3" maxlength="3000" placeholder="Preencha quando houver diagnóstico definido."></textarea></label>'+
+  '<label>Conduta e orientações<textarea name="conduct" rows="3" maxlength="6000" required placeholder="Registre a conduta adotada e as orientações fornecidas."></textarea></label>'+
+  '<div class="doctor-orders-grid">'+
+   '<section class="doctor-order-section"><h5>Prescrições</h5><p class="muted">Um item por linha, com medicamento, concentração, dose, via, frequência e duração.</p><textarea name="prescriptions" rows="4" maxlength="1200" placeholder="Medicamento — dose — via — frequência — duração"></textarea></section>'+
+   '<section class="doctor-order-section"><h5>Exames</h5><p class="muted">Um exame por linha, incluindo indicação quando aplicável.</p><textarea name="exams" rows="4" maxlength="1200" placeholder="Exame solicitado — indicação"></textarea></section>'+
+   '<section class="doctor-order-section"><h5>Encaminhamentos</h5><p class="muted">Um encaminhamento por linha, com especialidade e motivo.</p><textarea name="referrals" rows="4" maxlength="1200" placeholder="Especialidade — motivo — destino"></textarea></section>'+
+  '</div>'+
+  '<div class="staff-person-actions"><button class="button button-primary" type="submit">Assinar registro e concluir consulta</button></div>'+
+ '</form>';
+}
+async function loadDoctorAppointments(){
+ const d=await api("/api/appointments");
+ $("#doctor-appointments").innerHTML=d.appointments.length?d.appointments.map(a=>{
+  const recordButton=a.status==="SCHEDULED"?'<div class="staff-person-actions"><button class="button button-primary" type="button" data-doctor-toggle-appointment="'+a.id+'">Registrar consulta</button></div>'+clinicalRecordFormMarkup("appointment",a.id,""):"";
+  return '<article class="appointment-row doctor-appointment-card"><div class="reception-queue-person"><b>'+esc(a.patient?.name||"Paciente")+'</b><span class="reception-status">'+esc(a.status)+'</span></div><p>'+new Date(a.startsAt).toLocaleString("pt-BR")+' · '+esc(a.specialty)+' · '+esc(a.unit)+'</p><p>CPF: '+esc(a.patient?.cpf||"—")+' · Cartão SUS: '+esc(a.patient?.susCard||"—")+'</p><p>Telefone: '+esc(a.patient?.phone||"—")+'</p>'+recordButton+'</article>';
+ }).join(""):"<p class='muted'>Nenhum atendimento vinculado à sua agenda.</p>";
+}
+async function loadDoctorUnits(){
+ const select=$("#doctor-unit");
+ if(!select)return;
+ try{
+  const {units}=await api("/api/doctor/units");
+  select.innerHTML='<option value="">Selecione sua unidade</option>'+units.map(unit=>'<option value="'+unit.id+'">'+esc(unit.name)+' · '+esc(unit.municipality)+'</option>').join("");
+  if(units.length===1)select.value=units[0].id;
+  await loadDoctorEncounters();
+ }catch(error){$("#doctor-encounters").innerHTML='<p class="form-error" role="alert">'+esc(error.message)+'</p>'}
+}
+async function loadDoctorEncounters(){
+ const unitId=$("#doctor-unit")?.value||"",list=$("#doctor-encounters");
+ if(!list)return;
+ if(!unitId){list.innerHTML='<p class="muted">Selecione uma unidade vinculada para consultar a fila médica.</p>';return}
+ list.innerHTML='<p class="muted">Carregando consultas...</p>';
+ try{
+  const {encounters}=await api("/api/doctor/encounters?"+new URLSearchParams({unitId}).toString());
+  list.innerHTML=encounters.length?encounters.map(item=>{
+   const patient=item.patientRecord||{},triage=item.triageRecords?.[0];
+   const triageInfo=triage
+    ?'<div class="location-note doctor-triage-summary"><b>Triagem de enfermagem · versão '+triage.version+'</b><p>'+esc(triage.symptoms||triage.notes||"Sem relato textual registrado.")+'</p><p>'+(triage.systolicBp!==null&&triage.systolicBp!==undefined?'PA '+triage.systolicBp+'/'+triage.diastolicBp+' mmHg · ':'')+(triage.temperatureC!==null&&triage.temperatureC!==undefined?'Temperatura '+triage.temperatureC+' °C · ':'')+(triage.weightKg!==null&&triage.weightKg!==undefined?'Peso '+triage.weightKg+' kg':'')+'</p><small>Registrada por '+esc(triage.recordedBy?.name||"Enfermagem")+' em '+new Date(triage.recordedAt).toLocaleString("pt-BR")+'</small></div>'
+    :'<p class="muted">'+(item.triageDecision==="WAIVED"?"Triagem dispensada no fluxo da recepção.":"Não há registro de triagem disponível para esta consulta.")+'</p>';
+   const action=item.status==="WAITING_FOR_SERVICE"
+    ?'<div class="staff-person-actions"><button class="button button-primary" type="button" data-doctor-start="'+item.id+'">Iniciar consulta</button></div>'
+    :clinicalRecordFormMarkup("encounter",item.id,item.reason);
+   return '<article class="appointment-row doctor-encounter-card"><div class="reception-queue-person"><b>'+esc(patient.name||"Cidadão")+'</b><span class="reception-status">'+(item.status==="IN_SERVICE"?"Em consulta":"Aguardando médico")+'</span></div><p>'+new Date(item.arrivalAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(patient.birthDate?new Date(patient.birthDate).toLocaleDateString("pt-BR"):"Nascimento não informado")+'</p><p><b>Motivo informado na recepção:</b> '+esc(item.reason)+'</p>'+triageInfo+action+'</article>';
+  }).join(""):'<p class="muted">Nenhuma consulta aguardando atendimento nesta unidade.</p>';
+ }catch(error){list.innerHTML='<p class="form-error" role="alert">'+esc(error.message)+'</p>'}
+}
+$("#doctor-unit")?.addEventListener("change",loadDoctorEncounters);
+$("#doctor-refresh")?.addEventListener("click",loadDoctorEncounters);
+$("#doctor-area")?.addEventListener("click",async event=>{
+ const start=event.target.closest("[data-doctor-start]");
+ if(start){
+  start.disabled=true;
+  try{const result=await api("/api/doctor/encounters/"+start.dataset.doctorStart+"/start",{method:"POST"});toast(result.message,"success");await loadDoctorEncounters()}
+  catch(error){toast(error.message,"error");start.disabled=false}
+  return;
+ }
+ const toggle=event.target.closest("[data-doctor-toggle-appointment]");
+ if(toggle){const form=toggle.closest("article")?.querySelector(".doctor-clinical-form");if(form){form.hidden=false;toggle.hidden=true;form.querySelector('[name="complaintHistory"]')?.focus()}}
+});
+$("#doctor-area")?.addEventListener("submit",async event=>{
+ const form=event.target.closest("form.doctor-clinical-form");
+ if(!form)return;
+ event.preventDefault();
+ const value=name=>form.elements[name].value.trim();
+ const lines=name=>value(name).split(/\r?\n/).map(item=>item.trim()).filter(Boolean);
+ const body={complaintHistory:value("complaintHistory"),evaluation:value("evaluation"),diagnosis:value("diagnosis"),conduct:value("conduct"),prescriptions:lines("prescriptions"),exams:lines("exams"),referrals:lines("referrals")};
+ const kind=form.dataset.doctorRecordKind,id=form.dataset.doctorRecordId;
+ const endpoint=kind==="encounter"?"/api/doctor/encounters/"+id+"/clinical-record":"/api/doctor/appointments/"+id+"/clinical-record";
+ const button=form.querySelector('button[type="submit"]');
+ if(button){button.disabled=true;button.textContent="Assinando registro..."}
+ try{
+  const result=await api(endpoint,{method:"POST",body:JSON.stringify(body)});
+  toast(result.message,"success");
+  if(kind==="encounter")await loadDoctorEncounters();else await loadDoctorAppointments();
+ }catch(error){toast(error.message,"error");if(button){button.disabled=false;button.textContent="Assinar registro e concluir consulta"}}
+});
+
 async function loadAdminAppointments(){const d=await api("/api/appointments");adminAppointments=d.appointments;renderAdminOverview();$("#admin-appointments").innerHTML=d.appointments.map(a=>'<article class="appointment-row"><b>'+esc(a.patient?.name||"Paciente")+'</b><p>'+new Date(a.startsAt).toLocaleString("pt-BR")+' · '+esc(a.doctor)+' · '+esc(a.unit)+'</p><p>CPF: '+esc(a.patient?.cpf||"—")+' · Status: '+esc(a.status)+'</p></article>').join("")||"<p>Nenhum agendamento cadastrado.</p>"}
 async function loadStaff(){const d=await api("/api/admin/staff");adminStaff=d.staff;renderAdminOverview();$("#staff-select").innerHTML='<option value="">Selecione</option>'+d.staff.map(x=>'<option value="'+x.id+'">'+esc(x.name)+' · '+esc(x.role)+' · 2FA: '+(x.twoFactorOn?"ativo":"pendente")+'</option>').join("");renderStaffControls();if($("#assignment-staff"))$("#assignment-staff").innerHTML='<option value="">Selecione um profissional</option>'+adminStaff.filter(x=>["NURSE","RECEPTIONIST","PHARMACIST","COORDINATOR"].includes(x.role)&&x.active).map(x=>'<option value="'+x.id+'">'+esc(x.name)+' · '+esc(x.role)+'</option>').join("")}
 function renderStaffControls(){const list=$("#staff-list"),people=adminStaff.filter(x=>["DOCTOR","NURSE","RECEPTIONIST","PHARMACIST","COORDINATOR"].includes(x.role));list.innerHTML=people.length?people.map(x=>'<article class="appointment-row staff-person-card"><div class="staff-person-info"><b>'+esc(x.name)+'</b><p><span class="staff-role-tag">'+(({DOCTOR:"Médico",NURSE:"Enfermeiro(a)",RECEPTIONIST:"Recepcionista",PHARMACIST:"Farmacêutico(a)",COORDINATOR:"Coordenador(a)"}[x.role])||"Profissional")+'</span><span class="staff-status-tag '+(x.active?"is-active":"is-inactive")+'">'+(x.active?"Acesso ativo":"Acesso desativado")+'</span><span class="staff-2fa-tag">2FA: '+(x.twoFactorOn?"Ativo":"Pendente")+'</span></p>'+(x.role==="DOCTOR"?'<p><b>Especialidades:</b> '+(x.doctorSpecialties?.length?x.doctorSpecialties.map(s=>esc(s.name)+(s.isPrimary?' (principal)':'')).join(" · "):'Não cadastradas')+'</p>':'')+'</div><div class="staff-person-actions">'+(x.role==="DOCTOR"?'<button class="button button-outline" type="button" data-staff-specialties="'+x.id+'">Editar especialidades</button>':'')+'<button class="button '+(x.active?"button-outline":"button-primary")+'" type="button" data-staff-toggle="'+x.id+'" data-active="'+x.active+'">'+(x.active?"Desativar acesso":"Reativar acesso")+'</button></div></article>').join(""):'<p class="muted">Nenhum profissional cadastrado.</p>';list.querySelectorAll("[data-staff-specialties]").forEach(button=>button.onclick=async()=>{const person=adminStaff.find(x=>x.id===button.dataset.staffSpecialties);if(!person)return;const current=(person.doctorSpecialties||[]).map(s=>s.name).join(", ");const value=prompt("Informe as especialidades de "+person.name+", separadas por vírgula. A primeira será a principal.",current);if(value===null)return;const specialties=value.split(",").map(x=>x.trim()).filter(Boolean);try{const result=await api("/api/admin/staff/"+person.id+"/specialties",{method:"PATCH",body:JSON.stringify({specialties})});toast(result.message);await Promise.all([loadStaff(),loadDoctors()])}catch(error){toast(error.message,"error")}});list.querySelectorAll("[data-staff-toggle]").forEach(button=>button.onclick=async()=>{const activating=button.dataset.active!=="true",person=adminStaff.find(x=>x.id===button.dataset.staffToggle),action=activating?"reativar":"desativar";if(!confirm("Deseja "+action+" "+(person?.name||"este profissional")+"? "+(activating?"Confira a agenda antes de publicar novos horários.":"Novos agendamentos serão bloqueados. Consultas já marcadas e histórico serão preservados.")))return;try{const result=await api("/api/admin/staff/"+button.dataset.staffToggle+"/status",{method:"PATCH",body:JSON.stringify({active:activating})});toast(result.message);await Promise.all([loadStaff(),loadDoctors(),loadUnits()])}catch(error){toast(error.message,"error")}})}
