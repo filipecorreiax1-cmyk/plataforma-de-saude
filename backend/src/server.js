@@ -2193,6 +2193,25 @@ app.patch("/api/reception/encounters/:id/triage-decision",auth(),roles("RECEPTIO
 });
 
 
+
+app.patch("/api/reception/encounters/:id/release",auth(),roles("RECEPTIONIST","ADMIN"),async(req,res)=>{
+ try{
+  const current=await prisma.inPersonEncounter.findUnique({where:{id:req.params.id},select:{id:true,healthUnitId:true,status:true,serviceType:true}});
+  if(!current)return res.status(404).json({error:"Atendimento não encontrado."});
+  if(!await receptionUnitAccess(req.user,current.healthUnitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
+  if(current.serviceType!=="CONSULTATION"||current.status!=="RETURNED_TO_RECEPTION")return res.status(409).json({error:"Somente consultas que retornaram da triagem podem ser liberadas para a fila médica."});
+  await prisma.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT "id" FROM "InPersonEncounter" WHERE "id"=${current.id} FOR UPDATE`;
+   const fresh=await tx.inPersonEncounter.findUnique({where:{id:current.id},select:{status:true,serviceType:true}});
+   if(!fresh||fresh.status!=="RETURNED_TO_RECEPTION"||fresh.serviceType!=="CONSULTATION")throw Object.assign(new Error("A etapa deste atendimento foi alterada por outro profissional."),{status:409});
+   await tx.inPersonEncounter.update({where:{id:current.id},data:{status:"WAITING_FOR_SERVICE"}});
+   await tx.encounterEvent.create({data:{encounterId:current.id,actorId:req.user.id,eventType:"DOCTOR_QUEUE_RELEASED",note:"Recepção liberou a consulta para a fila médica após a triagem."}});
+  },{maxWait:10000,timeout:15000});
+  await log(req.user.id,"DOCTOR_QUEUE_RELEASED","InPersonEncounter",current.id);
+  res.json({message:"Consulta liberada para a fila médica."});
+ }catch(e){logError(e,req);res.status(e.status||400).json({error:e.status?e.message:validationMessage(e)||"Não foi possível liberar a consulta."})}
+});
+
 const patientRecordView=record=>({
  id:record.id,name:record.name,cpfLast4:record.cpfLast4,susLast4:record.susLast4,
  phone:record.phone,birthDate:record.birthDate,addressLine:record.addressLine,
