@@ -341,6 +341,43 @@ $("#nurse-queue")?.addEventListener("submit",async event=>{
  catch(error){toast(error.message,"error");button.disabled=false;button.textContent="Concluir triagem e devolver à recepção"}
 });
 
+async function loadCoordinatorDashboard(){
+ const metrics=$("#coordinator-overview-metrics"),unitsList=$("#coordinator-units-list"),flow=$("#coordinator-indicators");
+ if(!metrics||!unitsList||!flow)return;
+ metrics.innerHTML='<p class="muted">Carregando indicadores das unidades...</p>';
+ try{
+  const data=await api("/api/coordinator/overview");
+  const totals=data.totals||{};
+  const cards=[
+   ["Unidades ativas",totals.activeUnits||0],
+   ["Profissionais ativos",totals.professionals||0],
+   ["Médicos ativos",totals.doctors||0],
+   ["Solicitações em andamento",totals.pendingRequests||0]
+  ];
+  metrics.innerHTML=cards.map(([label,value])=>'<article class="admin-metric-card"><div><span>'+label+'</span><strong>'+value+'</strong></div></article>').join("");
+  unitsList.innerHTML=data.units?.length?data.units.map(unit=>{
+   const issues=[];
+   if(!unit.active)issues.push("Unidade inativa");
+   if(!unit.activeHours)issues.push("Expediente não configurado");
+   if(!unit.activeDoctors)issues.push("Sem médico ativo vinculado");
+   if(unit.pendingTwoFactor)issues.push(unit.pendingTwoFactor+" profissional(is) com 2FA pendente");
+   return '<article class="coordinator-unit-card"><div class="coordinator-unit-heading"><div><b>'+esc(unit.name)+'</b><span>'+esc(unit.municipality)+'</span></div><span class="staff-status-tag '+(unit.active?"is-active":"is-inactive")+'">'+(unit.active?"Ativa":"Inativa")+'</span></div><div class="coordinator-unit-stats"><span><b>'+unit.activeStaff+'</b><small>Profissionais</small></span><span><b>'+unit.activeDoctors+'</b><small>Médicos</small></span><span><b>'+unit.activeHours+'</b><small>Horários ativos</small></span></div><p class="muted">'+(issues.length?esc(issues.join(" · ")):"Sem pendências estruturais identificadas.")+'</p></article>';
+  }).join(""):'<p class="muted">Nenhuma unidade vinculada ao seu usuário. Solicite ao administrador o vínculo correto.</p>';
+  const groups=[
+   ["Agendamentos",data.appointments||{},{"SCHEDULED":"Agendados","COMPLETED":"Concluídos","CANCELLED":"Cancelados","NO_SHOW":"Não comparecimentos"}],
+   ["Chegadas na recepção",data.checkIns||{},{"WAITING":"Aguardando","CALLED":"Chamados"}],
+   ["Atendimentos presenciais",data.encounters||{},{"WAITING":"Aguardando","TRIAGE_PENDING":"Aguardando triagem","TRIAGE_IN_PROGRESS":"Em triagem","RETURNED_TO_RECEPTION":"Retornaram à recepção","WAITING_FOR_SERVICE":"Aguardando serviço","IN_SERVICE":"Em atendimento","COMPLETED":"Concluídos","NO_SHOW":"Não compareceram","CANCELLED":"Cancelados"}]
+  ];
+  flow.innerHTML=groups.map(([title,counts,labels])=>{
+   const rows=Object.entries(labels).filter(([key])=>Number(counts[key]||0)>0);
+   return '<section class="coordinator-flow-group"><h4>'+title+'</h4>'+(rows.length?rows.map(([key,label])=>'<div><span>'+label+'</span><b>'+counts[key]+'</b></div>').join(""):'<p class="muted">Nenhum registro hoje.</p>')+'</section>';
+  }).join("");
+  $("#coordinator-updated-at").textContent="Atualizado às "+new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",timeZone:"America/Sao_Paulo"});
+ }catch(error){
+  metrics.innerHTML='<p class="form-error" role="alert">'+esc(error.message)+'</p>';
+  unitsList.innerHTML="";flow.innerHTML="";
+ }
+}
 function mountStaffWorkSidebar(user){
  const main=$("#staff-main");
  if(!main||main.querySelector(".staff-work-sidebar"))return;
@@ -350,7 +387,7 @@ function mountStaffWorkSidebar(user){
   NURSE:{label:"Enfermagem",items:[["Triagem de enfermagem","nurse-area","users"],["Fila de atendimento","nurse-queue","list"],["Vacinação e campanhas","vaccine-area","shield"]]},
   RECEPTIONIST:{label:"Recepção",items:[["Área da recepção","professional-area","layout"],["Chegada presencial","walkin-identifier","user-plus"],["Agendamentos","reception-appointments","calendar"],["Solicitações recebidas","reception-service-requests","inbox"],["Fila de atendimento","reception-queue","list"]]},
   PHARMACIST:{label:"Farmácia",items:[["Área da farmácia","professional-area","layout"],["Operações farmacêuticas","pharmacist-operations","package"],["Estoque e dispensação","professional-pharmacy-ops","box"]]},
-  COORDINATOR:{label:"Coordenação",items:[["Visão geral","professional-area","layout"]]}
+  COORDINATOR:{label:"Coordenação",items:[["Visão geral","coordinator-overview","layout"],["Unidades vinculadas","coordinator-units","users"],["Indicadores do dia","coordinator-indicators","list"]]}
  };
  const menu=menus[role];if(!menu)return;
  const paths={
@@ -408,7 +445,7 @@ if(currentUser.role==="ADMIN"){
  }
 }
 if(currentUser.role==="NURSE"){mountStaffWorkSidebar(currentUser);$("#nurse-area").hidden=false;$("#vaccine-area").hidden=false;$("#admin-view-vaccines").hidden=false;await Promise.all([loadNurseUnits(),loadCampaigns()])}
-if(["RECEPTIONIST","PHARMACIST","COORDINATOR"].includes(currentUser.role)){mountStaffWorkSidebar(currentUser);const area=$("#professional-area");if(area){area.hidden=false;$("#professional-area-title").textContent=({RECEPTIONIST:"Área da recepção",PHARMACIST:"Área da farmácia",COORDINATOR:"Coordenação da unidade"})[currentUser.role];$("#professional-area-description").textContent="Acesso limitado às unidades vinculadas ao seu perfil."}if(currentUser.role==="RECEPTIONIST"){await loadReceptionUnits();$("#reception-tools").hidden=false}if(currentUser.role==="PHARMACIST"){$("#pharmacist-operations").hidden=false;if(!currentUser.twoFactorOn||!currentUser.twoFactorSecret)$("#professional-pharmacy-ops").innerHTML='<p class="form-error" role="alert">A autenticação em duas etapas é obrigatória para acessar as operações farmacêuticas. Solicite ao administrador a ativação do 2FA e entre novamente.</p>';else await mountPharmacyOperations("professional-pharmacy",false)}}
+if(["RECEPTIONIST","PHARMACIST","COORDINATOR"].includes(currentUser.role)){mountStaffWorkSidebar(currentUser);const area=$("#professional-area");if(area){area.hidden=false;$("#professional-area-title").textContent=({RECEPTIONIST:"Área da recepção",PHARMACIST:"Área da farmácia",COORDINATOR:"Coordenação da unidade"})[currentUser.role];$("#professional-area-description").textContent="Acesso limitado às unidades vinculadas ao seu perfil."}if(currentUser.role==="RECEPTIONIST"){await loadReceptionUnits();$("#reception-tools").hidden=false}if(currentUser.role==="COORDINATOR"){ $("#coordinator-dashboard").hidden=false; await loadCoordinatorDashboard(); }if(currentUser.role==="PHARMACIST"){$("#pharmacist-operations").hidden=false;if(!currentUser.twoFactorOn||!currentUser.twoFactorSecret)$("#professional-pharmacy-ops").innerHTML='<p class="form-error" role="alert">A autenticação em duas etapas é obrigatória para acessar as operações farmacêuticas. Solicite ao administrador a ativação do 2FA e entre novamente.</p>';else await mountPharmacyOperations("professional-pharmacy",false)}}
 if(currentUser.role==="ADMIN"&&currentUser.twoFactorOn)$("#vaccine-area").hidden=false;
 }catch{location.replace("/?login=required")}finally{finishAppLoading()}}
 
@@ -649,6 +686,8 @@ async function mountPharmacyOperations(prefix,adminMode){
 
 function showAdminView(target){document.querySelectorAll("#admin-area .admin-view, #admin-view-vaccines").forEach(v=>v.hidden=v.id!=="admin-view-"+target);if(target==="units")setTimeout(()=>{ensureUnitMap();if(unitMap)unitMap.invalidateSize()},80);document.querySelectorAll("[data-admin-target]").forEach(a=>{const active=a.dataset.adminTarget===target;a.classList.toggle("active",active);if(active)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});if(target==="periods")loadPeriodDoctors();if(target==="vaccines")loadCampaigns();if(target==="pharmacy"){loadPharmacyLocations();loadMedicationCatalog();loadRenameReference()}if(target==="stock"){mountPharmacyOperations("admin-pharmacy",true)}}
 const adminMenuToggle=$("#admin-menu-toggle"),adminSidebar=$("#admin-sidebar"),adminBackdrop=$("#admin-menu-backdrop");
+$("#coordinator-refresh")?.addEventListener("click",loadCoordinatorDashboard);
+
 $("#admin-overview-refresh")?.addEventListener("click",async()=>{
  const button=$("#admin-overview-refresh");
  button.disabled=true;button.textContent="Atualizando...";
