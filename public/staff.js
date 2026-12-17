@@ -309,14 +309,26 @@ async function loadNurseUnits(){
  if(units.length===1)select.value=units[0].id;
  await loadNurseQueue();
 }
-function clinicalHistoryMarkup(records){
- if(!records.length)return '<p class="muted">Nenhum registro clínico anterior encontrado nesta unidade.</p>';
+function clinicalHistoryMarkup(records,triageRecords,role){
  const list=value=>Array.isArray(value)&&value.length?'<ul>'+value.map(item=>'<li>'+esc(String(item))+'</li>').join("")+'</ul>':'<p class="muted">Não registrado.</p>';
- return records.map(record=>{
+ const clinical=records.map(record=>{
   const date=record.signedAt?new Date(record.signedAt).toLocaleString("pt-BR"):"Data não informada";
   const unit=record.encounter?.healthUnit?.name||record.appointment?.receptionCheckIn?.healthUnit?.name||record.appointment?.unit||"Unidade não informada";
   return '<article class="location-note clinical-history-record"><div class="reception-queue-person"><b>'+esc(record.doctor?.name||"Profissional responsável")+'</b><span class="reception-status">'+esc(date)+'</span></div><p>'+esc(unit)+' · Versão '+record.version+'</p><h5>Queixa e histórico</h5><p>'+esc(record.complaintHistory)+'</p><h5>Avaliação</h5><p>'+esc(record.evaluation)+'</p><h5>Diagnóstico</h5><p>'+esc(record.diagnosis||"Não registrado")+'</p><h5>Conduta e orientações</h5><p>'+esc(record.conduct)+'</p><div class="form-grid"><div><b>Prescrições</b>'+list(record.prescriptions)+'</div><div><b>Exames</b>'+list(record.exams)+'</div><div><b>Encaminhamentos</b>'+list(record.referrals)+'</div></div></article>';
  }).join("");
+ const nursing=triageRecords.map(record=>{
+  const date=record.recordedAt?new Date(record.recordedAt).toLocaleString("pt-BR"):"Data não informada";
+  const measures=[
+   record.systolicBp!==null&&record.systolicBp!==undefined&&record.diastolicBp!==null&&record.diastolicBp!==undefined?'Pressão arterial: '+record.systolicBp+'/'+record.diastolicBp+' mmHg':"",
+   record.temperatureC!==null&&record.temperatureC!==undefined?'Temperatura: '+record.temperatureC+' °C':"",
+   record.weightKg!==null&&record.weightKg!==undefined?'Peso: '+record.weightKg+' kg':"",
+   record.heightCm!==null&&record.heightCm!==undefined?'Altura: '+record.heightCm+' cm':""
+  ].filter(Boolean);
+  return '<article class="location-note clinical-history-record"><div class="reception-queue-person"><b>Triagem · '+esc(record.recordedBy?.name||"Enfermagem")+'</b><span class="reception-status">'+esc(date)+'</span></div><p>'+esc(record.encounter?.healthUnit?.name||"Unidade não informada")+' · Versão '+record.version+'</p><h5>Relato e sintomas</h5><p>'+esc(record.symptoms||"Não registrado")+'</p><h5>Observações</h5><p>'+esc(record.notes||"Não registrado")+'</p><h5>Medidas registradas</h5>'+(measures.length?'<ul>'+measures.map(item=>'<li>'+esc(item)+'</li>').join("")+'</ul>':'<p class="muted">Nenhuma medida registrada.</p>')+'</article>';
+ }).join("");
+ const empty='<p class="muted">Nenhum registro anterior disponível na rede municipal.</p>';
+ if(role==="NURSE")return '<h4>Histórico de enfermagem da rede municipal</h4>'+(nursing||empty);
+ return '<h4>Histórico clínico da rede municipal</h4>'+(clinical||empty)+'<h4>Triagens anteriores</h4>'+(nursing||empty);
 }
 async function openClinicalHistory(button,role,unitId){
  const patientRecordId=button.dataset.historyPatient;
@@ -329,7 +341,7 @@ async function openClinicalHistory(button,role,unitId){
  try{
   const endpoint=role==="DOCTOR"?"/api/doctor/patient-records/":"/api/nurse/patient-records/";
   const data=await api(endpoint+encodeURIComponent(patientRecordId)+"/clinical-history?"+new URLSearchParams({unitId}).toString());
-  target.innerHTML=clinicalHistoryMarkup(data.records||[]);
+  target.innerHTML=clinicalHistoryMarkup(data.records||[],data.triageRecords||[],role);
  }catch(error){target.innerHTML='<p class="form-error" role="alert">'+esc(error.message)+'</p>'}
  finally{button.disabled=false}
 }
