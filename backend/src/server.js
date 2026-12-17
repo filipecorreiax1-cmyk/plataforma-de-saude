@@ -1985,6 +1985,64 @@ app.get("/api/nurse/units",auth(),roles("NURSE","ADMIN"),async(req,res)=>{
  }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar as unidades vinculadas."})}
 });
 
+app.get("/api/nurse/vaccines",auth(),roles("NURSE"),async(req,res)=>{
+ try{
+  if(req.authClaims?.mfa!==true)return res.status(403).json({error:"Confirme sua autenticação em duas etapas para acessar o registro de vacinação."});
+  const vaccines=await prisma.vaccine.findMany({where:{active:true},orderBy:{name:"asc"},select:{id:true,name:true,doses:true,targetGroup:true}});
+  res.json({vaccines});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar o catálogo de vacinas."})}
+});
+app.get("/api/nurse/vaccination-queue",auth(),roles("NURSE"),async(req,res)=>{
+ try{
+  const unitId=String(req.query.unitId||"");
+  if(!z.string().uuid().safeParse(unitId).success)return res.status(400).json({error:"Selecione uma unidade válida."});
+  if(req.authClaims?.mfa!==true)return res.status(403).json({error:"Confirme sua autenticação em duas etapas para registrar aplicações."});
+  if(!await nurseUnitAccess(req.user.id,unitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
+  const encounters=await prisma.inPersonEncounter.findMany({
+   where:{healthUnitId:unitId,serviceType:"VACCINATION",status:"WAITING_FOR_SERVICE",vaccinationRecord:null},
+   orderBy:{arrivalAt:"asc"},take:100,
+   select:{id:true,reason:true,arrivalAt:true,patientRecord:{select:{id:true,name:true,birthDate:true}}}
+  });
+  res.json({encounters});
+ }catch(e){logError(e,req);res.status(500).json({error:"Não foi possível carregar a fila de vacinação."})}
+});
+app.post("/api/nurse/encounters/:id/vaccination",auth(),roles("NURSE"),async(req,res)=>{
+ try{
+  if(req.authClaims?.mfa!==true)return res.status(403).json({error:"Confirme sua autenticação em duas etapas antes de registrar a aplicação."});
+  const d=z.object({
+   vaccineId:z.string().uuid(),dose:z.string().trim().min(1).max(80),
+   batchNumber:z.string().trim().min(1).max(100),
+   manufacturer:z.string().trim().max(160).optional().default(""),
+   administeredAt:z.string().datetime(),
+   administrationSite:z.string().trim().max(120).optional().default(""),
+   notes:z.string().trim().max(1000).optional().default("")
+  }).parse(req.body);
+  const administeredAt=new Date(d.administeredAt);
+  if(Number.isNaN(administeredAt.getTime())||administeredAt.getTime()>Date.now())return res.status(400).json({error:"A data e hora da aplicação não podem estar no futuro."});
+  const current=await prisma.inPersonEncounter.findUnique({where:{id:req.params.id},select:{id:true,healthUnitId:true,patientRecordId:true,serviceType:true,status:true}});
+  if(!current)return res.status(404).json({error:"Atendimento de vacinação não encontrado."});
+  if(!await nurseUnitAccess(req.user.id,current.healthUnitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
+  if(current.serviceType!=="VACCINATION"||current.status!=="WAITING_FOR_SERVICE")return res.status(409).json({error:"Este atendimento não está liberado para aplicação da vacina."});
+  const vaccine=await prisma.vaccine.findFirst({where:{id:d.vaccineId,active:true},select:{id:true}});
+  if(!vaccine)return res.status(404).json({error:"Vacina não encontrada ou inativa no catálogo."});
+  const record=await prisma.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT "id" FROM "InPersonEncounter" WHERE "id"=${current.id} FOR UPDATE`;
+   const fresh=await tx.inPersonEncounter.findUnique({where:{id:current.id},select:{status:true,serviceType:true,vaccinationRecord:{select:{id:true}}}});
+   if(!fresh||fresh.serviceType!=="VACCINATION"||fresh.status!=="WAITING_FOR_SERVICE"||fresh.vaccinationRecord)throw Object.assign(new Error("Este atendimento já foi concluído ou está sendo tratado por outro profissional."),{status:409});
+   const created=await tx.vaccinationRecord.create({data:{
+    patientRecordId:current.patientRecordId,vaccineId:d.vaccineId,healthUnitId:current.healthUnitId,
+    encounterId:current.id,administeredById:req.user.id,administeredAt,dose:d.dose,
+    batchNumber:d.batchNumber,manufacturer:d.manufacturer||null,
+    administrationSite:d.administrationSite||null,notes:d.notes||null
+   },include:{vaccine:{select:{name:true}},healthUnit:{select:{name:true}},administeredBy:{select:{name:true}}}});
+   await tx.inPersonEncounter.update({where:{id:current.id},data:{status:"COMPLETED",completedAt:new Date(),completedById:req.user.id}});
+   await tx.encounterEvent.create({data:{encounterId:current.id,actorId:req.user.id,eventType:"VACCINATION_ADMINISTERED",note:"Aplicação registrada no histórico individual de vacinação."}});
+   await tx.auditEvent.create({data:{actorId:req.user.id,action:"VACCINATION_ADMINISTERED",entity:"VaccinationRecord",entityId:created.id}});
+   return created;
+  },{maxWait:10000,timeout:15000});
+  res.status(201).json({vaccination:record,message:"Aplicação registrada no histórico vacinal. Atendimento concluído."});
+ }catch(e){logError(e,req);res.status(e.status||(e.code==="P2002"?409:400)).json({error:e.status?e.message:validationMessage(e)||"Não foi possível registrar a aplicação."})}
+});
 app.get("/api/nurse/encounters",auth(),roles("NURSE","ADMIN"),async(req,res)=>{
  try{
   const unitId=String(req.query.unitId||"");
@@ -2126,6 +2184,12 @@ async function sendClinicalHistory(req,res,role){
    }
   });
  }
+ const vaccinationRecords=await prisma.vaccinationRecord.findMany({
+  where:{patientRecordId,healthUnit:{is:{municipality:unit.municipality}}},
+  orderBy:{administeredAt:"desc"},take:100,
+  select:{id:true,administeredAt:true,dose:true,batchNumber:true,manufacturer:true,administrationSite:true,notes:true,
+   vaccine:{select:{name:true}},healthUnit:{select:{name:true}},administeredBy:{select:{name:true}}}
+ });
  const triageRecords=await prisma.triageRecord.findMany({
   where:{status:"COMPLETED",encounter:{is:{patientRecordId,healthUnit:{is:{municipality:unit.municipality}}}}},
   orderBy:[{recordedAt:"desc"},{version:"desc"}],
@@ -2143,7 +2207,7 @@ async function sendClinicalHistory(req,res,role){
   action:role==="DOCTOR"?"CLINICAL_HISTORY_VIEWED":"NURSING_HISTORY_VIEWED",
   entity:"PatientRecord",entityId:patientRecordId
  }});
- return res.json({records,triageRecords,scope:"MUNICIPAL_NETWORK"});
+ return res.json({records,triageRecords,vaccinationRecords,scope:"MUNICIPAL_NETWORK"});
 }
 app.get("/api/doctor/patient-records/:patientRecordId/clinical-history",auth(),roles("DOCTOR"),async(req,res)=>{
  try{return await sendClinicalHistory(req,res,"DOCTOR")}
@@ -2279,16 +2343,16 @@ app.patch("/api/reception/encounters/:id/release",auth(),roles("RECEPTIONIST","A
   const current=await prisma.inPersonEncounter.findUnique({where:{id:req.params.id},select:{id:true,healthUnitId:true,status:true,serviceType:true}});
   if(!current)return res.status(404).json({error:"Atendimento não encontrado."});
   if(!await receptionUnitAccess(req.user,current.healthUnitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
-  if(current.serviceType!=="CONSULTATION"||current.status!=="RETURNED_TO_RECEPTION")return res.status(409).json({error:"Somente consultas que retornaram da triagem podem ser liberadas para a fila médica."});
+  if(!["CONSULTATION","VACCINATION"].includes(current.serviceType)||current.status!=="RETURNED_TO_RECEPTION")return res.status(409).json({error:"Somente consultas ou atendimentos de vacinação que retornaram da triagem podem ser liberados."});
   await prisma.$transaction(async tx=>{
    await tx.$queryRaw`SELECT "id" FROM "InPersonEncounter" WHERE "id"=${current.id} FOR UPDATE`;
    const fresh=await tx.inPersonEncounter.findUnique({where:{id:current.id},select:{status:true,serviceType:true}});
-   if(!fresh||fresh.status!=="RETURNED_TO_RECEPTION"||fresh.serviceType!=="CONSULTATION")throw Object.assign(new Error("A etapa deste atendimento foi alterada por outro profissional."),{status:409});
+   if(!fresh||fresh.status!=="RETURNED_TO_RECEPTION"||fresh.serviceType!==current.serviceType)throw Object.assign(new Error("A etapa deste atendimento foi alterada por outro profissional."),{status:409});
    await tx.inPersonEncounter.update({where:{id:current.id},data:{status:"WAITING_FOR_SERVICE"}});
-   await tx.encounterEvent.create({data:{encounterId:current.id,actorId:req.user.id,eventType:"DOCTOR_QUEUE_RELEASED",note:"Recepção liberou a consulta para a fila médica após a triagem."}});
+   await tx.encounterEvent.create({data:{encounterId:current.id,actorId:req.user.id,eventType:current.serviceType==="CONSULTATION"?"DOCTOR_QUEUE_RELEASED":"VACCINATION_QUEUE_RELEASED",note:current.serviceType==="CONSULTATION"?"Recepção liberou a consulta para a fila médica após a triagem.":"Recepção liberou o atendimento de vacinação após a triagem."}});
   },{maxWait:10000,timeout:15000});
   await log(req.user.id,"DOCTOR_QUEUE_RELEASED","InPersonEncounter",current.id);
-  res.json({message:"Consulta liberada para a fila médica."});
+  res.json({message:current.serviceType==="CONSULTATION"?"Consulta liberada para a fila médica.":"Atendimento liberado para a fila de vacinação."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:e.status?e.message:validationMessage(e)||"Não foi possível liberar a consulta."})}
 });
 
