@@ -2351,7 +2351,7 @@ app.patch("/api/reception/encounters/:id/release",auth(),roles("RECEPTIONIST","A
    await tx.inPersonEncounter.update({where:{id:current.id},data:{status:"WAITING_FOR_SERVICE"}});
    await tx.encounterEvent.create({data:{encounterId:current.id,actorId:req.user.id,eventType:current.serviceType==="CONSULTATION"?"DOCTOR_QUEUE_RELEASED":"VACCINATION_QUEUE_RELEASED",note:current.serviceType==="CONSULTATION"?"Recepção liberou a consulta para a fila médica após a triagem.":"Recepção liberou o atendimento de vacinação após a triagem."}});
   },{maxWait:10000,timeout:15000});
-  await log(req.user.id,"DOCTOR_QUEUE_RELEASED","InPersonEncounter",current.id);
+  await log(req.user.id,current.serviceType==="CONSULTATION"?"DOCTOR_QUEUE_RELEASED":"VACCINATION_QUEUE_RELEASED","InPersonEncounter",current.id);
   res.json({message:current.serviceType==="CONSULTATION"?"Consulta liberada para a fila médica.":"Atendimento liberado para a fila de vacinação."});
  }catch(e){logError(e,req);res.status(e.status||400).json({error:e.status?e.message:validationMessage(e)||"Não foi possível liberar a consulta."})}
 });
