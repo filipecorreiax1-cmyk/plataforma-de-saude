@@ -2080,6 +2080,13 @@ async function doctorUnitAccess(doctorId,unitId){
  ]);
  return Boolean(unit&&assignment);
 }
+async function nurseUnitAccess(userId,unitId){
+ const [unit,assignment]=await Promise.all([
+  prisma.healthUnit.findFirst({where:{id:unitId,active:true},select:{id:true}}),
+  prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:unitId,userId}},select:{id:true}})
+ ]);
+ return Boolean(unit&&assignment);
+}
 
 async function sendClinicalHistory(req,res,role){
  const patientRecordId=String(req.params.patientRecordId||"");
@@ -2090,7 +2097,7 @@ async function sendClinicalHistory(req,res,role){
   return res.status(403).json({error:"Confirme sua autenticação em duas etapas para consultar o prontuário."});
  const allowed=role==="DOCTOR"
   ?await doctorUnitAccess(req.user.id,unitId)
-  :await receptionUnitAccess(req.user,unitId);
+  :await nurseUnitAccess(req.user.id,unitId);
  if(!allowed)return res.status(403).json({error:"Você não está autorizado a consultar prontuários nesta unidade."});
  const patientRecord=await prisma.patientRecord.findFirst({where:{
   id:patientRecordId,
