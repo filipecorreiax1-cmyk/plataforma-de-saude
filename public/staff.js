@@ -392,7 +392,8 @@ async function loadNurseQueue(){
   }).join(""):'<p class="muted">Nenhum atendimento aguardando triagem nesta unidade.</p>';
  }catch(error){list.innerHTML='<p class="form-error">'+esc(error.message)+'</p>'}
 }
-$("#nurse-refresh")?.addEventListener("click",loadNurseQueue);
+$("#nurse-refresh")?.addEventListener("click",()=>{loadNurseQueue();loadVaccinationQueue()});
+$("#nurse-vaccination-refresh")?.addEventListener("click",loadVaccinationQueue);
 $("#nurse-unit")?.addEventListener("change",()=>{loadNurseQueue();loadVaccinationQueue()});
 $("#nurse-queue")?.addEventListener("click",async event=>{
  const history=event.target.closest("[data-history-patient]");
