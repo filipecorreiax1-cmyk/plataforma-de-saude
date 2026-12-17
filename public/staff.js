@@ -307,9 +307,9 @@ async function loadNurseUnits(){
  const {units}=await api("/api/nurse/units");
  select.innerHTML='<option value="">Selecione sua unidade</option>'+units.map(unit=>'<option value="'+unit.id+'">'+esc(unit.name)+' · '+esc(unit.municipality)+'</option>').join("");
  if(units.length===1)select.value=units[0].id;
- await loadNurseQueue();
+ await Promise.all([loadNurseQueue(),loadVaccinationQueue()]);
 }
-function clinicalHistoryMarkup(records,triageRecords,role){
+function clinicalHistoryMarkup(records,triageRecords,role,vaccinationRecords=[]){
  const list=value=>Array.isArray(value)&&value.length?'<ul>'+value.map(item=>'<li>'+esc(String(item))+'</li>').join("")+'</ul>':'<p class="muted">Não registrado.</p>';
  const clinical=records.map(record=>{
   const date=record.signedAt?new Date(record.signedAt).toLocaleString("pt-BR"):"Data não informada";
@@ -326,9 +326,13 @@ function clinicalHistoryMarkup(records,triageRecords,role){
   ].filter(Boolean);
   return '<article class="location-note clinical-history-record"><div class="reception-queue-person"><b>Triagem · '+esc(record.recordedBy?.name||"Enfermagem")+'</b><span class="reception-status">'+esc(date)+'</span></div><p>'+esc(record.encounter?.healthUnit?.name||"Unidade não informada")+' · Versão '+record.version+'</p><h5>Relato e sintomas</h5><p>'+esc(record.symptoms||"Não registrado")+'</p><h5>Observações</h5><p>'+esc(record.notes||"Não registrado")+'</p><h5>Medidas registradas</h5>'+(measures.length?'<ul>'+measures.map(item=>'<li>'+esc(item)+'</li>').join("")+'</ul>':'<p class="muted">Nenhuma medida registrada.</p>')+'</article>';
  }).join("");
+ const vaccination=vaccinationRecords.map(record=>{
+  const date=record.administeredAt?new Date(record.administeredAt).toLocaleString("pt-BR"):"Data não informada";
+  return '<article class="location-note clinical-history-record"><div class="reception-queue-person"><b>'+esc(record.vaccine?.name||"Vacina")+' · '+esc(record.dose)+'</b><span class="reception-status">'+esc(date)+'</span></div><p>'+esc(record.healthUnit?.name||"Unidade não informada")+' · Aplicador(a): '+esc(record.administeredBy?.name||"Não informado")+'</p><p><b>Lote:</b> '+esc(record.batchNumber)+(record.manufacturer?' · <b>Fabricante:</b> '+esc(record.manufacturer):"")+'</p>'+(record.administrationSite?'<p><b>Local de aplicação:</b> '+esc(record.administrationSite)+'</p>':"")+(record.notes?'<p><b>Observações:</b> '+esc(record.notes)+'</p>':"")+'</article>';
+ }).join("");
  const empty='<p class="muted">Nenhum registro anterior disponível na rede municipal.</p>';
- if(role==="NURSE")return '<h4>Histórico de enfermagem da rede municipal</h4>'+(nursing||empty);
- return '<h4>Histórico clínico da rede municipal</h4>'+(clinical||empty)+'<h4>Triagens anteriores</h4>'+(nursing||empty);
+ if(role==="NURSE")return '<h4>Histórico de enfermagem da rede municipal</h4>'+(nursing||empty)+'<h4>Histórico vacinal</h4>'+(vaccination||empty);
+ return '<h4>Histórico clínico da rede municipal</h4>'+(clinical||empty)+'<h4>Triagens anteriores</h4>'+(nursing||empty)+'<h4>Histórico vacinal</h4>'+(vaccination||empty);
 }
 async function openClinicalHistory(button,role,unitId){
  const patientRecordId=button.dataset.historyPatient;
@@ -341,9 +345,32 @@ async function openClinicalHistory(button,role,unitId){
  try{
   const endpoint=role==="DOCTOR"?"/api/doctor/patient-records/":"/api/nurse/patient-records/";
   const data=await api(endpoint+encodeURIComponent(patientRecordId)+"/clinical-history?"+new URLSearchParams({unitId}).toString());
-  target.innerHTML=clinicalHistoryMarkup(data.records||[],data.triageRecords||[],role);
+  target.innerHTML=clinicalHistoryMarkup(data.records||[],data.triageRecords||[],role,data.vaccinationRecords||[]);
  }catch(error){target.innerHTML='<p class="form-error" role="alert">'+esc(error.message)+'</p>'}
  finally{button.disabled=false}
+}
+function localDateTimeValue(){
+ const date=new Date(Date.now()-new Date().getTimezoneOffset()*60000);
+ return date.toISOString().slice(0,16);
+}
+async function loadVaccinationQueue(){
+ const unitId=nurseUnitId(),list=$("#nurse-vaccination-queue");
+ if(!list)return;
+ if(!unitId){list.innerHTML='<p class="muted">Selecione uma unidade vinculada.</p>';return}
+ list.innerHTML='<p class="muted">Carregando fila de vacinação...</p>';
+ try{
+  const [queue,catalog]=await Promise.all([
+   api("/api/nurse/vaccination-queue?"+new URLSearchParams({unitId}).toString()),
+   api("/api/nurse/vaccines")
+  ]);
+  const vaccines=catalog.vaccines||[];
+  if(!vaccines.length){list.innerHTML='<p class="muted">Não há vacinas ativas no catálogo. Solicite o cadastro do catálogo antes de registrar aplicações.</p>';return}
+  const options='<option value="">Selecione a vacina</option>'+vaccines.map(v=>'<option value="'+v.id+'">'+esc(v.name)+' · doses: '+esc(v.doses)+'</option>').join("");
+  list.innerHTML=queue.encounters?.length?queue.encounters.map(item=>{
+   const patient=item.patientRecord||{};
+   return '<article class="appointment-row vaccination-queue-item"><div class="reception-queue-person"><b>'+esc(patient.name||"Cidadão")+'</b><span class="reception-status">Aguardando vacinação</span></div><p>'+new Date(item.arrivalAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(patient.birthDate?new Date(patient.birthDate).toLocaleDateString("pt-BR"):"Nascimento não informado")+'</p><p><b>Motivo informado:</b> '+esc(item.reason)+'</p><form class="nurse-vaccination-form" data-nurse-vaccination="'+item.id+'"><div class="form-grid"><label>Vacina<select name="vaccineId" required>'+options+'</select></label><label>Dose aplicada<input name="dose" required maxlength="80" placeholder="Ex.: 1ª dose, reforço"></label><label>Lote<input name="batchNumber" required maxlength="100" autocomplete="off"></label><label>Fabricante<input name="manufacturer" maxlength="160"></label><label>Data e hora da aplicação<input name="administeredAt" type="datetime-local" required value="'+localDateTimeValue()+'"></label><label>Local de aplicação<input name="administrationSite" maxlength="120" placeholder="Ex.: braço esquerdo"></label></div><label>Observações<textarea name="notes" rows="2" maxlength="1000" placeholder="Informações relevantes, se houver."></textarea></label><p class="muted">Confira a identidade do cidadão, a vacina, a dose e o lote antes de confirmar. O registro concluirá este atendimento.</p><button class="button button-primary" type="submit">Confirmar aplicação e registrar</button></form></article>';
+  }).join(""):'<p class="muted">Nenhum atendimento de vacinação liberado nesta unidade.</p>';
+ }catch(error){list.innerHTML='<p class="form-error">'+esc(error.message)+'</p>'}
 }
 async function loadNurseQueue(){
  const unitId=nurseUnitId(),list=$("#nurse-queue");
@@ -366,7 +393,7 @@ async function loadNurseQueue(){
  }catch(error){list.innerHTML='<p class="form-error">'+esc(error.message)+'</p>'}
 }
 $("#nurse-refresh")?.addEventListener("click",loadNurseQueue);
-$("#nurse-unit")?.addEventListener("change",loadNurseQueue);
+$("#nurse-unit")?.addEventListener("change",()=>{loadNurseQueue();loadVaccinationQueue()});
 $("#nurse-queue")?.addEventListener("click",async event=>{
  const history=event.target.closest("[data-history-patient]");
  if(history){await openClinicalHistory(history,"NURSE",nurseUnitId());return}
@@ -384,10 +411,20 @@ $("#nurse-queue")?.addEventListener("submit",async event=>{
  const numeric=name=>value(name)===""?undefined:Number(value(name));
  const body={symptoms:value("symptoms"),notes:value("notes"),systolicBp:numeric("systolicBp"),diastolicBp:numeric("diastolicBp"),temperatureC:numeric("temperatureC"),weightKg:numeric("weightKg"),heightCm:numeric("heightCm")};
  const button=event.submitter;button.disabled=true;button.textContent="Salvando triagem...";
- try{const result=await api("/api/nurse/encounters/"+form.dataset.nurseTriage+"/triage",{method:"POST",body:JSON.stringify(body)});toast(result.message,"success");await loadNurseQueue()}
+ try{const result=await api("/api/nurse/encounters/"+form.dataset.nurseTriage+"/triage",{method:"POST",body:JSON.stringify(body)});toast(result.message,"success");await Promise.all([loadNurseQueue(),loadVaccinationQueue()])}
  catch(error){toast(error.message,"error");button.disabled=false;button.textContent="Concluir triagem e devolver à recepção"}
 });
 
+$("#nurse-vaccination-queue")?.addEventListener("submit",async event=>{
+ const form=event.target.closest("form[data-nurse-vaccination]");
+ if(!form)return;
+ event.preventDefault();
+ const value=name=>form.elements[name].value.trim();
+ const body={vaccineId:value("vaccineId"),dose:value("dose"),batchNumber:value("batchNumber"),manufacturer:value("manufacturer"),administeredAt:new Date(value("administeredAt")).toISOString(),administrationSite:value("administrationSite"),notes:value("notes")};
+ const button=event.submitter;button.disabled=true;button.textContent="Registrando aplicação...";
+ try{const result=await api("/api/nurse/encounters/"+form.dataset.nurseVaccination+"/vaccination",{method:"POST",body:JSON.stringify(body)});toast(result.message,"success");await loadVaccinationQueue()}
+ catch(error){toast(error.message,"error");button.disabled=false;button.textContent="Confirmar aplicação e registrar"}
+});
 async function loadCoordinatorDashboard(){
  const metrics=$("#coordinator-overview-metrics"),unitsList=$("#coordinator-units-list"),flow=$("#coordinator-flow-indicators");
  if(!metrics||!unitsList||!flow)return;
