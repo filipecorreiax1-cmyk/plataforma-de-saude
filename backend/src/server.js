@@ -2080,6 +2080,62 @@ async function doctorUnitAccess(doctorId,unitId){
  ]);
  return Boolean(unit&&assignment);
 }
+async function nurseUnitAccess(userId,unitId){
+ const [unit,assignment]=await Promise.all([
+  prisma.healthUnit.findFirst({where:{id:unitId,active:true},select:{id:true}}),
+  prisma.healthUnitStaff.findUnique({where:{healthUnitId_userId:{healthUnitId:unitId,userId}},select:{id:true}})
+ ]);
+ return Boolean(unit&&assignment);
+}
+
+async function sendClinicalHistory(req,res,role){
+ const patientRecordId=String(req.params.patientRecordId||"");
+ const unitId=String(req.query.unitId||"");
+ if(!z.string().uuid().safeParse(patientRecordId).success||!z.string().uuid().safeParse(unitId).success)
+  return res.status(400).json({error:"Selecione um cidadão e uma unidade válidos."});
+ if(req.authClaims?.mfa!==true)
+  return res.status(403).json({error:"Confirme sua autenticação em duas etapas para consultar o prontuário."});
+ const allowed=role==="DOCTOR"
+  ?await doctorUnitAccess(req.user.id,unitId)
+  :await nurseUnitAccess(req.user.id,unitId);
+ if(!allowed)return res.status(403).json({error:"Você não está autorizado a consultar prontuários nesta unidade."});
+ const patientRecord=await prisma.patientRecord.findFirst({where:{
+  id:patientRecordId,
+  OR:[
+   {encounters:{some:{healthUnitId:unitId}}},
+   {portalUser:{is:{patientAppointments:{some:{receptionCheckIn:{is:{healthUnitId:unitId}}}}}}}
+  ]
+ },select:{id:true}});
+ if(!patientRecord)return res.status(404).json({error:"Não há histórico clínico disponível para este cidadão nesta unidade."});
+ const records=await prisma.clinicalRecord.findMany({
+  where:{OR:[
+   {encounter:{is:{patientRecordId,healthUnitId:unitId}}},
+   {appointment:{is:{patient:{is:{patientRecord:{is:{id:patientRecordId}}}},receptionCheckIn:{is:{healthUnitId:unitId}}}}}
+  ]},
+  orderBy:[{signedAt:"desc"},{version:"desc"}],
+  take:100,
+  select:{
+   id:true,version:true,complaintHistory:true,evaluation:true,diagnosis:true,conduct:true,
+   prescriptions:true,exams:true,referrals:true,signedAt:true,
+   doctor:{select:{name:true}},
+   encounter:{select:{arrivalAt:true,healthUnit:{select:{name:true}}}},
+   appointment:{select:{startsAt:true,unit:true,receptionCheckIn:{select:{healthUnit:{select:{name:true}}}}}}
+  }
+ });
+ // A visualização só é liberada depois que a trilha de auditoria é gravada.
+ await prisma.auditEvent.create({data:{
+  actorId:req.user.id,action:"CLINICAL_HISTORY_VIEWED",entity:"PatientRecord",entityId:patientRecordId
+ }});
+ return res.json({records});
+}
+app.get("/api/doctor/patient-records/:patientRecordId/clinical-history",auth(),roles("DOCTOR"),async(req,res)=>{
+ try{return await sendClinicalHistory(req,res,"DOCTOR")}
+ catch(e){logError(e,req);return res.status(500).json({error:"Não foi possível consultar o histórico clínico."})}
+});
+app.get("/api/nurse/patient-records/:patientRecordId/clinical-history",auth(),roles("NURSE"),async(req,res)=>{
+ try{return await sendClinicalHistory(req,res,"NURSE")}
+ catch(e){logError(e,req);return res.status(500).json({error:"Não foi possível consultar o histórico clínico."})}
+});
 app.get("/api/doctor/units",auth(),roles("DOCTOR"),async(req,res)=>{
  try{
   const assignments=await prisma.healthUnitDoctor.findMany({
@@ -2102,7 +2158,7 @@ app.get("/api/doctor/encounters",auth(),roles("DOCTOR"),async(req,res)=>{
    ]},
    orderBy:[{arrivalAt:"asc"}],take:100,
    select:{id:true,status:true,reason:true,arrivalAt:true,triageDecision:true,
-    patientRecord:{select:{name:true,birthDate:true}},
+    patientRecord:{select:{id:true,name:true,birthDate:true}},
     triageRecords:{orderBy:{version:"desc"},take:1,select:{version:true,symptoms:true,notes:true,systolicBp:true,diastolicBp:true,temperatureC:true,weightKg:true,heightCm:true,recordedAt:true,recordedBy:{select:{name:true}}}}
    }
   });

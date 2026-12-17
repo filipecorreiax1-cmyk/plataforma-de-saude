@@ -309,6 +309,30 @@ async function loadNurseUnits(){
  if(units.length===1)select.value=units[0].id;
  await loadNurseQueue();
 }
+function clinicalHistoryMarkup(records){
+ if(!records.length)return '<p class="muted">Nenhum registro clínico anterior encontrado nesta unidade.</p>';
+ const list=value=>Array.isArray(value)&&value.length?'<ul>'+value.map(item=>'<li>'+esc(String(item))+'</li>').join("")+'</ul>':'<p class="muted">Não registrado.</p>';
+ return records.map(record=>{
+  const date=record.signedAt?new Date(record.signedAt).toLocaleString("pt-BR"):"Data não informada";
+  const unit=record.encounter?.healthUnit?.name||record.appointment?.receptionCheckIn?.healthUnit?.name||record.appointment?.unit||"Unidade não informada";
+  return '<article class="location-note clinical-history-record"><div class="reception-queue-person"><b>'+esc(record.doctor?.name||"Profissional responsável")+'</b><span class="reception-status">'+esc(date)+'</span></div><p>'+esc(unit)+' · Versão '+record.version+'</p><h5>Queixa e histórico</h5><p>'+esc(record.complaintHistory)+'</p><h5>Avaliação</h5><p>'+esc(record.evaluation)+'</p><h5>Diagnóstico</h5><p>'+esc(record.diagnosis||"Não registrado")+'</p><h5>Conduta e orientações</h5><p>'+esc(record.conduct)+'</p><div class="form-grid"><div><b>Prescrições</b>'+list(record.prescriptions)+'</div><div><b>Exames</b>'+list(record.exams)+'</div><div><b>Encaminhamentos</b>'+list(record.referrals)+'</div></div></article>';
+ }).join("");
+}
+async function openClinicalHistory(button,role,unitId){
+ const patientRecordId=button.dataset.historyPatient;
+ const article=button.closest("article");
+ const target=article?.querySelector("[data-clinical-history]");
+ if(!patientRecordId||!target||!unitId)return;
+ if(!target.hidden){target.hidden=true;return}
+ target.hidden=false;target.innerHTML='<p class="muted">Carregando histórico clínico...</p>';
+ button.disabled=true;
+ try{
+  const endpoint=role==="DOCTOR"?"/api/doctor/patient-records/":"/api/nurse/patient-records/";
+  const data=await api(endpoint+encodeURIComponent(patientRecordId)+"/clinical-history?"+new URLSearchParams({unitId}).toString());
+  target.innerHTML=clinicalHistoryMarkup(data.records||[]);
+ }catch(error){target.innerHTML='<p class="form-error" role="alert">'+esc(error.message)+'</p>'}
+ finally{button.disabled=false}
+}
 async function loadNurseQueue(){
  const unitId=nurseUnitId(),list=$("#nurse-queue");
  if(!list)return;
@@ -325,13 +349,15 @@ async function loadNurseQueue(){
    const form=item.status==="TRIAGE_IN_PROGRESS"
     ?'<form class="nurse-triage-form" data-nurse-triage="'+item.id+'"><h4>Registro da triagem</h4><p class="muted">Motivo informado na recepção: '+esc(item.reason)+'</p><label>Relato/sintomas informados<textarea name="symptoms" rows="3" maxlength="1000" placeholder="Registre o relato do cidadão, sem diagnóstico.">'+esc(record?.symptoms||"")+'</textarea></label><div class="form-grid"><label>Pressão sistólica (mmHg)<input name="systolicBp" type="number" min="50" max="300" step="1"></label><label>Pressão diastólica (mmHg)<input name="diastolicBp" type="number" min="30" max="200" step="1"></label><label>Temperatura (°C)<input name="temperatureC" type="number" min="25" max="45" step="0.1"></label><label>Peso (kg)<input name="weightKg" type="number" min="0.1" max="500" step="0.1"></label><label>Altura (cm)<input name="heightCm" type="number" min="20" max="250" step="0.1"></label></div><label>Observações objetivas<textarea name="notes" rows="3" maxlength="2000" placeholder="Anotações relevantes da avaliação.">'+esc(record?.notes||"")+'</textarea></label><button class="button button-primary" type="submit">Concluir triagem e devolver à recepção</button></form>'
     :"";
-   return '<article class="appointment-row nurse-triage-item"><div class="reception-queue-person"><b>'+esc(patient.name||"Cidadão")+'</b><span class="reception-status">'+(item.status==="TRIAGE_PENDING"?"Aguardando enfermagem":"Em triagem")+'</span></div><p>'+new Date(item.arrivalAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(item.serviceType==="CONSULTATION"?"Consulta / avaliação":item.serviceType==="VACCINATION"?"Vacinação":"Outro serviço")+(identifiers?" · "+identifiers:"")+'</p><p><b>Motivo da chegada:</b> '+esc(item.reason)+'</p>'+start+form+'</article>';
+   return '<article class="appointment-row nurse-triage-item"><div class="reception-queue-person"><b>'+esc(patient.name||"Cidadão")+'</b><span class="reception-status">'+(item.status==="TRIAGE_PENDING"?"Aguardando enfermagem":"Em triagem")+'</span></div><p>'+new Date(item.arrivalAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(item.serviceType==="CONSULTATION"?"Consulta / avaliação":item.serviceType==="VACCINATION"?"Vacinação":"Outro serviço")+(identifiers?" · "+identifiers:"")+'</p><p><b>Motivo da chegada:</b> '+esc(item.reason)+'</p>'+(patient.id?'<div class="staff-person-actions"><button class="button button-outline" type="button" data-history-patient="'+patient.id+'">Consultar histórico clínico</button></div><div data-clinical-history hidden></div>':"")+start+form+'</article>';
   }).join(""):'<p class="muted">Nenhum atendimento aguardando triagem nesta unidade.</p>';
  }catch(error){list.innerHTML='<p class="form-error">'+esc(error.message)+'</p>'}
 }
 $("#nurse-refresh")?.addEventListener("click",loadNurseQueue);
 $("#nurse-unit")?.addEventListener("change",loadNurseQueue);
 $("#nurse-queue")?.addEventListener("click",async event=>{
+ const history=event.target.closest("[data-history-patient]");
+ if(history){await openClinicalHistory(history,"NURSE",nurseUnitId());return}
  const button=event.target.closest("[data-nurse-start]");
  if(!button)return;
  button.disabled=true;
@@ -792,7 +818,7 @@ async function loadDoctorEncounters(){
    const action=item.status==="WAITING_FOR_SERVICE"
     ?'<div class="staff-person-actions"><button class="button button-primary" type="button" data-doctor-start="'+item.id+'">Iniciar consulta</button></div>'
     :clinicalRecordFormMarkup("encounter",item.id,item.reason);
-   return '<article class="appointment-row doctor-encounter-card"><div class="reception-queue-person"><b>'+esc(patient.name||"Cidadão")+'</b><span class="reception-status">'+(item.status==="IN_SERVICE"?"Em consulta":"Aguardando médico")+'</span></div><p>'+new Date(item.arrivalAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(patient.birthDate?new Date(patient.birthDate).toLocaleDateString("pt-BR"):"Nascimento não informado")+'</p><p><b>Motivo informado na recepção:</b> '+esc(item.reason)+'</p>'+triageInfo+action+'</article>';
+   return '<article class="appointment-row doctor-encounter-card"><div class="reception-queue-person"><b>'+esc(patient.name||"Cidadão")+'</b><span class="reception-status">'+(item.status==="IN_SERVICE"?"Em consulta":"Aguardando médico")+'</span></div><p>'+new Date(item.arrivalAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+' · '+esc(patient.birthDate?new Date(patient.birthDate).toLocaleDateString("pt-BR"):"Nascimento não informado")+'</p><p><b>Motivo informado na recepção:</b> '+esc(item.reason)+'</p>'+triageInfo+(patient.id?'<div class="staff-person-actions"><button class="button button-outline" type="button" data-history-patient="'+patient.id+'">Consultar histórico clínico</button></div><div data-clinical-history hidden></div>':"")+action+'</article>';
   }).join(""):'<p class="muted">Nenhuma consulta aguardando atendimento nesta unidade.</p>';
  }catch(error){list.innerHTML='<p class="form-error" role="alert">'+esc(error.message)+'</p>'}
 }
@@ -806,6 +832,8 @@ $("#doctor-area")?.addEventListener("click",async event=>{
   catch(error){toast(error.message,"error");start.disabled=false}
   return;
  }
+ const history=event.target.closest("[data-history-patient]");
+ if(history){await openClinicalHistory(history,"DOCTOR",$("#doctor-unit")?.value||"");return}
  const toggle=event.target.closest("[data-doctor-toggle-appointment]");
  if(toggle){const form=toggle.closest("article")?.querySelector(".doctor-clinical-form");if(form){form.hidden=false;toggle.hidden=true;form.querySelector('[name="complaintHistory"]')?.focus()}}
 });
