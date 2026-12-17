@@ -313,6 +313,7 @@ model User {
   medicationReservationsReleased MedicationReservation[] @relation("MedicationReservationReleasedBy")
   pharmacyPickupChangesReviewed PharmacyPickupChange[] @relation("PharmacyPickupChangeReviewer")
   dispensationsMade Dispensation[] @relation("DispensationActor")
+  vaccinationsAdministered VaccinationRecord[]
 }
 
 model Appointment {
@@ -348,6 +349,32 @@ model Vaccine {
   active      Boolean  @default(true)
   imageData   String?  @db.Text
   updatedAt   DateTime @updatedAt
+  vaccinationRecords VaccinationRecord[]
+}
+
+model VaccinationRecord {
+  id                 String   @id @default(uuid())
+  patientRecordId    String
+  vaccineId          String
+  healthUnitId       String
+  encounterId        String   @unique
+  administeredById   String
+  administeredAt     DateTime
+  dose               String   @db.VarChar(80)
+  batchNumber        String   @db.VarChar(100)
+  manufacturer       String?  @db.VarChar(160)
+  administrationSite String?  @db.VarChar(120)
+  notes              String?  @db.VarChar(1000)
+  createdAt          DateTime @default(now())
+  patientRecord      PatientRecord @relation(fields: [patientRecordId], references: [id], onDelete: Restrict)
+  vaccine            Vaccine @relation(fields: [vaccineId], references: [id], onDelete: Restrict)
+  healthUnit         HealthUnit @relation(fields: [healthUnitId], references: [id], onDelete: Restrict)
+  encounter          InPersonEncounter @relation(fields: [encounterId], references: [id], onDelete: Restrict)
+  administeredBy     User @relation(fields: [administeredById], references: [id], onDelete: Restrict)
+  @@index([patientRecordId, administeredAt])
+  @@index([healthUnitId, administeredAt])
+  @@index([vaccineId, administeredAt])
+  @@index([administeredById, administeredAt])
 }
 
 model ImmunizationEvent {
@@ -422,6 +449,7 @@ model HealthUnit {
   patientReviews PatientReview[]
   patientRecords PatientRecord[] @relation("PatientReferenceHealthUnit")
   pharmacyLocations PharmacyLocation[]
+  vaccinationRecords VaccinationRecord[]
   @@unique([name, municipality])
   @@index([municipality, active])
 }
@@ -614,6 +642,7 @@ model PatientRecord {
   referenceHealthUnit HealthUnit? @relation("PatientReferenceHealthUnit", fields: [referenceHealthUnitId], references: [id], onDelete: Restrict)
   addressConfirmedBy User? @relation("AddressConfirmationActor", fields: [addressConfirmedById], references: [id], onDelete: SetNull)
   encounters InPersonEncounter[]
+  vaccinationRecords VaccinationRecord[]
   medicationReservations MedicationReservation[]
   pharmacyPickupChanges PharmacyPickupChange[]
   pharmacyCitizenRequests PharmacyCitizenRequest[]
@@ -651,6 +680,7 @@ model InPersonEncounter {
   triageRecords TriageRecord[]
   events EncounterEvent[]
   review PatientReview?
+  vaccinationRecord VaccinationRecord?
   @@index([healthUnitId, status, arrivalAt])
   @@index([patientRecordId, createdAt])
   @@index([checkedInById, arrivalAt])
