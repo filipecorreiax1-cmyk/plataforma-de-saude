@@ -2019,8 +2019,9 @@ app.post("/api/nurse/encounters/:id/vaccination",auth(),roles("NURSE"),async(req
   }).parse(req.body);
   const administeredAt=new Date(d.administeredAt);
   if(Number.isNaN(administeredAt.getTime())||administeredAt.getTime()>Date.now())return res.status(400).json({error:"A data e hora da aplicação não podem estar no futuro."});
-  const current=await prisma.inPersonEncounter.findUnique({where:{id:req.params.id},select:{id:true,healthUnitId:true,patientRecordId:true,serviceType:true,status:true}});
+  const current=await prisma.inPersonEncounter.findUnique({where:{id:req.params.id},select:{id:true,healthUnitId:true,patientRecordId:true,serviceType:true,status:true,arrivalAt:true}});
   if(!current)return res.status(404).json({error:"Atendimento de vacinação não encontrado."});
+  if(administeredAt<current.arrivalAt)return res.status(400).json({error:"A data da aplicação não pode ser anterior à chegada registrada na unidade."});
   if(!await nurseUnitAccess(req.user.id,current.healthUnitId))return res.status(403).json({error:"Você não está vinculado a esta unidade."});
   if(current.serviceType!=="VACCINATION"||current.status!=="WAITING_FOR_SERVICE")return res.status(409).json({error:"Este atendimento não está liberado para aplicação da vacina."});
   const vaccine=await prisma.vaccine.findFirst({where:{id:d.vaccineId,active:true},select:{id:true}});
