@@ -2099,34 +2099,51 @@ async function sendClinicalHistory(req,res,role){
   ?await doctorUnitAccess(req.user.id,unitId)
   :await nurseUnitAccess(req.user.id,unitId);
  if(!allowed)return res.status(403).json({error:"Você não está autorizado a consultar prontuários nesta unidade."});
- const patientRecord=await prisma.patientRecord.findFirst({where:{
-  id:patientRecordId,
-  OR:[
-   {encounters:{some:{healthUnitId:unitId}}},
-   {portalUser:{is:{patientAppointments:{some:{receptionCheckIn:{is:{healthUnitId:unitId}}}}}}}
-  ]
- },select:{id:true}});
- if(!patientRecord)return res.status(404).json({error:"Não há histórico clínico disponível para este cidadão nesta unidade."});
- const records=await prisma.clinicalRecord.findMany({
-  where:{OR:[
-   {encounter:{is:{patientRecordId,healthUnitId:unitId}}},
-   {appointment:{is:{patient:{is:{patientRecord:{is:{id:patientRecordId}}}},receptionCheckIn:{is:{healthUnitId:unitId}}}}}
-  ]},
-  orderBy:[{signedAt:"desc"},{version:"desc"}],
+ const unit=await prisma.healthUnit.findFirst({where:{id:unitId,active:true},select:{id:true,municipality:true}});
+ if(!unit)return res.status(403).json({error:"A unidade selecionada não está ativa."});
+ const municipalEncounter={encounters:{some:{healthUnit:{is:{municipality:unit.municipality}}}}};
+ const municipalAppointment={portalUser:{is:{patientAppointments:{some:{receptionCheckIn:{is:{healthUnit:{is:{municipality:unit.municipality}}}}}}}}};
+ const patientRecord=await prisma.patientRecord.findFirst({
+  where:{id:patientRecordId,OR:[municipalEncounter,municipalAppointment]},
+  select:{id:true}
+ });
+ if(!patientRecord)return res.status(404).json({error:"Não há histórico clínico disponível para este cidadão na rede municipal."});
+ let records=[];
+ if(role==="DOCTOR"){
+  records=await prisma.clinicalRecord.findMany({
+   where:{OR:[
+    {encounter:{is:{patientRecordId,healthUnit:{is:{municipality:unit.municipality}}}}},
+    {appointment:{is:{patient:{is:{patientRecord:{is:{id:patientRecordId}}}},receptionCheckIn:{is:{healthUnit:{is:{municipality:unit.municipality}}}}}}}
+   ]},
+   orderBy:[{signedAt:"desc"},{version:"desc"}],
+   take:100,
+   select:{
+    id:true,version:true,complaintHistory:true,evaluation:true,diagnosis:true,conduct:true,
+    prescriptions:true,exams:true,referrals:true,signedAt:true,
+    doctor:{select:{name:true}},
+    encounter:{select:{arrivalAt:true,healthUnit:{select:{name:true}}}},
+    appointment:{select:{startsAt:true,unit:true,receptionCheckIn:{select:{healthUnit:{select:{name:true}}}}}}
+   }
+  });
+ }
+ const triageRecords=await prisma.triageRecord.findMany({
+  where:{status:"COMPLETED",encounter:{is:{patientRecordId,healthUnit:{is:{municipality:unit.municipality}}}}},
+  orderBy:[{recordedAt:"desc"},{version:"desc"}],
   take:100,
   select:{
-   id:true,version:true,complaintHistory:true,evaluation:true,diagnosis:true,conduct:true,
-   prescriptions:true,exams:true,referrals:true,signedAt:true,
-   doctor:{select:{name:true}},
-   encounter:{select:{arrivalAt:true,healthUnit:{select:{name:true}}}},
-   appointment:{select:{startsAt:true,unit:true,receptionCheckIn:{select:{healthUnit:{select:{name:true}}}}}}
+   id:true,version:true,symptoms:true,notes:true,systolicBp:true,diastolicBp:true,
+   temperatureC:true,weightKg:true,heightCm:true,recordedAt:true,completedAt:true,
+   recordedBy:{select:{name:true}},
+   encounter:{select:{arrivalAt:true,healthUnit:{select:{name:true}},serviceType:true}}
   }
  });
  // A visualização só é liberada depois que a trilha de auditoria é gravada.
  await prisma.auditEvent.create({data:{
-  actorId:req.user.id,action:"CLINICAL_HISTORY_VIEWED",entity:"PatientRecord",entityId:patientRecordId
+  actorId:req.user.id,
+  action:role==="DOCTOR"?"CLINICAL_HISTORY_VIEWED":"NURSING_HISTORY_VIEWED",
+  entity:"PatientRecord",entityId:patientRecordId
  }});
- return res.json({records});
+ return res.json({records,triageRecords,scope:"MUNICIPAL_NETWORK"});
 }
 app.get("/api/doctor/patient-records/:patientRecordId/clinical-history",auth(),roles("DOCTOR"),async(req,res)=>{
  try{return await sendClinicalHistory(req,res,"DOCTOR")}
